@@ -359,3 +359,56 @@ test("Web Wallet: a damaged old value above the limit (or Infinity) refuses the 
   }
   ww.setOnchain(async () => null);
 });
+
+// ---- 0.18.288: a collect never pays out more than the coin; its change is the coin less the payout, exactly ----
+test("Vestr collect: an expired contract pays the whole coin with no change output; a partial one returns the exact rest with its state; nothing within the grace wait", async () => {
+  const vestr = require("../main/vestr");
+  const COIN = "0x2E3262A373449CBF21C053D61905858DFE0C5C85213BAAC52D50152FD6A204C6", UNLOCK = "0xFEFF51A58D65B31AC9AB0A60C7B49D3F459FE2AF5C2CEED17A3D66737C3F85E1";
+  // the owner's contract as the node reported it: 100 MINIMA, blocks 2432423 to 2432426, no grace, a 16-byte id, created at 2432424
+  const owner = [[0, UNLOCK], [1, "100"], [2, "2432423"], [3, "2432426"], [4, "0"], [5, "1795309178915"], [6, "1795309200193"], [7, "0"], [8, "1795309320230"], [199, "0x0128FAF1A9FB542BA162A641CD1C2662"]];
+  let coin, block, vars, sent = [];
+  vestr._setRunner(async (c) => {
+    sent.push(c);
+    if (c.startsWith("newscript")) return { status: true, response: { address: vestr.CONTRACT } };
+    if (c === "block") return { status: true, response: { block: String(block) } };
+    if (c.startsWith("coins coinid:")) return { status: true, response: [coin] };
+    if (c.startsWith("runscript")) return { status: true, response: { variables: vars } };
+    return { status: true, response: {} };
+  });
+  const run = async (st, amount, created, tip, v) => {
+    coin = { coinid: COIN, tokenid: "0x00", amount, created: String(created), address: vestr.CONTRACT, state: st.map(([port, data]) => ({ port, data })) };
+    block = tip; vars = v; sent = [];
+    const r = await vestr.collect(COIN, "");
+    return { r, txn: sent.filter(c => /^txn/.test(c)).map(c => c.replace(/vc\d+/, "ID")) };
+  };
+  const states = (st) => st.map(([p, d]) => "txnstate id:ID port:" + p + " value:" + d);
+  const whole = (st, tip) => ["txncreate id:ID", "txninput id:ID coinid:" + COIN + " scriptmmr:true",
+    "txnoutput id:ID address:" + UNLOCK + " amount:100 tokenid:0x00 storestate:false", ...states(st), "txnpost id:ID", "txndelete id:ID"];
+  // at the final block CHECK_MATHS says cancollect 100 AND change 1 (its change is worked out before the expiry raises cancollect)
+  for (const [tip, change] of [[2432426, "1"], [2432500, "0"]]) {
+    const { r, txn } = await run(owner, "100", 2432424, tip, { cancollect: "100", change, mustwait: "FALSE", contractexpired: "TRUE" });
+    assert.deepEqual(r, { ok: true, collected: "100", tokenid: "0x00" });
+    assert.deepEqual(txn, whole(owner, tip), "tip " + tip + ": the whole coin, no change output");
+  }
+  // expired, the covenant pays the whole coin whatever its age: the grace wait does not apply
+  const ownerGraced = owner.map(([p, d]) => [p, p === 4 ? "1728" : d]);
+  assert.deepEqual((await run(ownerGraced, "100", 2432425, 2432426, { cancollect: "100", change: "1", mustwait: "FALSE", contractexpired: "TRUE" })).txn, whole(ownerGraced, 2432426));
+  // partly vested: 1000 over blocks 2432400 to 2432500, 124.5 already collected, tip half-way
+  const part = owner.map(([p, d]) => [p, ({ 1: "1000", 2: "2432400", 3: "2432500" })[p] || d]);
+  const { r, txn } = await run(part, "875.5", 2432410, 2432450, { cancollect: "380", change: "495.5", mustwait: "FALSE", contractexpired: "FALSE" });
+  assert.deepEqual(r, { ok: true, collected: "380", tokenid: "0x00" });
+  assert.deepEqual(txn, ["txncreate id:ID", "txninput id:ID coinid:" + COIN + " scriptmmr:true",
+    "txnoutput id:ID address:" + UNLOCK + " amount:380 tokenid:0x00 storestate:false",
+    "txnoutput id:ID address:" + vestr.CONTRACT + " amount:495.5 tokenid:0x00 storestate:true",
+    ...states(part), "txnpost id:ID", "txndelete id:ID"], "380 out, the exact 495.5 back to the contract keeping every port (SAMESTATE(0 8), PREVSTATE(199) EQ STATE(199))");
+  // the grace wait in force: 40 blocks old and the node says wait; 0 blocks old, where the node's mustwait is FALSE and the covenant still refuses
+  const graced = part.map(([p, d]) => [p, p === 4 ? "1728" : d]);
+  for (const [created, mustwait] of [[2432410, "TRUE"], [2432450, "FALSE"]]) {
+    await assert.rejects(run(graced, "875.5", created, 2432450, { cancollect: "380", change: "495.5", mustwait, contractexpired: "FALSE" }), /^Error: The grace period of this contract is still running, so nothing can be collected yet\. Nothing was sent\.$/);
+    assert.ok(!sent.some(c => /^txn/.test(c)), "nothing built (created " + created + ")");
+  }
+  // a payout above the coin is refused, never posted
+  await assert.rejects(run(part, "875.5", 2432410, 2432450, { cancollect: "875.6", change: "0", mustwait: "FALSE", contractexpired: "FALSE" }), /^Error: The node's figure to collect is more than this contract coin holds\. Nothing was sent\.$/);
+  assert.ok(!sent.some(c => /^txn/.test(c)), "nothing built for a payout above the coin");
+  vestr._setRunner(() => { throw new Error("no node in a test"); });
+});
