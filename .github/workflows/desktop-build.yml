@@ -6,6 +6,11 @@ name: Build desktop (mac / win / linux)
 # existing extraResources mapping (resources/jre -> jre) needs no change.
 on:
   workflow_dispatch:
+    inputs:
+      parlons_input_release:
+        description: Optional release containing the pinned parlons-node.jar for an installer build
+        required: false
+        type: string
   push:
     tags:
       - 'v*'
@@ -161,6 +166,16 @@ jobs:
         run: npm run test:jars
 
       # The Parlons Node jar is never in git: the newest node-v* release of eurobuddha/maxima, checksum-verified.
+      - name: Stage the pinned Parlons build input
+        if: github.event_name == 'workflow_dispatch' && inputs.parlons_input_release != ''
+        shell: bash
+        env:
+          INPUT_RELEASE: ${{ inputs.parlons_input_release }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$INPUT_RELEASE" --repo "$GITHUB_REPOSITORY" --pattern parlons-node.jar --dir resources
+          bash scripts/assert-jars.sh
+
       - name: Fetch parlons-node.jar
         shell: bash
         env:

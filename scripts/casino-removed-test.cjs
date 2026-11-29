@@ -30,7 +30,7 @@ test("main/casino* is not in the packaged file list", () => {
   const hits = walk("main").concat(walk("renderer")).filter((f) => /casino/i.test(f));
   assert.deepEqual(hits, [], "casino files would be packaged");
   assert.doesNotMatch(rd(".github/workflows/desktop-build.yml"), /casino-glue|casino-parity|test:casino\s/);
-  assert.match(rd(".github/workflows/desktop-build.yml"), /run: npm run test:casino-removed\n/, "this suite runs in CI");
+  assert.match(rd(".github/workflows/desktop-build.yml"), /run: npm run test:casino-removed\r?\n/, "this suite runs in CI");
 });
 
 test("the removal is said once to a wallet that switched it on, and only to it", () => {
