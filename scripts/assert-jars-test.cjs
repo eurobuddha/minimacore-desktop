@@ -15,11 +15,12 @@ test("assert-jars.sh checks the directory it is given, and refuses a jar that is
     put("resources", Buffer.from("stale 0.2.152"), good.m);
     put("App.app/Contents/Resources", good.p, good.m);
     put("Stale.app/Contents/Resources", good.p, Buffer.from("old minima"));
-    const run = (...a) => spawnSync("bash", [path.join(T, "scripts/assert-jars.sh"), ...a], { encoding: "utf8" });
+    const bash = process.platform === "win32" ? path.join(process.env.ProgramFiles, "Git/bin/bash.exe") : "bash";
+    const run = (...args) => spawnSync(bash, ["scripts/assert-jars.sh", ...args], { cwd: T, encoding: "utf8" });
     assert.equal(run().status, 1, "resources/ holds a stale jar");
-    assert.equal(run(path.join(T, "App.app/Contents/Resources")).status, 0, "the app's jars are the pinned ones");
-    const r = run(path.join(T, "Stale.app/Contents/Resources")); assert.equal(r.status, 1); assert.match(r.stdout, /FAIL .*minima\.jar/);
-    assert.equal(run(path.join(T, "nowhere")).status, 1, "a missing jar fails");
+    assert.equal(run("App.app/Contents/Resources").status, 0, "the app's jars are the pinned ones");
+    const r = run("Stale.app/Contents/Resources"); assert.equal(r.status, 1); assert.match(r.stdout, /FAIL .*minima\.jar/);
+    assert.equal(run("nowhere").status, 1, "a missing jar fails");
   } finally { fs.rmSync(T, { recursive: true, force: true }); }
 });
 
