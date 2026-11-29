@@ -1,6 +1,6 @@
 /* WRITE trust + actual node key-mode gate. Reuses checkmode and BlockOwnerRecovery's
  * public genkey probe. No private key/seed is requested and the probe stores no key.
- * All writes recheck; UI state or a previous successful check never authorizes them. */
+ * Every write checks permission and wallet lock. Only refresh draft assembly may reuse its own key-mode probe. */
 var PoolRuntimeGuard = (function () {
     var PROBE = 'keys action:genkey phrase:"PandaPools public recovery mode probe v1"';
     var BLOCK = '0x3FFDB1A06A2DCA90BEE0D7C0F5BA62B9AF23BF5D73A23D63555492F88D1E3828';
@@ -13,16 +13,20 @@ var PoolRuntimeGuard = (function () {
         function done(r) { if (ended) return; ended = true; if (timer !== null) clearTimeout(timer); cb(r); }
         try { raw(q, done); } catch (e) { done(null); }
     }
-    function check(cb) {
+    function check(cb) { checkMode(cb, null); }
+    function checkMode(cb, draft) {
         request('checkmode', function (r) {
             if (!good(r) || typeof r.response.writemode !== 'boolean' || typeof r.response.dblocked !== 'boolean') return cb('MODE_UNAVAILABLE: Cannot verify node permission and wallet lock state. Retry when the node is ready.');
             if (!r.response.writemode) return cb('WRITE_REQUIRED: Enable PandaPools WRITE permission in MiniHub, then retry. Deferred approval is not supported.');
             if (r.response.dblocked) return cb('WALLET_LOCKED: Unlock your node wallet, then retry.');
             // Desktop owns its node lifecycle and keeps its existing key-mode policy. The MDS-only gate is mandatory in MiniHub.
-            if (MDS.poolDesktop === true) { cb(null); return; }
+            if (MDS.poolDesktop === true || (draft && Date.now() < draft.until)) { cb(null); return; }
             request(PROBE, function (p) {
                 var key = good(p) ? String(p.response.publickey || '').toUpperCase() : '';
-                if (key === BLOCK.toUpperCase()) return cb(null);
+                if (key === BLOCK.toUpperCase()) {
+                    if (draft) draft.until = Date.now() + 120000;
+                    return cb(null);
+                }
                 if (key === CLASSIC.toUpperCase()) return cb('BLOCK_MODE_REQUIRED: PandaPools requires block-as-key-uses mode. Use a node set up in that mode. Do not change the key mode of an existing funded wallet or recreate its keys to bypass this check; preserve its original mode and signing state. To recover an existing Classic pool, use native PandaPools → Pool recovery → Recover on existing wallet on the original Classic node.');
                 cb('KEY_MODE_UNKNOWN: This node did not prove block-as-key-uses mode. No pool writes are allowed.');
             });
@@ -55,19 +59,42 @@ var PoolRuntimeGuard = (function () {
     }
     function install() {
         if (installed) return; installed = true;
-        raw = function (q, cb) { return original.call(MDS, q, cb); };
+        // ServiceJSRunner exposes MDSJS through Rhino. Java methods cannot be reassigned.
+        // Bind the service's five bridge methods to the native receiver before installing the JS guard.
+        if (typeof MDS.getMiniDAPPID === 'function') {
+            var host = MDS;
+            MDS = {cmd:host.cmd.bind(host), sql:host.sql.bind(host), init:host.init.bind(host),
+                   log:host.log.bind(host), notify:host.notify.bind(host)};
+        }
+        raw = function (q, cb) { return cb ? original.call(MDS, q, cb) : original.call(MDS, q); };
         var original = MDS.cmd;
-        MDS.cmd = function (q, cb) {
-            if (unsafe(q)) {
-                try { MDS.log('SECURITY ' + UNSAFE + ' ' + JSON.stringify(String(q))); } catch (e) {}
-                listener(UNSAFE); if (cb) cb({status:false,pending:false,error:UNSAFE}); return;
-            }
-            if (readOnly(q)) return raw(q, cb);
-            check(function (error) {
-                if (error) { listener(error); if (cb) cb({status:false,pending:false,error:error}); return; }
-                raw(q, cb);
-            });
+        MDS.cmd = function (q, cb) { guarded(q, cb); };
+    }
+    function guarded(q, cb, draft, current) {
+        function refuse(why) {
+            if (draft) draft.until = 0;
+            listener(why);
+            if (cb) cb({status:false, pending:false, error:why});
+        }
+        if (unsafe(q)) {
+            try { MDS.log('SECURITY ' + UNSAFE + ' ' + JSON.stringify(String(q))); } catch (e) {}
+            refuse(UNSAFE); return;
+        }
+        if (readOnly(q)) return raw(q, cb);
+        checkMode(function (error) {
+            if (error) { refuse(error); return; }
+            if (current && !current()) { refuse('This refresh has expired.'); return; }
+            raw(q, cb);
+        }, draft);
+    }
+    // Only this draft shares a public key probe. Signing and posting prove key mode anew.
+    function refreshCommands(txid, current) {
+        var draft = {until:0};
+        return function (q, cb) {
+            var match = /^(txncreate|txninput|txnoutput|txnstate|txnbasics) id:([A-Za-z0-9_]+)(?: |$)/.exec(q);
+            var ownDraft = match && match[2] === txid && q.indexOf(' id:', q.indexOf(' id:') + 1) < 0;
+            guarded(q, cb, ownDraft ? draft : null, current);
         };
     }
-    return {install:install,check:check,unsafe:unsafe,poolParams:poolParams,onBlocked:function (fn) { listener = fn; },notice:NOTICE,probe:PROBE};
+    return {install:install,check:check,refreshCommands:refreshCommands,unsafe:unsafe,poolParams:poolParams,onBlocked:function (fn) { listener = fn; },notice:NOTICE,probe:PROBE};
 })();

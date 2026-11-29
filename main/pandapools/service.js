@@ -40,7 +40,9 @@ var REFRESH_MS = 30 * 60 * 1000;// check for aging own pools at most every ~30mi
 var lastRefreshTs = 0;
 var REFRESH_SVC = {};           // address -> ts of last refresh attempt; TTL-guarded so a double-fire is blocked
 var REFRESH_TTL_MS = 5 * 60 * 1000;   // ...while the refresh confirms (~2 blocks); far below the next real refresh (~19h)
-var MAX_REFRESH_PER_RUN = 8;
+// The node accepts 64 significant digits. Keep enough precision for all 44 fractional places as well.
+var RefreshAmount;
+var activeRefresh = null;       // one refresh across scans, including funding and signing
 var refreshCounter = 0;
 var SCANNING = false, scanStartTs = 0;   // re-entrancy guard: one scan at a time (avoids the snap/feed race under
                                          // NEWBLOCK bursts), with a 2-min stuck-guard so a dropped callback can't wedge it
@@ -74,11 +76,23 @@ function covScript(opk, oadr, tok, kmin) {
     return TEMPLATE.split("$OPK").join(opk).split("$OADR").join(oadr).split("$TOK").join(tok).split("$KMIN").join(kmin);
 }
 // Quote a KISS script WITHOUT escaping forward slashes (JSONObject.quote's `/`→`\/` makes *5/1000 unparseable
-// → coins permanently unspendable). Escape only `"` and `\`; leave `/` alone.
+// → coins permanently unspendable). A script holding `"`, `\`, `;` or a control character is REFUSED, never escaped:
+// the node's parameter parser honours no backslash escape (a quoted value ends at the FIRST `"`), so an escaped quote
+// still closes the value and the rest becomes parameters of its own (same rule as covenant.js Covenant.scriptArg).
+var UNSAFE_SCRIPT = /["\\;\x00-\x1f\x7f]/;
 function scriptArg(s) {
-    var out = '"';
-    for (var i = 0; i < s.length; i++) { var c = s.charAt(i); if (c === '"' || c === '\\') out += '\\'; out += c; }
-    return out + '"';
+    if (typeof s !== 'string' || !s || UNSAFE_SCRIPT.test(s)) return null;
+    return '"' + s + '"';
+}
+function scriptCmd(head, s, cb) {
+    var q = scriptArg(s);
+    if (q === null) {
+        var why = 'UNSAFE_SCRIPT: refused a covenant script holding a double quote, a backslash, ";" or a control character. Nothing was sent.';
+        try { MDS.log('SECURITY ' + why + ' ' + JSON.stringify(String(s))); } catch (e) {}
+        if (cb) cb({ status: false, pending: false, error: why });
+        return;
+    }
+    MDS.cmd(head + ' script:' + q, cb);
 }
 function truthy(v) {
     if (v === true) return true;
@@ -205,21 +219,17 @@ function retrackOwn() {
         if (!r || !r.status || !r.rows || !r.rows.length) return;
         var recipes = r.rows;
         MDS.cmd("scripts", function (sres) {
+            if (!sres || sres.status !== true || sres.pending || !Array.isArray(sres.response)) return;
             var tracked = {};
-            var arr = (sres && sres.status && Array.isArray(sres.response)) ? sres.response : [];
-            // record the TRACK FLAG, not mere row existence: a swap now leaves track:false rows behind, and an
-            // own pool demoted to (or registered at) track:false must still be upgraded to trackall:true here.
-            // A row with NO track field (very old node) counts as tracked — keeps old nodes write-free.
-            for (var i = 0; i < arr.length; i++) {
-                var ad = arr[i] && arr[i].address;
-                if (ad) tracked[String(ad).toLowerCase()] = (arr[i].track === undefined) ? true : truthy(arr[i].track);
-            }
+            sres.response.forEach(function (row) {
+                if (row && typeof row.address === "string" && (row.track === true || row.track === undefined)) {
+                    tracked[row.address.toLowerCase()] = true;
+                }
+            });
             recipes.forEach(function (row) {
-                var addr = row.ADDRESS ? String(row.ADDRESS).toLowerCase() : "";
-                if (!addr || tracked[addr]) return;   // already track:true → no redundant write
-                var script = (row.SCRIPT && row.SCRIPT.length) ? row.SCRIPT
-                           : (row.OPK && row.OADR && row.TOK && row.KMIN ? covScript(row.OPK, row.OADR, row.TOK, row.KMIN) : "");
-                if (script) MDS.cmd("newscript trackall:true script:" + scriptArg(script), function () {});
+                var pool = upkeepRecipe(row);
+                if (!pool || tracked[pool.address.toLowerCase()]) return;
+                ensureOwnTrackedSvc(pool, function () { return true; }, function () {});
             });
         });
     });
@@ -297,7 +307,7 @@ function demoteForeign(foreign,i){
     var row=foreign[i];if(!row.track){demoteForeign(foreign,i+1);return;}
     stillForeign(row,function(ok){
         if(!ok){demoteForeign(foreign,i+1);return;}
-        MDS.cmd("newscript trackall:false script:"+scriptArg(row.script),function(){demoteForeign(foreign,i+1);});
+        scriptCmd("newscript trackall:false",row.script,function(){demoteForeign(foreign,i+1);});
     });
 }
 function untrackForeignCoins(foreign){untrackNextAddress(foreign,0);}
@@ -379,14 +389,14 @@ function scan() {
 function derive(params) {
     var list = [];
     for (var k in params) if (params.hasOwnProperty(k)) list.push(params[k]);
-    if (!list.length) { SCANNING = false; return; }
+    if (!list.length) { SCANNING = false; maybeRefreshSvc(); return; }
     var pools = [];
     var pending = list.length;
     function oneDone() { if (--pending === 0) fund(pools); }
     list.forEach(function (p) {
         var tracked = p.script || null;
         var script = tracked || covScript(p.opk, p.oadr, p.tok, p.kmin);
-        MDS.cmd("runscript script:" + scriptArg(script), function (jr) {
+        scriptCmd("runscript", script, function (jr) {
             try {
                 var resp = jr ? jr.response : null;
                 if (resp && truthy(resp.parseok) && resp.script) {
@@ -403,7 +413,7 @@ function derive(params) {
 }
 
 function fund(pools) {
-    if (!pools.length) { SCANNING = false; return; }
+    if (!pools.length) { SCANNING = false; maybeRefreshSvc(); return; }
     var pending = pools.length;
     function oneDone() { if (--pending === 0) done(pools); }
     pools.forEach(function (pool) {
@@ -506,25 +516,42 @@ function reserveLocksSvc(coins, cb) {
         })();
     });
 }
-function bestMinimaCoinSvc(excludeLower, need, retried, cb) {
-    MDS.cmd("coins relevant:true sendable:true tokenid:0x00", function (res) {
-        var arr = (res && res.status && Array.isArray(res.response)) ? res.response : [];
+// smallest=true (keep-fresh refresh): the SMALLEST coin that covers `need`, so a pass never ties up the wallet's big
+// coins that AtomiX and other apps lock against. Otherwise the largest (re-announce, unchanged).
+function bestMinimaCoinSvc(excludeLower, need, retried, cb, smallest) {
+    MDS.cmd("coins relevant:true sendable:true tokenid:0x00" + (smallest ? " checkmempool:true" : ""), function (res) {
+        var arr = (res && res.status === true && !res.pending && Array.isArray(res.response)) ? res.response : [];
         lockedMapSvc(function (locks) {
+            if (!smallest) { choose(locks); return; }
+            arr = arr.filter(function (c) {
+                return c && c.spent === false && c.tokenid === "0x00" && /^0x[0-9a-fA-F]{64}$/.test(c.coinid)
+                    && /^0x[0-9a-fA-F]{64}$/.test(c.address) && typeof c.amount === "string" && /^\d+(?:\.\d+)?$/.test(c.amount);
+            });
+            if (!arr.length) { cb(null); return; }
+            PoolInputClaims.heldIds(arr.map(function (c) { return c.coinid; }), function (held) {
+                if (!held) { cb(null); return; }
+                held.forEach(function (id) { locks[id] = true; });
+                choose(locks);
+            });
+        });
+        function choose(locks) {
             var best = null, i, c;
             for (i = 0; i < arr.length; i++) {
                 c = arr[i];
                 if (!c) continue;
                 if (excludeLower && excludeLower[(c.address || "").toLowerCase()]) continue;
-                if (locks[String(c.coinid || "")]) continue;
-                if (!best || decCmp(c.amount || "0", best.amount || "0") > 0) best = c;
+                if (locks[String(c.coinid || "")] || locks[String(c.coinid || "").toLowerCase()]) continue;
+                if (smallest) {
+                    if (decCmp(c.amount, need) >= 0 && (!best || decCmp(c.amount, best.amount) < 0)) best = c;
+                } else if (!best || decCmp(c.amount || "0", best.amount || "0") > 0) best = c;
             }
             if (!best || decCmp(best.amount || "0", need) < 0) { cb(null); return; }
             reserveLocksSvc([best], function (ok) {
                 if (ok) { cb(best); return; }
-                if (!retried) { bestMinimaCoinSvc(excludeLower, need, true, cb); return; }
+                if (!retried) { bestMinimaCoinSvc(excludeLower, need, true, cb, smallest); return; }
                 cb(null);
             });
-        });
+        }
     });
 }
 function signLockTableSvc(cb) {
@@ -570,6 +597,7 @@ function forceReleaseActiveSignSvc() {
     });
 }
 function finishSignSvc(cb, ok, owner, heartbeat) {
+    if (!ACTIVE_SIGN || ACTIVE_SIGN.owner !== owner) { cb(ok); return; }
     clearSignWatchdogSvc();
     if (heartbeat) clearInterval(heartbeat);
     releaseGlobalSignLockSvc(owner, function () {
@@ -578,7 +606,7 @@ function finishSignSvc(cb, ok, owner, heartbeat) {
         cb(ok);
     });
 }
-function checkPostSvc(txid, cmds, cb) {
+function checkPostSvc(txid, cmds, cb, current, stillOwned) {
     submitSignSvc(function () {
         var owner = "service_" + Date.now() + "_" + Math.floor(Math.random() * 0xffffff).toString(16);
         acquireGlobalSignLockSvc(owner, function (locked) {
@@ -586,6 +614,17 @@ function checkPostSvc(txid, cmds, cb) {
             var heartbeat = typeof setInterval==="function" ? setInterval(function () { touchGlobalSignLockSvc(owner); }, SIGN_LOCK_HEARTBEAT_MS) : null;
             ACTIVE_SIGN = { owner: owner, heartbeat: heartbeat };
             scheduleSignWatchdogSvc();
+            var guarded = current ? PoolRuntimeGuard.refreshCommands(txid, function () {
+                return current() && ACTIVE_SIGN && ACTIVE_SIGN.owner === owner;
+            }) : MDS.cmd;
+            function command(q, next) {
+                if (stillOwned && /^(?:txnsign|txnpost) /.test(q)) {
+                    stillOwned(function (ok) {
+                        if (!ok) { next({status:false, pending:false, error:"Pool ownership or signing state changed."}); return; }
+                        guarded(q, next);
+                    });
+                } else guarded(q, next);
+            }
             var ids=cmds.filter(function(q){return q.indexOf("txninput ")===0;}).map(function(q){var m=q.match(/coinid:(0x[0-9a-fA-F]+)/);return m?m[1]:"";});
             PoolInputClaims.check(ids,function(q,cb){MDS.cmd(q,cb);},function(available){if(!available){finishSignSvc(cb,false,owner,heartbeat);return;}
             runCmds(cmds, 0, function (okChain) {
@@ -594,18 +633,18 @@ function checkPostSvc(txid, cmds, cb) {
                     var resp = rc ? rc.response : null, v = resp ? resp.valid : null;
                     if (!(v && truthy(v.scripts) && truthy(resp.validamounts) && truthy(v.mmrproofs))) { finishSignSvc(cb, false, owner, heartbeat); return; }
                         PoolInputClaims.post(ids,txid,function(saved){if(!saved){PoolInputClaims.release(ids,txid,function(){finishSignSvc(cb,false,owner,heartbeat);});return;}
-                            MDS.cmd("txnpost id:"+txid,function(rp){var ok=!!(rp&&rp.status===true&&!rp.pending);
+                            command("txnpost id:"+txid,function(rp){var ok=!!(rp&&rp.status===true&&!rp.pending);
                                 /* Refused by the node (status:false, not pending): nothing was broadcast, so free the inputs. */
                                 if(rp&&rp.status===false&&!rp.pending){PoolInputClaims.release(ids,txid,function(){finishSignSvc(cb,false,owner,heartbeat);});return;}
                                 // review 7 Nov (D-1, native 0.9.83): keep-fresh recreated the reserves — the saved hints follow them
                                 if(ok){ReserveRecovery.rememberPosted(rp,function(){finishSignSvc(cb,true,owner,heartbeat);});return;}
                                 // No answer or pending: it may have been broadcast. The inputs stay claimed until chain reads
                                 // settle it (PoolInputClaims.sweepUnposted on later blocks); this pass ends without retrying.
-                                MDS.log("PandaPools "+txid+": posted, outcome unknown: check Activity before retrying"+(rp&&rp.error?" ("+rp.error+")":""));
+                                MDS.log("PandaPools "+txid+": posted, outcome unknown: check Activity before retrying"+(rp&&rp.error?" ("+rp.error+")":"")+" — claimed inputs "+ids.join(", ")+" stay held until the chain settles it");
                                 finishSignSvc(cb,false,owner,heartbeat);});
                         });
                 });
-            });
+            }, command);
             });
         });
     });
@@ -653,7 +692,7 @@ function reannounceSvc(p, key) {
     function giveUp(txid) { if (txid) MDS.cmd("txndelete id:" + txid, function () {}); delete ANN_SVC[key]; }
     var excl = {}; excl[p.address.toLowerCase()] = true; if (p.oadr) excl[p.oadr.toLowerCase()] = true;
     bestMinimaCoinSvc(excl, ANNOUNCE_DUST, false, function (best) {
-        if (!best || decCmp(best.amount || "0", ANNOUNCE_DUST) < 0) { giveUp(null); return; }   // no spare MINIMA → retry later
+        if (!best || decCmp(best.amount || "0", ANNOUNCE_DUST) < 0) { giveUp(null); return; }
         var txid = "ppannsvc_" + (Date.now()) + "_" + (++annCounter);
         var cmds = ["txncreate id:" + txid, "txninput id:" + txid + " coinid:" + best.coinid];
         cmds.push("txnoutput id:" + txid + " amount:" + ANNOUNCE_DUST + " address:" + SENTINEL + " storestate:true");
@@ -695,8 +734,12 @@ function fillReservesSvc(pool,j){
  *  refuses to sign for it, so Re-publish is a button that cannot work. */
 function strandWatchSvc(p, age, held) {
     // Needs PoolMgr + Store (see done()); without them the old bare call threw inside the keep-fresh read, so on MDS no
-    // reserve was ever refreshed headlessly. The stranding notice itself stays desktop-only (as it always was in fact).
-    if (typeof PoolMgr === "undefined" || !PoolMgr || typeof Store === "undefined" || !Store) return;
+    // reserve was ever refreshed headlessly. The graded stranding notice stays desktop-only; the MDS bundle (no PoolMgr,
+    // no Store) still says ONCE per pool, through MDS.notify + pp_kv, that a HELD pool can never refresh itself.
+    if (typeof PoolMgr === "undefined" || !PoolMgr || typeof Store === "undefined" || !Store) {
+        if (held) heldNoticeSvc(p, age);
+        return;
+    }
     var level = PoolMgr.strandLevel(age);
     if (!level) return;                                   // healthy, or age unknown — never escalate on unknown
     var k = "strand_" + p.address.toLowerCase();
@@ -717,6 +760,24 @@ function strandWatchSvc(p, age, held) {
     });
 }
 
+/** MDS bundle: an own pool whose signing state is held/quarantined cannot be refreshed by keep-fresh, so it WILL age out
+ *  of every light node unless the owner acts. Told once per pool (pp_kv `<64 hex address digits>`), address in full. */
+function heldNoticeSvc(p, age) {
+    // pp_kv.k is VARCHAR(64) on H2. Bare hex digits occupy their own key space among the named settings.
+    var k = p.address.slice(2).toLowerCase();
+    MDS.sql("SELECT v FROM pp_kv WHERE k='" + k + "'", function (r) {
+        if (!r || r.status !== true || !Array.isArray(r.rows) || r.rows.length) return;   // told already, or unreadable (never spam)
+        var line = "PandaPools: your pool cannot keep itself fresh — its owner signing state was never confirmed on this node"
+            + (age > 0 ? " (" + age + " blocks since its reserves were recreated)" : "")
+            + ". Open Pool recovery in PandaPools to check the pool and its signing state.  " + p.address;
+        MDS.sql("INSERT INTO pp_kv (k, v) VALUES ('" + k + "','" + Date.now() + "')", function (w) {
+            if (!w || w.status !== true) return;   // only notify once the once-marker is stored
+            if (typeof MDS.notify === "function") MDS.notify(line);
+            MDS.log("[strand] " + line);
+        });
+    });
+}
+
 // KEEP-FRESH driven from the DURABLE pp_ownpools recipes + a per-covenant reserve scan — NOT the general
 // discovery set. So an owned pool is refreshed while it's still young enough even if the registry scan
 // momentarily didn't surface it (a discovery hiccup no longer lets a pool silently age out). Mirrors native
@@ -734,18 +795,20 @@ function maybeRefreshSvc() {
             var t = Date.now(), pending = recipes.length, aging = [];
             function fire() {
                 if (--pending > 0) return;
-                if (!aging.length) return;
+                if (!aging.length || (activeRefresh && (SIGNING || Date.now() < activeRefresh.until))) return;
                 shuffleArr(aging);
-                if (aging.length > MAX_REFRESH_PER_RUN) aging = aging.slice(0, MAX_REFRESH_PER_RUN);
-                aging.forEach(function (p) { REFRESH_SVC[p.address.toLowerCase()] = Date.now(); refreshSvc(p); });
+                var p = aging[0];
+                var attempt = {until:Date.now() + REFRESH_TTL_MS};
+                activeRefresh = attempt;
+                REFRESH_SVC[p.address.toLowerCase()] = Date.now();
+                refreshSvc(p, attempt);
             }
             recipes.forEach(function (row) {
-                var p = { address: row.ADDRESS, opk: row.OPK, oadr: row.OADR, tok: row.TOK, kmin: row.KMIN,
-                          reserveM: null, reserveT: null, coinidM: row.LASTCOINM||"", coinidT: row.LASTCOINT||"", reserveBlock: 0 };
-                if (!p.address || !p.opk || !p.oadr || !p.tok || !p.kmin) { fire(); return; }
+                var p = upkeepRecipe(row);
+                if (!p) { fire(); return; }
                 // A quarantined pool must NOT be refreshed (keep-fresh would have to sign for it) but it MUST
                 // still be watched: it cannot self-heal, so it is the one most likely to strand.
-                var held = row.SIGNING_UNVERIFIED == null || Number(row.SIGNING_UNVERIFIED) !== 0;
+                var held = row.SIGNING_UNVERIFIED !== 0 && row.SIGNING_UNVERIFIED !== "0";
                 var a = p.address.toLowerCase();
                 if (REFRESH_SVC[a] && (t - REFRESH_SVC[a]) < REFRESH_TTL_MS) { fire(); return; }   // already refreshing
                 ReserveRecovery.readCurrent(p,function(j){
@@ -754,6 +817,8 @@ function maybeRefreshSvc() {
                         strandWatchSvc(p, oldest>0?tip-oldest:0, held);
                         if(!held&&age>REFRESH_BLOCKS)aging.push(p);
                         MDS.sql("UPDATE pp_ownpools SET lastcoinm='"+p.coinidM+"',lastcoint='"+p.coinidT+"' WHERE address='"+p.address.toLowerCase()+"'",function(){});
+                    } else if (held && typeof PoolMgr === "undefined") {
+                        heldNoticeSvc(p, 0);
                     }
                     fire();
                 });
@@ -762,14 +827,59 @@ function maybeRefreshSvc() {
     });
 }
 
-function refreshSvc(p) {
+function upkeepRecipe(row) {
+    if (!row || truthy(row.RETIRED) || typeof row.ADDRESS !== "string" || !/^0x[0-9A-Fa-f]{64}$/.test(row.ADDRESS)
+            || !PoolRuntimeGuard.poolParams(row.OPK, row.OADR, row.TOK, row.KMIN)) return null;
+    // SQL stores lowercase addresses. The wallet's script lookup uses canonical hex.
+    return {address:"0x" + row.ADDRESS.slice(2).toUpperCase(), opk:row.OPK, oadr:row.OADR, tok:row.TOK, kmin:row.KMIN,
+        script:row.SCRIPT, coinidM:row.LASTCOINM || "", coinidT:row.LASTCOINT || ""};
+}
+
+// Only re-register a proven absent or explicitly untracked own row. Verify the script address before
+// newscript (which replaces a wallet row), then verify the node actually enabled tracking.
+function ensureOwnTrackedSvc(p, current, cb) {
+    function correct(row) {
+        return row && typeof row.address === "string" && row.address.toLowerCase() === p.address.toLowerCase() && row.simple === false;
+    }
+    MDS.cmd("scripts address:" + p.address, function (j) {
+        if (!current() || !j || j.pending) { cb(false); return; }
+        var row = j.status === true && j.response;
+        if (correct(row) && (row.track === true || row.track === undefined)) { cb(true); return; }
+        if (!(correct(row) && row.track === false) &&
+                !(j.status === false && /(?:^|: )Script with that address not found$/.test(String(j.error || "")))) { cb(false); return; }
+        var script = p.script || covScript(p.opk, p.oadr, p.tok, p.kmin);
+        scriptCmd("runscript", script, function (r) {
+            var parsed = r && r.status === true && !r.pending && r.response;
+            if (!current() || !parsed || !truthy(parsed.parseok) || !parsed.script ||
+                    String(parsed.script.address).toLowerCase() !== p.address.toLowerCase()) { cb(false); return; }
+            scriptCmd("newscript trackall:true", script, function (w) {
+                cb(!!w && w.status === true && !w.pending && correct(w.response) && w.response.track === true);
+            });
+        });
+    });
+}
+function refreshSvc(p, attempt) {
     var a = p.address.toLowerCase();
-    function giveUp(txid) { if (txid) MDS.cmd("txndelete id:" + txid, function () {}); delete REFRESH_SVC[a]; }   // allow a retry next sweep
-    // register the covenant (idempotent) so txnbasics can attach its script, then fund the beacon dust + build
-    MDS.cmd("newscript trackall:true script:" + scriptArg(covScript(p.opk, p.oadr, p.tok, p.kmin)), function () {
+    function current() { return activeRefresh === attempt && Date.now() < attempt.until; }
+    function stillOwned(cb) {
+        MDS.sql("SELECT * FROM pp_ownpools WHERE LOWER(address)='" + a + "'", function (r) {
+            var row = r && r.status === true && r.rows && r.rows.length === 1 && r.rows[0];
+            cb(!!row && (row.SIGNING_UNVERIFIED === 0 || row.SIGNING_UNVERIFIED === "0") && !truthy(row.RETIRED)
+                && row.OPK === p.opk && row.OADR === p.oadr && row.TOK === p.tok && row.KMIN === p.kmin);
+        });
+    }
+    function end(ok, txid) {
+        if (activeRefresh === attempt) {
+            activeRefresh = null;
+            if (!ok) delete REFRESH_SVC[a];
+        }
+        if (txid) MDS.cmd("txndelete id:" + txid, function () {});
+    }
+    ensureOwnTrackedSvc(p, current, function (tracked) {
+        if (!tracked || !current()) { end(false); return; }
         var excl = {}; excl[a] = true; if (p.oadr) excl[p.oadr.toLowerCase()] = true;
         bestMinimaCoinSvc(excl, ANNOUNCE_DUST, false, function (best) {
-            if (!best || decCmp(best.amount || "0", ANNOUNCE_DUST) < 0) { giveUp(null); return; }   // no spare MINIMA → retry later
+            if (!best || !current()) { end(false); return; }
             var tokArg = " tokenid:" + p.tok;
             var txid = "pprefsvc_" + (Date.now()) + "_" + (++refreshCounter);
             var cmds = ["txncreate id:" + txid];
@@ -780,7 +890,8 @@ function refreshSvc(p) {
             cmds.push("txnoutput id:" + txid + " amount:" + p.reserveM + " address:" + p.address + " storestate:false");
             cmds.push("txnoutput id:" + txid + " amount:" + p.reserveT + " address:" + p.address + tokArg + " storestate:false");
             cmds.push("txnoutput id:" + txid + " amount:" + ANNOUNCE_DUST + " address:" + SENTINEL + " storestate:true");   // fresh beacon
-            var change = decSub(best.amount, ANNOUNCE_DUST);
+            if (!RefreshAmount) RefreshAmount = Decimal.clone({ precision: 160, rounding: Decimal.ROUND_DOWN });
+            var change = new RefreshAmount(best.amount).minus(ANNOUNCE_DUST).toFixed();
             if (decCmp(change, "0") > 0) cmds.push("txnoutput id:" + txid + " amount:" + change + " address:" + best.address + " storestate:false");
             cmds.push("txnstate id:" + txid + " port:0 value:" + p.opk);
             cmds.push("txnstate id:" + txid + " port:1 value:" + VERSION_HEX);
@@ -791,18 +902,20 @@ function refreshSvc(p) {
             cmds.push("txnsign id:" + txid + " publickey:auto");        // funding coin
             cmds.push("txnsign id:" + txid + " publickey:" + p.opk);    // owner grow branch
             cmds.push("txnbasics id:" + txid);
-            checkPostSvc(txid, cmds, function (ok) {
-                if (!ok) { giveUp(txid); return; }
-                MDS.cmd("txndelete id:" + txid, function () {});   // posted → new coins are young → the aging gate stops a re-fire
-            });
-        });
+            checkPostSvc(txid, cmds, function (ok) { end(ok, txid); }, current, stillOwned);
+        }, true);
     });
 }
 
 // sequential command runner — abort (cb false) on the first non-success (matches poolmgr.js runChain)
-function runCmds(cmds, i, cb) {
+function runCmds(cmds, i, cb, command) {
     if(i>=cmds.length){cb(true);return;}
-    function execute(){MDS.cmd(cmds[i],function(res){if(!res||res.status!==true||res.pending===true){cb(false);return;}runCmds(cmds,i+1,cb);});}
+    function execute() {
+        command(cmds[i], function (res) {
+            if (!res || res.status !== true || res.pending) { cb(false); return; }
+            runCmds(cmds, i+1, cb, command);
+        });
+    }
     if(cmds[i].indexOf("txnsign ")===0){
         var inputs=cmds.slice(0,i).filter(function(q){return q.indexOf("txninput ")===0;}).map(function(q){var m=q.match(/(?:^|\s)coinid:(0x[0-9a-fA-F]+)(?:\s|$)/);return m?m[1]:"";});
         var signer=cmds[i].match(/(?:^|\s)publickey:(auto|0x[0-9a-fA-F]+)(?:\s|$)/);
