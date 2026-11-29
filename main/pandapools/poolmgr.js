@@ -47,6 +47,7 @@ var PoolMgr = (function () {
         var e = res.error || "";
         return e ? " : " + e : "";
     }
+    var POST_UNKNOWN = "posted, outcome unknown: check Activity before retrying";
     function isPending(res) {
         if (!res) return false;
         if (res.pending === true) return true;
@@ -117,7 +118,7 @@ var PoolMgr = (function () {
         }
         return {
             ok: function (txpowid) { free(function () { done.ok(txpowid); }); },
-            fail: function (msg) { free(function () { done.fail(msg); }); }
+            fail: function (msg, info) { free(function () { done.fail(msg, info); }); }
         };
     }
 
@@ -244,7 +245,10 @@ var PoolMgr = (function () {
                     else { MDS.cmd("txndelete id:" + txid);
                         /* status:false and not pending = the node refused it; nothing was broadcast, so free the inputs. */
                         if (rp && rp.status === false && !isPending(rp)) PoolInputClaims.release(inputs, txid, function () { done.fail("post rejected" + errOf(rp)); });
-                        else done.fail("post rejected" + errOf(rp)); }
+                        /* No answer, or pending (a host that timed out or lost the connection after sending says pending:true):
+                         * it may have been broadcast. The inputs stay claimed; chain reads settle it on later blocks
+                         * (PoolInputClaims.sweepUnposted frees a claim whose coin is still unspent and out of the mempool). */
+                        else done.fail(POST_UNKNOWN + errOf(rp), { unknown: true, txid: txid, inputs: inputs.slice() }); }
                 });
                 }); }
                 if(done.beforePost) done.beforePost(txid,broadcast,done.fail); else broadcast();
@@ -373,7 +377,7 @@ var PoolMgr = (function () {
 
     // ---------------------------------------------------------------- address derivation (parseok pre-flight)
     function deriveAddress(script, ok, fail) {
-        MDS.cmd("runscript script:" + Covenant.scriptArg(script), function (j) {
+        Covenant.scriptCmd("runscript", script, function (j) {
             var resp = j ? j.response : null;
             var parseok = PP.truthy(resp && resp.parseok);
             var sc = resp ? resp.script : null;
@@ -388,7 +392,7 @@ var PoolMgr = (function () {
     // OWNER flows only (refresh/deposit/close — create/migrate register inline): the owner WANTS the pool
     // relevant, so trackall:true is correct — their reserves are their capital.
     function ensureTracked(p, then) {
-        MDS.cmd("newscript trackall:true script:" + Covenant.scriptArg(Covenant.script(p.opk, p.oadr, p.tok, p.kmin)), function () { then(); });
+        Covenant.scriptCmd("newscript trackall:true", Covenant.script(p.opk, p.oadr, p.tok, p.kmin), function () { then(); });
     }
     // SWAP path: make the covenant available for txnbasics WITHOUT adopting a stranger's reserves into this
     // wallet's balance. txnbasics reads the script table regardless of the track flag, so trackall:false swaps
@@ -407,7 +411,7 @@ var PoolMgr = (function () {
             if (!notFound) { then(); return; }   // ambiguous failure → no write (see above)
             var script = (p.covenantScript && p.covenantScript.length) ? p.covenantScript
                        : Covenant.script(p.opk, p.oadr, p.tok, p.kmin);
-            MDS.cmd("newscript trackall:false script:" + Covenant.scriptArg(script), function () { then(); });
+            Covenant.scriptCmd("newscript trackall:false", script, function () { then(); });
         });
     }
     function ensureTrackedAll(allocs, i, then) {
@@ -510,7 +514,7 @@ var PoolMgr = (function () {
             // 2. derive the canonical covenant address (+ parseok pre-flight)
             deriveAddress(script, function (address, mx) {
                 // 3. register so the node tracks + can later spend the pool coins
-                MDS.cmd("newscript trackall:true script:" + Covenant.scriptArg(script), function () {
+                Covenant.scriptCmd("newscript trackall:true", script, function () {
                     var p = {
                         address: address, mxaddress: mx, opk: opk, oadr: oadr, tok: tokenid,
                         kmin: kmin, tokDecimals: tokDecimals, reserveM: x0, reserveT: y0c, tokName: null,
@@ -620,7 +624,7 @@ var PoolMgr = (function () {
             if (a2.toLowerCase() === (p.address || "").toLowerCase()) {
                 done.fail("these reserves give the same pool — change the amounts, or use Add to grow in place"); return;
             }
-            MDS.cmd("newscript trackall:true script:" + Covenant.scriptArg(script2), function () {
+            Covenant.scriptCmd("newscript trackall:true", script2, function () {
                 var np = {
                     address: a2, mxaddress: mx2, opk: p.opk, oadr: p.oadr, tok: p.tok,
                     kmin: kmin2, tokDecimals: p.tokDecimals, reserveM: newX, reserveT: newYc, tokName: p.tokName,
@@ -703,9 +707,9 @@ var PoolMgr = (function () {
                     cmds.push("txnoutput id:" + txid + " amount:" + PP.amt(PP.dec(p.reserveM)) + " address:" + p.oadr + " storestate:false");
                     cmds.push("txnoutput id:" + txid + " amount:" + PP.amt(PP.dec(p.reserveT)) + " address:" + p.oadr + tokArg + " storestate:false");
                     // no wallet funding inputs → only the owner signature is needed
-                    buildAndPost(txid, cmds, [p.opk], { recovery:done.recovery, beforePost: done.beforePost, ok: done.ok, fail: function (message) {
+                    buildAndPost(txid, cmds, [p.opk], { recovery:done.recovery, beforePost: done.beforePost, ok: done.ok, fail: function (message, info) {
                         if (!done.noRetry && !retried && message && message.indexOf("already spent") >= 0) { retried = true; attempt(); return; }
-                        done.fail(message);
+                        done.fail(message, info);
                     } });
                 }, done.fail);
             }
@@ -1235,7 +1239,7 @@ var PoolMgr = (function () {
         forwardOwnerFunds: forwardOwnerFunds,
         sweepOwnerFunds: sweepOwnerFunds,
         ensureOwnerKeys: ensureOwnerKeys, rememberKidx: rememberKidx,
-        collectDecide: collectDecide, collectSweep: collectSweep,
+        collectDecide: collectDecide, collectSweep: collectSweep, POST_UNKNOWN: POST_UNKNOWN,
         strandLevel: strandLevel, strandShouldNotify: strandShouldNotify,
         STRAND_NOTICE_AT: STRAND_NOTICE_AT, STRAND_WARN_AT: STRAND_WARN_AT, STRAND_URGENT_AT: STRAND_URGENT_AT, CASCADE_BLOCKS: CASCADE_BLOCKS,
         readKeyUses: readKeyUses
