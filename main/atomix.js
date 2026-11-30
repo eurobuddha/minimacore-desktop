@@ -471,6 +471,7 @@ function status() {
     block: lastTip,
     halt: booted && ctx.AX ? haltFrom(ctx.AX.identitywatch) : null,
     otcOffer: booted && ctx.AX ? !!(ctx.AX.otc.myOffer() || {}).enable : null,   // 0.18.133: my OTC availability, for the MINIMA-mode banner
+    sweeps: sweepLines.map(x => ({ id: x.id, sell: x.sell, of: x.of, text: x.text, done: x.done, at: x.at })),   // engine 0.1.79+ sweep parts, its own words
     log: LOG_RING.slice(-30)
   };
 }
@@ -572,16 +573,17 @@ function computeQuote(A, SP, sell, amountStr, slipPct, b, bals) {
     if (want <= bestCap + 1e-9 && !(bmin > 0 && want < bmin - 1e-6)) {      // route below-best-min to the sweep planner (skips best, fills deeper/lower-min, or reports below-min)
       const minima = SP.legMinima(want), usdt = SP.computeUsdt(minima, bestPrice);
       if (!minima || !usdt) return { err: "Enter a valid amount", meta };
+      if (!A.order.meetsTakeMin(usdt)) return { err: takeMinMsg(A, usdt), meta };   // said before Start, in the engine's words (donor reviewSingle, 0.1.75)
       model = { mode: "single", sell: true, minima, usdt, price: bestPrice, maker: bestMaker.signerPk };
     } else {
       const plan = SP.buildSweepPlan(b, true, amountStr, 0, myId());
-      if (!plan.legs.length) return { err: plan.stopReason === "below-min" ? "That's below the makers' minimum trade size." : "No liquidity available to fill that right now.", meta };
+      if (!plan.legs.length) return { err: sweepEmptyMsg(A, plan), meta };
       model = { mode: "sweep", sell: true, plan };
     }
   } else {
     const slip = (Number(slipPct) || 0) / 100;
     const plan = SP.buildSweepPlan(b, false, amountStr, slip, myId());
-    if (!plan.legs.length) return { err: plan.stopReason === "below-min" ? "That's below the makers' minimum trade size." : "No liquidity available to fill that right now.", meta };
+    if (!plan.legs.length) return { err: sweepEmptyMsg(A, plan), meta };
     // FAIL CLOSED on an unreadable balance: a failed ERC20 read gives '—', and Number('—') is NaN — every
     // comparison against NaN is false, so a bare `>` would wave the spend through exactly when we cannot see
     // the balance. Same guard as the donor (atomix-mds app.js onReview).
@@ -591,6 +593,12 @@ function computeQuote(A, SP, sell, amountStr, slipPct, b, bals) {
     model = { mode: "sweep", sell: false, plan };
   }
   return { model, meta };
+}
+/** Why a sweep plan has no part (donor app.js sweepEmptyMsg / takeMinMsg, 0.1.75: a part worth under $1 is never planned). */
+function takeMinMsg(A, usdt) { return "The smallest swap is $" + A.order.TAKE_MIN_USD + "; this one is worth $" + A.order.usdWorth(usdt) + "."; }
+function sweepEmptyMsg(A, plan) {
+  if (plan.stopReason === "below-take-min") return takeMinMsg(A, plan.underTakeMin);
+  return plan.stopReason === "below-min" ? "That's below the makers' minimum trade size." : "No liquidity available to fill that right now.";
 }
 function shapeQuote(model, ccy, sell, meta, quoteId) {
   return jclone({ quoteId: quoteId || null, mode: model.mode, sell,
@@ -626,27 +634,48 @@ async function quote(sell, amountStr, slipPct) {
   return shapeQuote(r.model, A.trading.active().coinLabel, sell, r.meta, qid);
 }
 
-function legHooks(A, signerPk, sellMinima, freshBook) {
+/**
+ * The hooks engine.startLeg runs right before a lock (donor app.js makeHooks). makerLive is ASYNC since engine 0.1.76:
+ * hooks.makerLive(cb(live)), answered from a book scanned NOW, at this chain tip, because a sweep part can start minutes
+ * after its review and a maker that stopped re-publishing drops out of the book. A scan that fails, throws or does not
+ * answer within MAKER_LIVE_MS proves nothing, so the part is not locked (false; the engine says the market was withdrawn).
+ * The book is scanned once per part, and nothing is locked before the answer.
+ */
+const MAKER_LIVE_MS = 30000;
+function legHooks(A, signerPk, sellMinima, me) {
   return {
-    makerLive: () => A.book.makerLive(freshBook[signerPk], sellMinima),
-    me: A.boot.activeIdentity(vmCtx()),
-    myPublicId: myId(),
-    onWithdrawn: () => {}, onNote: (tag) => log("swap note: " + tag)
+    makerLive: (cb) => {
+      let answered = false;
+      const once = (live) => { if (answered) return; answered = true; clearTimeout(t); cb(!!live); };
+      const t = setTimeout(() => { log("maker check: the book scan did not answer within " + MAKER_LIVE_MS / 1000 + " s, so nothing is locked"); once(false); }, MAKER_LIVE_MS);
+      try { A.book.scan((e, book) => once(!e && !!book && A.book.makerLive(book[signerPk], sellMinima))); } catch (e) { once(false); }
+    },
+    me, myPublicId: me.publicId(),   // the active identity, read once by the caller (a buy seals its take notice from it)
+    onWithdrawn: () => emitter.emit("update"), onNote: (tag) => log("swap note: " + tag)
   };
 }
 function makerObj(book, signerPk) { return book[signerPk] || null; }
-function pollConfirm(A, hash, sellLeg) {
-  // donor pollConfirm: gate the NEXT unpinned-coin leg on THIS one confirming (5s × 24)
-  return new Promise(resolve => {
-    let tries = 0;
-    (function loop() {
-      p(cb => { A.engine.confirmMyLock(hash, sellLeg, found => cb(null, found)); }).then(found => {
-        if (found) return resolve(true);
-        if (++tries > 24) return resolve(false);
-        setTimeout(loop, 5000);
-      }).catch(() => resolve(false));
-    })();
-  });
+
+// The engine's own sweep drivers (engine 0.1.79-0.1.82, donor app.js startSweepSell/startSweepBuy): SELL parts lock
+// disjoint pinned coins in parallel, best price first; a part waiting for change never holds the others. BUY parts run one
+// at a time, independent, except that a part whose maker could not be told stops the rest. Each status line names every part
+// in the engine's own words (locked / waiting for change / MAY have locked / did not lock / NOT sent). A sweep runs for
+// minutes, so swapExecute returns once it has started and the lines reach the screens through status().sweeps. The
+// engine refuses each part by itself while halted (startSell/startBuy haltRefusal), and a held or replaced wallet's
+// signing commands are refused by the shim (cmd), so a part started then does not lock.
+const SWEEP_LINES_KEPT = 5;
+let sweepLines = [], sweepSeq = 0;
+function runSweep(A, legs, sell, me) {
+  const id = ++sweepSeq, entry = { id, sell, of: legs.length, text: "", done: false, at: Date.now() };
+  sweepLines = sweepLines.concat(entry).slice(-SWEEP_LINES_KEPT);
+  const say = (text) => {
+    entry.text = String(text); entry.at = Date.now();
+    entry.done = /^(Sweep finished|Buy sweep finished)/.test(entry.text);
+    log("sweep " + id + ": " + entry.text);
+    emitter.emit("update");
+  };
+  (sell ? A.engine.sweepSell : A.engine.sweepBuy)(legs, (leg) => legHooks(A, leg.maker.signerPk, sell, me), say);
+  return entry;
 }
 
 async function swapExecute(quoteId) {
@@ -654,49 +683,20 @@ async function swapExecute(quoteId) {
   const stash = lastQuotes[quoteId];
   if (!stash || Date.now() - stash.at > 120000) { if (stash) delete lastQuotes[quoteId]; throw new Error("That quote has expired — review the swap again."); }
   delete lastQuotes[quoteId];                       // single-use (consumed even on failure, donor pattern)
-  const fresh = await withTimeout(bookScan(), 30000, "book scan");   // makerLive re-checks against CURRENT book
-  const m = stash.model;
+  const m = stash.model, me = A.boot.activeIdentity(vmCtx());
   // NO timeout on a leg lock (donor has none): withTimeout only REJECTS — the engine's startLeg keeps going and
   // can still lock the coin / broadcast, so a "timed out" retry would DOUBLE-lock. Let the leg run to its real
   // callback; the engine's own record-before-broadcast + F1 make a slow leg safe.
-  const startLeg = (signerPk, sellMinima, minima, usdt) => {
-    if (haltedNow()) return Promise.reject(new Error(HALTED));   // a halt raised between two parts of a sweep stops the next part
-    const maker = makerObj(stash.book, signerPk);   // the FROZEN maker record (mpk/eth/cid from review time)
-    if (!maker) return Promise.reject(new Error("maker vanished from the reviewed book"));
-    return p(cb => A.engine.startLeg(maker, "USDT", sellMinima, minima, usdt, legHooks(A, signerPk, sellMinima, fresh), cb));
-  };
   if (m.mode === "single") {
-    const hash = await startLeg(m.maker, true, m.minima, m.usdt);
+    const maker = makerObj(stash.book, m.maker);   // the FROZEN maker record (mpk/eth/cid from review time)
+    if (!maker) throw new Error("maker vanished from the reviewed book");
+    const hash = await p(cb => A.engine.startLeg(maker, "USDT", true, m.minima, m.usdt, legHooks(A, m.maker, true, me), cb));
     emitter.emit("update");
     return { ok: 1, of: 1, hashes: [hash] };
   }
-  const legs = m.plan.legs;
-  const hashes = [];
-  if (m.sell) {
-    // donor startSweepSell: SEQUENTIAL, each next leg gated on the previous confirming (unpinned-coin race). A
-    // failed leg does NOT discard progress — report how many locked (donor "Sweep stopped at part N").
-    for (let i = 0; i < legs.length; i++) {
-      let hash;
-      try { hash = await startLeg(legs[i].maker.signerPk, true, legs[i].minima, legs[i].usdt); }
-      catch (e) { emitter.emit("update"); return { ok: hashes.length, of: legs.length, hashes, stopped: "Sweep stopped at part " + (i + 1) + ": " + (e.message || e) }; }
-      hashes.push(hash);
-      if (i < legs.length - 1) {
-        const confirmed = await pollConfirm(A, hash, true);
-        if (!confirmed) { emitter.emit("update"); return { ok: hashes.length, of: legs.length, hashes, stopped: "part " + (i + 1) + " is still confirming — remaining parts not sent. Try again shortly." }; }
-      }
-    }
-  } else {
-    // donor startSweepBuy: buy legs fire back-to-back (nonce-serialized by ethtx)
-    const results = await Promise.allSettled(legs.map(l => startLeg(l.maker.signerPk, false, l.minima, l.usdt)));
-    // 0.18.131: why a part did not start is carried to the screen (it was dropped: "0 of N", no reason). A part that
-    // failed may still have sent an approval or a lock: the screen never says "nothing was spent" for it.
-    const reasons = [];
-    results.forEach((r, i) => { if (r.status === "fulfilled") hashes.push(r.value); else reasons.push("part " + (i + 1) + ": " + ((r.reason && r.reason.message) || r.reason)); });
-    emitter.emit("update");
-    return { ok: hashes.length, of: legs.length, hashes, reasons };
-  }
-  emitter.emit("update");
-  return { ok: hashes.length, of: legs.length, hashes };
+  // the reviewed plan's legs, with their frozen maker records, in the planner's best-price order (never re-ordered)
+  const entry = runSweep(A, m.plan.legs, !!m.sell, me);
+  return { sweep: true, id: entry.id, of: entry.of, status: entry.text };
 }
 
 // ---- swaps / inspect (donor refreshSwaps + onSwapDetail) ----
@@ -734,8 +734,13 @@ function projectRow(A, s, events, nowSecs, tip) {
   // the engine's own rule, as in activeWorkFrom. Unreadable: not assumed finished.
   try { row.inWindow = !!A.trading.withinWindow(s, tip, nowSecs * 1000); } catch (e) { row.inWindow = true; }
   row.lastFail = lastFailureNote(events);
+  // engine 0.1.78: a lock that never existed is closed (ETH_NEVER_LOCKED, then ERROR). statusDetail says so with the
+  // evidence's words; the row carries no deadline and no Refund now (donor ui.js visLines), and it is finished: nothing
+  // was locked, so nothing waits for its window (inWindow false).
+  row.neverLocked = s.status === "ERROR" ? A.inspect.neverLockedNote(events) : null;
+  if (row.neverLocked != null) row.inWindow = false;
   row.detail = A.inspect.statusDetail(row);
-  const vis = A.settle.visibility(s, events);
+  const vis = row.neverLocked != null ? null : A.settle.visibility(s, events);
   if (vis) {
     vis.cur = vis.blocks ? (Number(tip) || 0) : nowSecs;
     vis.refundOpen = vis.cur > vis.refundAt;
@@ -893,20 +898,26 @@ async function makerPreview(cfg, manual) {
 async function makerSave(cfg, manual) {
   const A = AX();
   // the balances are read BEFORE the config is stored: a Save refused for an unread balance leaves the saved order as it was (0.19.431)
-  await require("./makeravail").saveThenPublish({ read: balances,
+  const info = await require("./makeravail").saveThenPublish({ read: balances,
     save: async () => { await p(cb => A.maker.saveConfig(jvm(cfg), jvm(manual), () => cb(null))); await p(cb => A.maker.refreshPeg(() => cb(null))); },
-    publish: async (avail) => { await makerStep(() => p(cb => A.maker.publish(jvm(avail), e => cb(e))), "publish"); } }, cfg, manual);
+    publish: async (avail) => await makerStep(() => p(cb => A.maker.publish(jvm(avail), (e, i) => cb(e, i))), "publish") }, cfg, manual);
   emitter.emit("update");
-  return { ok: true };
+  return publishNote(A, info);
 }
 async function makerPublish() {
   const A = AX();
   await p(cb => A.maker.refreshPeg(() => cb(null)));
   const saved = jclone(A.maker._state()) || {};   // only the side the saved ladder uses must be readable
   const avail = await makerAvail(true, require("./makeravail").ladderNeeds(saved.cfg, saved.manual));
-  await makerStep(() => p(cb => A.maker.publish(jvm(avail), e => cb(e))), "publish");
+  const info = await makerStep(() => p(cb => A.maker.publish(jvm(avail), (e, i) => cb(e, i))), "publish");
   emitter.emit("update");
-  return { ok: true };
+  return publishNote(A, info);
+}
+/** What a publish left out (engine 0.1.75: a level worth under $5 is not published; every level under it = not live), in the
+ *  engine's own words (maker.floorNote, donor app.js publishStatus). live:false = nothing was published. */
+function publishNote(A, info) {
+  if (info && info.live === false) return { ok: true, live: false, note: String(A.maker.floorNote(info.dropped, false)) };
+  return { ok: true, live: true, note: info ? String(A.maker.floorNote(info.dropped, true) || "") : "" };
 }
 async function makerWithdraw() {
   const A = AX();
@@ -973,7 +984,7 @@ async function otcWithdraw() {
   // 0.18.133: while halted the engine posts nothing (lib/otc.js publishOffer returns at once) and answers as if it
   // had: the screen is told, so it does not say the board entry was withdrawn. The offer is disarmed here either way.
   const posted = !haltedNow();
-  await p(cb => A.otc.publishOffer(e => cb(e)));
+  await p(cb => A.otc.publishOffer(e => cb(posted ? e : null)));   // halted: the engine posts nothing and says "Not published." (0.1.82), as the screen is told
   emitter.emit("update"); return { ok: true, posted };
 }
 async function otcPropose(lp, side, amount, price) {
@@ -1396,6 +1407,7 @@ module.exports = {
   _buildMds: buildMds,   // test-only: the MDS shim, so the cmd reply normalisation can be asserted
   _lastFailureNote: lastFailureNote,   // test-only: the Activity row's failure projection
   _projectRow: projectRow,             // test-only: the whole Activity row incl. the swap-status block
+  _legHooks: legHooks, _runSweep: runSweep, _publishNote: publishNote, _sweepEmptyMsg: sweepEmptyMsg,   // test-only: engine 0.1.82 glue (scripts/atomix-sweep-test.cjs)
   _FUND_DURABLE_WRITE: FUND_DURABLE_WRITE,   // test-only: asserted against the SQL swapdb.js really emits
   _publishSendWithRetry: publishSendWithRetry, _makerStep: makerStep,
   _ctx: () => ctx, _fire: fire, _haltFrom: haltFrom,

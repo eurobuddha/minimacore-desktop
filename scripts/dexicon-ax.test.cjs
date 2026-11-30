@@ -494,14 +494,19 @@ test("H1: while halted the glue refuses every action that creates a new liabilit
     assert.deepEqual(F.st.touched, ["settle.refundNow", "otc.reject", "otc.setMyOffer", "otc.publishOffer"]);
     // the verdict is live: the moment the engine says it is no longer halted, the same call goes through
     F.st.halted = false; F.st.touched.length = 0;
-    assert.deepEqual(await atomix.swapExecute("q1"), { ok: 1, of: 1, hashes: ["0xhash2"] });
-    // a halt raised between two parts of a sweep stops the next part
-    const G = fakeEngine({ onLeg: (st) => { st.halted = true; } }); atomix._setCtx(G.ctx);
+    // CHANGED on purpose (0.20.05, engine 0.1.76): no book scan before the lock; the part's own makerLive scans right before it
+    assert.deepEqual(await atomix.swapExecute("q1"), { ok: 1, of: 1, hashes: ["0xhash1"] });
+    // CHANGED on purpose (0.20.05, engine 0.1.79-0.1.82): a sweep is the engine's own driver, and a halt raised between two
+    // parts is refused by the engine at each part (startSell/startBuy haltRefusal: scripts/atomix-sweep-test.cjs runs it)
+    const G = fakeEngine(), driven = []; atomix._setCtx(G.ctx);
+    G.ctx.AX.engine.sweepSell = (legs, hooksFor, say) => { driven.push(...legs.map((l) => l.maker.signerPk)); say("Sweep in progress — part 1/2 (1 mxUSDT): queued · part 2/2 (1 mxUSDT): queued"); };
     const leg = (n) => ({ maker: { signerPk: PK("D" + n) }, minima: "1", usdt: "1" });
     atomix._lastQuotes().q2 = { model: { mode: "sweep", sell: true, plan: { legs: [leg(1), leg(2)] } }, book: { [PK("D1")]: {}, [PK("D2")]: {} }, at: Date.now() };
     const r = await atomix.swapExecute("q2");
-    assert.equal(r.ok, 1); assert.equal(r.of, 2); assert.match(r.stopped, /Sweep stopped at part 2: AtomiX is halted/);
-    assert.equal(G.st.touched.filter((x) => x === "engine.startLeg").length, 1, "part 2 never reached the engine");
+    assert.equal(r.sweep, true); assert.equal(r.of, 2); assert.match(r.status, /^Sweep in progress — part 1\/2/);
+    assert.deepEqual(driven, [PK("D1"), PK("D2")], "every part, in the reviewed order, to the engine's driver");
+    G.st.halted = true; atomix._lastQuotes().q4 = { model: { mode: "sweep", sell: true, plan: { legs: [leg(1)] } }, book: {}, at: Date.now() };
+    await assert.rejects(atomix.swapExecute("q4"), { message: atomix.HALTED }, "and the glue still refuses a sweep started while halted");
   } finally { atomix._setCtx(null); }
 });
 test("H1: an LP's ACCEPT arriving in the service poll locks nothing while halted: the engine's own executeDeal is refused at its leg-1 lock, and (0.18.139) the deal is ENDED, so a cleared halt cannot run it at its old price", async () => {
@@ -530,15 +535,14 @@ test("H1: an LP's ACCEPT arriving in the service poll locks nothing while halted
       await new Promise((res) => A.otc.expireStale(Date.now() + 11 * 60000, null, res)); await new Promise((r) => setTimeout(r, 50));
       return Object.assign(first, { later: seen.slice(), dealLater: await P((cb) => A.otc.getDeal(ref, cb)), msgs: await P((cb) => A.otc.msgs(ref, cb)) });
     };
-    const open = await run(0);
-    assert.ok(open.seen.length > 0, "without the gate the engine starts the lock while halted (the finding): " + open.seen.join(" | "));
-    const shut = await run(1);
-    // without the gate (the 0.18.129 state) the lock is started while halted; nothing more is asserted of it
-    assert.equal(shut.seen.filter((x) => !/^(random|send amount:0\.000000001 )/.test(x)).length, 0, "with the gate no lock reaches the node, only the REJECT message to the counterparty: " + shut.seen.join(" | "));
-    assert.deepEqual(shut.msgs.map((m) => m.type), ["REJECT"], "the engine's own reject path made the REJECT message for the counterparty (this test's stand-in identity cannot seal it, so nothing is sent here)");
-    assert.equal(shut.deal.status, "REJECTED", "ended for good through the engine's own reject, not left AGREED to be retried every 10 minutes"); assert.equal(shut.deal.hash, "", "the deal is not left half-recorded");
-    assert.ok(shut.notes.some((n) => /^OTC execute failed: AtomiX is halted.*The agreed OTC deal was ended, so it cannot run later at its old price\.$/.test(n)), shut.notes.join(" | "));
-    assert.deepEqual(shut.later, [], "the halt cleared and the retry came round: nothing is executed, at the old price or any other"); assert.equal(shut.dealLater.status, "REJECTED");
+    // CHANGED on purpose (0.20.05, engine 0.1.82 lib/otc.js executeDeal): while halted the engine itself does nothing with an
+    // agreed deal: no claim, no lock, no notice, and its row is not rewritten, so it no longer retries for ever. It stays AGREED
+    // and expires an hour after it was agreed (EXPIRE_MS); if the halt clears first it is executed at the price both sides
+    // agreed, as without a halt. The gate below (gateEngine) still ends a deal whose execute reaches executeOtc while halted.
+    for (const r of [await run(0), await run(1)]) {
+      assert.deepEqual(r.seen, [], "nothing reaches the node while halted, with or without the gate: " + r.seen.join(" | "));
+      assert.equal(r.deal.status, "AGREED"); assert.equal(r.deal.hash, ""); assert.deepEqual(r.notes, [], "no retry notice while halted");
+    }
     shim.flush();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   const glue = fs.readFileSync(path.join(__dirname, "..", "main", "atomix.js"), "utf8"), svc = fs.readFileSync(path.join(__dirname, "..", "main", "atomix", "service.js"), "utf8");
@@ -574,10 +578,12 @@ test("M2: only a known pre-lock refusal says nothing was locked; every other out
   try {
     const leg = (k) => ({ maker: { signerPk: PK("D" + k) }, minima: "1", usdt: "1" });
     atomix._lastQuotes().q3 = { model: { mode: "sweep", sell: false, plan: { legs: [leg(1), leg(2)] } }, book: { [PK("D1")]: {}, [PK("D2")]: {} }, at: Date.now() };
+    // CHANGED on purpose (0.20.05, engine 0.1.79-0.1.82): a buy sweep is the engine's own driver; every part's reason reaches
+    // the screens in its status lines (status().sweeps), and the call answers once the sweep has started
+    F.ctx.AX.engine.sweepBuy = (legs, hooksFor, say) => say("Buy sweep in progress — part 1/2 (1 USDT): starting… · part 2/2 (1 USDT): queued");
     const r = await atomix.swapExecute("q3");
-    assert.deepEqual(r, { ok: 0, of: 2, hashes: [], reasons: ["part 1: Approving USDT spend — try the buy again in ~30s", "part 2: eth_sendRawTransaction failed on all rpcs"] });
-    const t = AX.takeResult(r).text;
-    assert.match(t, /^0 of 2 parts locked\. part 1: Approving USDT spend .*\. part 2: eth_sendRawTransaction failed on all rpcs\. An approval of USDT was sent to Ethereum and costs gas\. No lock was confirmed/);
+    assert.deepEqual([r.sweep, r.of, r.status], [true, 2, "Buy sweep in progress — part 1/2 (1 USDT): starting… · part 2/2 (1 USDT): queued"]);
+    assert.deepEqual(AX.takeResult(r), { kind: "note", text: r.status });
   } finally { atomix._setCtx(null); }
   assert.match(AX.takeResult({ ok: 0, of: 2, hashes: [], reasons: ["part 1: that market was just withdrawn — refreshing the book, try again in a moment", "part 2: maker vanished from the reviewed book"] }).text, /Nothing was locked\.$/);
   assert.match(AX.takeResult({ ok: 0, of: 2, hashes: [], stopped: "Sweep stopped at part 1: cmd failed: send — timed out" }).text, UNSURE);
@@ -618,7 +624,7 @@ test("lows: a swap in ERROR whose window is open is not finished: it stays In pr
   assert.equal(AX.launch("minima", [open], false, false).idle, false, "MINIMA mode is not called idle over it");
   assert.match(AX.launch("minima", [], false, null).text, /OTC was not checked: look at the OTC tab/, "what was not read is not asserted");
   assert.equal(AX.launch("minima", [], false, true).idle, false, "a live OTC availability keeps the room in MINIMA mode");
-  const A = { inspect: { statusDetail: () => "" }, settle: { visibility: () => null }, trading: { withinWindow: (s, tip, now) => tip < s.myTimelock } };
+  const A = { inspect: { statusDetail: () => "", neverLockedNote: () => null }, settle: { visibility: () => null }, trading: { withinWindow: (s, tip, now) => tip < s.myTimelock } };
   assert.equal(require("../main/atomix")._projectRow(A, { status: "ERROR", myTimelock: 100 }, [], 0, 50).inWindow, true);
   assert.equal(require("../main/atomix")._projectRow(A, { status: "ERROR", myTimelock: 100 }, [], 0, 150).inWindow, false);
 });

@@ -2,11 +2,11 @@
   "_comment": "Digests of the atomix files copied verbatim from the donor. Regenerate ONLY with `node scripts/vendored-manifest.cjs atomix --update` beside a deliberate re-copy. Desktop-only code belongs in main/atomix/loader.js or main/atomix.js.",
   "donor": {
     "root": "mds/atomix-mds",
-    "version": "0.1.73",
+    "version": "0.1.82",
     "branch": "security/2026-11-07",
-    "gitSha": "c0b6eb76c45f23b8f6727849c142ad0353e3a12b"
+    "gitSha": "9de9f2e3cafb98cfd5226922c71a479de0231c5d"
   },
-  "digest": "79aca82345629808d044fcc24d81ba6a73b67bb25286d76d88dc7610b3d83180",
+  "digest": "3509068c4767ea6f6dbe3909551432de2ce01687034184a3b680fcc6b2bc9d43",
   "files": {
     "lib/rhino_shim.js": {
       "sha256": "3c836294a244afb5198002dcdce2c569eb166300553cb1ba60fb5b56209a487b",
@@ -93,16 +93,16 @@
       "bytes": 7050
     },
     "lib/swapdb.js": {
-      "sha256": "5b389a7dc193e3d5e8eb434f87ac2bf1854ba678a773d2ffb614b78dc07def49",
-      "bytes": 22946
+      "sha256": "51845a166dd8354a526a57c8af276c3ae6b8984041f7659c819c5763bfc350d7",
+      "bytes": 23349
     },
     "lib/htlc.js": {
-      "sha256": "c807bab165d687afbea3c8bad3b441ba72cca3eaa9d88b8e8bf8d63e6d172683",
-      "bytes": 42550
+      "sha256": "52a194cd855d4b29ed729c6e13fcfdec84b9eedf57269a661ec012a7981232cf",
+      "bytes": 47008
     },
     "lib/order.js": {
-      "sha256": "49db5cf554ea2dd59b0fd40cf21c8fd16a20a91039fa1eb1becede54e37425c8",
-      "bytes": 6175
+      "sha256": "00330e39417c8b047b228d0280ebd1be2dd6142f6cb9a5c0ea82f292601f386c",
+      "bytes": 13560
     },
     "lib/prng.js": {
       "sha256": "85d34716618c09824a62ab64a5083df1f96094cf6e8218630d1dcf429cd90d9c",
@@ -113,44 +113,44 @@
       "bytes": 6325
     },
     "lib/identitywatch.js": {
-      "sha256": "5824ae4a971e3e1b31945d4ccd0a3dcf91675b148d4b305973ac90cfa523b265",
-      "bytes": 7807
+      "sha256": "d687c5bf2f349690c22417dd8eeae0a4542abc978789a47b41edbdd1f419bf82",
+      "bytes": 8041
     },
     "lib/settle.js": {
-      "sha256": "b2bf98553c755caae14e19fd2337cc324fc33cc338fc5724ec2978d9f6dfd657",
-      "bytes": 60922
+      "sha256": "8b61824893fc857e21e5964b7643392cbb30c56e47a9b82f6492b11caf3def56",
+      "bytes": 66041
     },
     "lib/orderbook.js": {
-      "sha256": "52f151e151dd641e32cf079ed3dde1d7d4f755381d4db66a15a4c98f4ee4b30a",
-      "bytes": 7622
+      "sha256": "a4acef5c07a2ad7712ed689a25a42db32eb176f5753a69bd13a9be768e807b5f",
+      "bytes": 9507
     },
     "lib/peg.js": {
       "sha256": "ffd498fb8f14212b5b8ed40af15eceba86dcbc98d3c4dbd2a5d9e9425234d201",
       "bytes": 13838
     },
     "lib/responder.js": {
-      "sha256": "e40778869b406b6c0f23b5a18304cf896d15ce5ebc47a8f44cc71bac90aab2a6",
-      "bytes": 42816
+      "sha256": "f20c7d39c6d0e6137033c8fe18c9e4e4e39c4edf64df2caead5edc16a734e3f3",
+      "bytes": 43857
     },
     "lib/maker.js": {
-      "sha256": "ae1dbfeb1b505f6ed3cfe059989b1bfc6a614d38cea4ce8b9e8874bca60cd7ab",
-      "bytes": 17665
+      "sha256": "b656c52b517d629d515a58060081d5d170afbf8acab2d5d2cdf31851e281ed48",
+      "bytes": 20415
     },
     "lib/take.js": {
       "sha256": "14064549dcd4cc2041e15e10c0287954097b5384c0bdc3b194f9ce2a39e8524c",
       "bytes": 3009
     },
     "lib/swapplan.js": {
-      "sha256": "8ab3c537c1ca477cd37254c85c44cdb0df9a421aa25735130f051b7e4695e415",
-      "bytes": 7913
+      "sha256": "efee6ce7076ab9ef31cb623e53dfc7de8453c34c78e4774e13b214fd609b45c3",
+      "bytes": 8613
     },
     "lib/engine.js": {
-      "sha256": "7b03c74fe8e017f89be5cc2967c920a6641cbdc3f2d8bcf5c149754211535b87",
-      "bytes": 20742
+      "sha256": "4f91e37223e8695f69b36b68811ffc728af315486af4eefcf0f332edfd44633e",
+      "bytes": 45919
     },
     "lib/otc.js": {
-      "sha256": "4046792899af8f25d879d8f966cf3fc57f709ebcc32888d7f1cb780dc45c2f1b",
-      "bytes": 31513
+      "sha256": "3e10904969c9f08d68692b94f2b3d2c44c4f51b9f2f596c55ead905b45ab9206",
+      "bytes": 32234
     },
     "lib/market.js": {
       "sha256": "768222d60240f38a168b0d03870399273a60880577b158bf5e6f893ed0955c61",
@@ -165,8 +165,8 @@
       "bytes": 4230
     },
     "lib/inspect.js": {
-      "sha256": "7296786befa0deac3c9d06c152790864b1c17f73d5cd58b7eee45e99fdfc7be9",
-      "bytes": 8738
+      "sha256": "3f1e5b0add8602c3f423e8e3871bfb082e498b5a3fa9803617b60b97d80bbf28",
+      "bytes": 9670
     }
   }
 }

@@ -85,7 +85,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     L.push("", sell ? I18N.t("Total: sell {filledMinima} {ccy} · receive ≈ {totalUsdt} USDT", { filledMinima: cut(p.filledMinima), ccy: ccy, totalUsdt: cut(p.totalUsdt) }) : I18N.t("Total: pay ≈ {totalUsdt} USDT · receive ≈ {filledMinima} {ccy}", { totalUsdt: cut(p.totalUsdt), filledMinima: cut(p.filledMinima), ccy: ccy }));
     if (p.partial) L.push("", I18N.t("Fills {filledMinima} of {target} {ccy}: {slippagePct}", { filledMinima: cut(p.filledMinima), target: cut(p.target), ccy: ccy, slippagePct: (!sell && p.stopReason === "slippage" ? I18N.t("the rest is priced beyond your {slippagePct}% slippage.", { slippagePct: cut(p.slippagePct, 2) }) : I18N.t("the rest isn't available in the book right now.")) }));
     if (!sell) L.push("", I18N.t("Each part is a separate Ethereum transaction: you pay ETH gas {n}{n2}", { n: n, n2: (" " + I18N.t(n === 1 ? "time." : "times.")) }));
-    L.push("", I18N.t("{ccy} Parts run one at a time. If one can't start we stop and you keep the rest; unmatched parts refund by themselves after the timelock. Keep the app and the node running.", { ccy: (sell ? I18N.t("This locks your {ccy} on Minima now.", { ccy: ccy }) : I18N.t("This locks your USDT on Ethereum now.")) }));
+    L.push("", I18N.t("{ccy} Each part is its own swap, best price first, and what happens to each part is shown as it goes; unmatched parts refund by themselves after the timelock. Keep the app and the node running.", { ccy: (sell ? I18N.t("This locks your {ccy} on Minima now.", { ccy: ccy }) : I18N.t("This locks your USDT on Ethereum now.")) }));
     return { title: sell ? I18N.t("Sell {filledMinima} {ccy} in {parts}", { filledMinima: cut(p.filledMinima), ccy: ccy, parts: parts }) : I18N.t("Buy ≈ {filledMinima} {ccy} for ≈ {totalUsdt} USDT in {parts}", { filledMinima: cut(p.filledMinima), ccy: ccy, totalUsdt: cut(p.totalUsdt), parts: parts }), text: L.join("\n"), ok: n > 1 ? I18N.t("Start sweep") : I18N.t("Start swap") };
   }
   /** What a finished axSwap call means, in the alert's three parts: what happened, were you filled, what to do. */
@@ -98,6 +98,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   function takeResult(r) {
     if (!r) return { kind: "error", text: I18N.t("The swap gave no answer. Look at Activity before trying again: a part may have been locked.") };
     if (r.err) return { kind: "error", text: mx(r.err) + (prelock(r.err) ? (" " + I18N.t("Nothing was locked.")) : " " + UNSURE) };
+    if (r.sweep) return { kind: "note", text: mx(r.status) };   // engine 0.1.79+: the sweep runs on; every part's line follows (sweepLines)
     const why = (r.stopped ? [r.stopped] : []).concat(r.reasons || []), all = r.ok === r.of && !why.length;
     const gas = why.some((t) => /Approving USDT/.test(t)) ? (" " + I18N.t("An approval of USDT was sent to Ethereum and costs gas.")) : "";
     return { kind: all ? "note" : "error", text: I18N.t("{ok} of {of}{of2} locked.{mx}{unsure}", { ok: r.ok, of: r.of, of2: (" " + I18N.t(r.of === 1 ? "part" : "parts")), mx: (why.length ? " " + why.map(mx).join(". ") + "." : ""), unsure: (r.ok ? (" " + I18N.t("Nothing is swapped yet: each locked part completes when its maker locks the other side, or is refunded by itself at its timelock. Follow it below or in Activity.{unsure}", { unsure: (why.length && !why.every(prelock) ? (" " + I18N.t("For the rest: {unsure}", { unsure: UNSURE })) : "") }))
@@ -157,8 +158,10 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   /** History (0.18.132): every finished swap AND every hidden one, finished or not. A hidden swap that still needs the
    *  app running or the user's attention is always reachable here, with Check now, Refund now and Unhide. */
   const historyList = (swaps, hidden) => (swaps || []).filter((x) => terminal(x) || hidden.has(x.hash)).sort((a, b) => (terminal(a) - terminal(b)) || (b.created - a.created));
-  /** not finished: neither complete nor refunded (a swap in ERROR may still hold a lock) */
-  const unfinished = (swaps) => (swaps || []).filter((s) => s.status !== "COMPLETE" && s.status !== "REFUNDED");
+  /** not finished: neither complete nor refunded (a swap in ERROR may still hold a lock; one that never locked holds nothing) */
+  const unfinished = (swaps) => (swaps || []).filter((s) => s.status !== "COMPLETE" && s.status !== "REFUNDED" && s.neverLocked == null);
+  /** The sweeps to show (main: status().sweeps, the engine's own lines): running, or finished within the hour. */
+  const sweepLines = (sweeps, now) => (sweeps || []).filter((x) => x && x.text && (!x.done || now - x.at < 3600000));
   const deadline = (s) => (!(Number(s.timelock) > 0) ? "" : s.legIsMinima ? "block " + s.timelock : new Date(Number(s.timelock) * 1000).toISOString().replace(".000Z", " UTC").replace("T", " "));
   /** The nearest deadlines of my own locks among swaps: one per chain (a block cannot be compared with a time). */
   function nearest(swaps) {
@@ -338,6 +341,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   // window.mcd calls, with the same arguments, behind the same guards, in the same order, as renderer/atomix-ui.js.
   const fail = (e) => ({ err: String((e && e.message) || e) });
   const refused = (e) => /AtomiX is halted|AtomiX is stopped while the wallet/.test(String(e));   // the glue refused before anything was saved or sent
+  const floorSaid = (r) => (r && r.note ? " " + mx(r.note) : "");   // the levels under $5 the engine left out, in its words
   const RETRY = " While it runs, AtomiX publishes the saved order again by itself: at the next reprice, or within 30 minutes.";
   const Act = {
     /** axQuote (freeze) → review → axSwap(the frozen quote's id). */
@@ -362,14 +366,16 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     /** Publish: the saved order as it is (axMakerPublish). */
     async makerPublish(api, ui) {
       const r = await api.axMakerPublish().catch(fail);
-      ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your market was NOT published: {err}", { err: mx(r.err) }) : I18N.t("Your market is NOT on the book yet: {err}. What was on the book before is unchanged.{retry}", { err: mx(r.err), retry: RETRY })) : I18N.t("Your market was sent to the book. Nothing is traded yet: it trades when someone takes a level, and this app answers by itself while it runs."), r && r.err ? "error" : "note");
+      if (r && !r.err && r.live === false) { ui.say(mx(r.note), "error"); return r; }   // engine 0.1.75: every level under $5, nothing published
+      ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your market was NOT published: {err}", { err: mx(r.err) }) : I18N.t("Your market is NOT on the book yet: {err}. What was on the book before is unchanged.{retry}", { err: mx(r.err), retry: RETRY })) : I18N.t("Your market was sent to the book. Nothing is traded yet: it trades when someone takes a level, and this app answers by itself while it runs.") + floorSaid(r), r && r.err ? "error" : "note");
       return r;
     },
     /** Save & publish: Enabled off withdraws (axMakerWithdraw); else axMakerSave(cfg, manual). form = makerForm(…). */
     async makerSave(api, ui, form) {
       if (form.withdraw) { const r = await api.axMakerWithdraw().catch(fail); ui.say(r && r.err ? I18N.t("Your market was NOT withdrawn: {err}. It may still be on the book.", { err: mx(r.err) }) : I18N.t("Market withdrawn: your offer leaves the book within about a block. A take already in flight still settles."), r && r.err ? "error" : "note"); return r; }
       const r = await api.axMakerSave(form.cfg, form.manual).catch(fail);
-      ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your order was NOT saved and NOT published: {err}", { err: mx(r.err) }) : I18N.t("Your order was SAVED but is not on the book yet: {err}.{retry} To stop that, withdraw the market.", { err: mx(r.err), retry: RETRY })) : I18N.t("Your order was saved and sent to the book. Nothing is traded yet: it trades when someone takes a level."), r && r.err ? "error" : "note");
+      if (r && !r.err && r.live === false) { ui.say(mx(r.note), "error"); return r; }   // engine 0.1.75: every level under $5, nothing published
+      ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your order was NOT saved and NOT published: {err}", { err: mx(r.err) }) : I18N.t("Your order was SAVED but is not on the book yet: {err}.{retry} To stop that, withdraw the market.", { err: mx(r.err), retry: RETRY })) : I18N.t("Your order was saved and sent to the book. Nothing is traded yet: it trades when someone takes a level.") + floorSaid(r), r && r.err ? "error" : "note");
       return r;
     },
     async makerWithdraw(api, ui) {
@@ -444,7 +450,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   /** One at a time (0.18.118): while fn runs, a second call does nothing. For the money actions that had no
    *  in-flight state of their own: a double click on Refund now or on a wallet action started it twice. */
   function oneAtATime() { let on = false; return async (fn) => { if (on) return; on = true; try { return await fn(); } finally { on = false; } }; }
-  const core = { oneAtATime, MXUSD, ccyName, ccyOf, mx, tok, fmtPx, abbrev, cut, ax6, cleanNum, coinAmount, slipOf, roleLabel, terminal, bestLine, review, takeResult, prelock, stages, swapItem, HIDE_ASK, launch, makerLive, historyList, unfinished, stoppedNote, RUNGS, clampLevels, ladderPrices, rungSize, lpPick, makerForm, ladderSummary, midLine, offerState, COIN_CAP, coinWarn, dealStatus, dealCanAct, termsProblem, CSV_COLS, csv, sendReview, haltCard, offline };
+  const core = { oneAtATime, MXUSD, ccyName, ccyOf, mx, tok, fmtPx, abbrev, cut, ax6, cleanNum, coinAmount, slipOf, roleLabel, terminal, bestLine, review, takeResult, prelock, stages, swapItem, HIDE_ASK, launch, makerLive, historyList, unfinished, sweepLines, stoppedNote, RUNGS, clampLevels, ladderPrices, rungSize, lpPick, makerForm, ladderSummary, midLine, offerState, COIN_CAP, coinWarn, dealStatus, dealCanAct, termsProblem, CSV_COLS, csv, sendReview, haltCard, offline };
   if (typeof document === "undefined") return Object.assign({ Act }, core);
 
   // ======================================================================== the screens
@@ -513,6 +519,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     const l = S.st.ready ? launch(S.st.currency, S.swaps, makerLive(S.mc, S.book), S.st.otcOffer == null ? null : !!S.st.otcOffer || !!(S.otc && S.otc.deals && S.otc.deals.length)) : null;
     if (l) out.push(`<div class="ax-launch" role="status">${esc(l.text)}</div>`);
     if (S.said) out.push(`<div class="dx-state dx-state--${S.said.kind}" role="alert">${esc(S.said.text)}</div>`);
+    for (const x of sweepLines(S.st.sweeps, Date.now()).reverse()) out.push(`<div class="dx-state dx-state--note" role="status">${esc(mx(x.text)).split(" · ").join("<br>")}</div>`);
     return out.join("");
   }
   const AX_AFTER = L_("A swap that was unfinished is recorded in that file, with what claims or refunds it: keep the file, and this app will not finish that swap from the empty store.");

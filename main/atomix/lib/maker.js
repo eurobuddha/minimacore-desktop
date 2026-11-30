@@ -21,7 +21,12 @@
     var AX = g.AX = g.AX || {};
     var O = AX.order, B = AX.book, PEG = AX.peg, TR = AX.trading, M = AX.mds, F = AX.flow;
     var SYM = O.SYM;
-    var KEEPALIVE_MS = 30 * 60 * 1000;   // republish at least this often (coin age-out safety)
+    // republish at least this often: REPUBLISH_EARLY_SECS before the cadence every published order promises (`ka`, after
+    // which takers drop it), so the next coin is in the chain well inside every taker's window (0.1.77: 600 s)
+    var REPUBLISH_MS = (O.KEEPALIVE_SECS - O.REPUBLISH_EARLY_SECS) * 1000;
+    // balance-blind after this long: the promised cadence itself (900 s), NOT the early re-publish. It answers "how long
+    // may a ladder whose balance nobody can confirm keep answering takes", and a taker trusts the order for `ka`.
+    var KEEPALIVE_MS = O.KEEPALIVE_SECS * 1000;
 
     var C = null, ORDER = null, lastPublishMs = 0;
     // A balance the host could not read: since when (0 = the last read was good), and whether the user was told.
@@ -107,9 +112,31 @@
     }
 
     // ---- publish / tombstone / keep-alive ----
-    /** Publish the live order. avail = { minima, usdt }. cb(err). Pegged + no usable price → auto-tombstone. */
+    /** What the maker is told about levels under the make floor (owner, 30 Nov 2026): dropped = how many were left
+     *  out; live = whether anything was published. '' when nothing was left out. */
+    function floorNote(dropped, live) {
+        var f = '$' + O.MAKE_FLOOR_USD;
+        if (!live) return 'Nothing was published: every level of your market is under ' + f + ' (size × price, as your balance backs it), so your market is not live.';
+        if (!dropped) return '';
+        return dropped + (dropped === 1 ? ' level under ' + f + ' is' : ' levels under ' + f + ' are') + ' not published.';
+    }
+    /** Every level was under the floor: the market must not be live. Withdraw it with the ordinary tombstone, once —
+     *  an order already withdrawn is left alone (the keep-alive would otherwise post a tombstone every pass). */
+    function floorEmpty(avail, dropped, cb) {
+        var info = { dropped: dropped, live: false };
+        if (stateCache.withdrawn) return cb(null, info);
+        tombstone(avail, function (err) { cb(err, info); }, floorNote(dropped, false));
+    }
+    function noLevels(o) { return !o.pairs[SYM].bids.length && !o.pairs[SYM].asks.length; }
+    /** Publish the live order. avail = { minima, usdt }. cb(err, info). Pegged + no usable price → auto-tombstone.
+     *  Levels worth under AX.order.MAKE_FLOOR_USD (as avail backs them) are left out; info = { dropped, live } says
+     *  how many, and whether anything was published (floorNote words it). */
     function publish(avail, cb) {
         cb = cb || function () {};
+        // 0.1.82 (review of 0.1.81): HALTED = no live order, from ANY path. The page's Publish / Save order reached here
+        // ungated once the halt became a banner; an order signed under a key the node no longer owns strands every
+        // taker who hits it until their timelock. tombstone() stays open, so Withdraw still works.
+        if (AX.identitywatch && AX.identitywatch.halted()) return cb(new Error('Not published. ' + AX.identitywatch.summary()));
         // every publish path routes here: a live order is never stamped with a balance that was not read
         if (!validAvail(avail)) return cb(new Error('your balances could not be read, so nothing was published — try again in a moment'));
         var o = buildOrder(avail);
@@ -118,24 +145,27 @@
             var r = PEG.applyPeg(o, pegCfg());
             if (r.result === PEG.PEG_STALE) return tombstone(avail, cb);   // no usable price → withdraw, don't publish stale
             if (r.result === PEG.PEG_OFF) { /* unconfigured peg → manual ladder already on o (empty) */ }
-            var mid = r.mid, wide = !!r.wide;
+            var mid = r.mid, wide = !!r.wide, pegDropped = O.dropUnderMakeFloor(o);
+            if (pegDropped && noLevels(o)) return floorEmpty(avail, pegDropped, cb);
             return doPublish(o, function (err) {
                 if (err) return cb(err);
                 // commitPeg: advance the reprice baseline + clear withdrawn/wide ONLY after the publish confirmed.
                 stateCache.lastMid = mid; stateCache.withdrawn = false; stateCache.wide = wide;
                 stateCache.lastOk = Date.now(); stateCache.lastPrice = mid;
-                saveState(function () { cb(null); });
+                saveState(function () { cb(null, { dropped: pegDropped, live: true }); });
             });
         }
         // manual: publish as-is (or tombstone if empty). A confirmed manual publish is LIVE again: clear the withdrawn
         // flag a tombstone set (15 Nov: only the pegged path cleared it, so a live manual market stayed "Offline ·
         // market withdrawn" on screen while takers could trade it)
-        if (!o.pairs[SYM].bids.length && !o.pairs[SYM].asks.length) return tombstone(avail, cb);
+        var dropped = O.dropUnderMakeFloor(o);
+        if (noLevels(o)) return dropped ? floorEmpty(avail, dropped, cb) : tombstone(avail, cb);
         doPublish(o, function (err) {
             if (err) return cb(err);
-            if (!stateCache.withdrawn) return cb(null);
+            var info = { dropped: dropped, live: true };
+            if (!stateCache.withdrawn) return cb(null, info);
             stateCache.withdrawn = false;
-            saveState(function () { cb(null); });
+            saveState(function () { cb(null, info); });
         });
     }
     /** BACKING CLAMP (native SwapEngine.checkLadderCoins): before publishing a MULTI-tranche ask ladder,
@@ -163,8 +193,9 @@
         });
     }
 
-    /** Withdraw: publish an all-disabled no-liquidity order (all effective levels empty → makerLive false). cb(err). */
-    function tombstone(avail, cb) {
+    /** Withdraw: publish an all-disabled no-liquidity order (all effective levels empty → makerLive false). cb(err).
+     *  why (optional) replaces the notification's body. */
+    function tombstone(avail, cb, why) {
         cb = cb || function () {};
         var o = buildOrder(avail);
         var p = o.pairs[SYM]; p.en = false; p.bids = []; p.asks = []; p.buy = 0; p.sell = 0;
@@ -172,7 +203,7 @@
             if (err) return cb(err);
             lastPublishMs = Date.now(); onOrder(null);   // no live order → responder declines all
             stateCache.withdrawn = true;
-            saveState(function () { notify('Market withdrawn', 'Your ' + TR.active().coinLabel + ' order is no longer live'); cb(null); });
+            saveState(function () { notify('Market withdrawn', why || ('Your ' + TR.active().coinLabel + ' order is no longer live')); cb(null); });
         });
     }
 
@@ -187,7 +218,7 @@
         balBadSince = 0; balBadNotified = false;
         var c = cfgCache || {};
         if (!c.pegEnable && !(manualCache && ((manualCache.bids || []).length || (manualCache.asks || []).length))) return cb(null);  // nothing configured
-        var due = (Date.now() - lastPublishMs) >= KEEPALIVE_MS;
+        var due = (Date.now() - lastPublishMs) >= REPUBLISH_MS;
         if (!(c.pegEnable && PEG.shouldReprice(pegCfg(), lastPublishMs)) && !due) return cb(null);
         // The currency can be switched by the OTHER context (the page) while this pass is already past
         // reloadShared: the UI tombstones the old ladder, and a keep-alive still running as the OLD currency
@@ -256,11 +287,11 @@
 
     AX.maker = {
         configure: configure, loadConfig: loadConfig, saveConfig: saveConfig, pegCfg: pegCfg,
-        buildOrder: buildOrder, publish: publish, tombstone: tombstone, keepAlive: keepAlive,
+        buildOrder: buildOrder, publish: publish, tombstone: tombstone, keepAlive: keepAlive, floorNote: floorNote,
         refreshPeg: refreshPeg, onCurrencySwitch: onCurrencySwitch, resetForReload: resetForReload, currentOrder: currentOrder,
         clampAsks: clampAsks, sellableFrom: sellableFrom, validAvail: validAvail, balanceBlind: balanceBlind,
         _setNow: function (fn) { _now = fn; }, _resetBalanceWatch: function () { balBadSince = 0; balBadNotified = false; },
         _state: function () { return { cfg: cfgCache, manual: manualCache, state: stateCache, lastPublishMs: lastPublishMs }; },
-        _setLastPublish: function (t) { lastPublishMs = t; }, KEEPALIVE_MS: KEEPALIVE_MS
+        _setLastPublish: function (t) { lastPublishMs = t; }, KEEPALIVE_MS: KEEPALIVE_MS, REPUBLISH_MS: REPUBLISH_MS
     };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -145,7 +145,8 @@ async function okA(name, fn) { try { await fn(); pass++; console.log("  ✓", na
       o.minimaAvail = 1000; o.usdtAvail = 1000; o.pairs.USDT = A.order.pair(true, 1.01, 0.99, 1);
       o.pairs.USDT.bids.push(A.order.level(0.99, 500)); o.pairs.USDT.asks.push(A.order.level(1.01, 500)); A.order.sanitize(o);
       const msg = A.hex.utf8(A.order.canonicalJson(o)), sig = A.sodium.signDetached(msg, maker.signSk);
-      return { coinid: "0x" + "0D".repeat(32), state: [{ port: 1, type: 1, data: "0x" + A.hex.to(maker.signPk) }, { port: 2, type: 1, data: "0x" + A.hex.to(sig) }, { port: 99, type: 1, data: "0x" + A.hex.to(msg) }] };
+      // created = the tip: since engine 0.1.76 a maker shows only while the coin of its newest order is fresh at the tip
+      return { coinid: "0x" + "0D".repeat(32), created: "1000", state: [{ port: 1, type: 1, data: "0x" + A.hex.to(maker.signPk) }, { port: 2, type: 1, data: "0x" + A.hex.to(sig) }, { port: 99, type: 1, data: "0x" + A.hex.to(msg) }] };
     };
     const run = async (cmd) => {
       cmd = String(cmd); seen.push(cmd);
