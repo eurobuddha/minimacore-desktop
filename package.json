@@ -1,7 +1,7 @@
 {
   "name": "minimacore-desktop",
   "productName": "minimaCore",
-  "version": "0.18.344",
+  "version": "0.18.345",
   "description": "Cross-platform (macOS/Windows/Linux) wrapper for the minimaCore node — runs the bundled minima.jar locally, with the native-styled self-custody wallet UI over the node's RPC.",
   "author": "eurobuddha",
   "license": "MIT",
@@ -181,7 +181,7 @@
     "qrcode-generator": "^2.0.4",
     "sql.js": "^1.13.0"
   },
-  "parlonsNode": "0.2.162",
-  "parlonsNodeSha256": "65ee56a6ffb302ea0ffcb0d81c1af6ce3f64f0abd662f7885346863d80eb34c1",
+  "parlonsNode": "0.2.163",
+  "parlonsNodeSha256": "c5ea476a667596b7acf7e7c902ae9445deaa8714b08d7c5ef2c9cc59723d74cd",
   "minimaJarSha256": "fc63eb672374e7ceb7cfba17d0e098e3c2991c9a0ef124b0a14fae111c088ef9"
 }
