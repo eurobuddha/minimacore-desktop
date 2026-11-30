@@ -7,9 +7,9 @@ matching [GitHub Release](../../releases).
 
 ---
 
-## [0.18.345] — Parlons Node 0.2.163
+## [0.18.345] — Parlons Node 0.2.164
 
-- The bundled Parlons Node is 0.2.163: Parlons boards list every member who joined, not only the people who have posted, and members say hello again after a board key change. It carries the 0.2.162 node security fixes.
+- The bundled Parlons Node is 0.2.164: Parlons boards list every member who joined, not only the people who have posted, and members say hello again after a board key change. It carries the 0.2.162 node security fixes.
 
 ## [0.18.343] — KeetChat follows the Keets transport setting
 
