@@ -7,6 +7,13 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.346] — AtomiX: a swap is not started without the gas, or the MINIMA, it needs
+
+- AtomiX engine 0.1.73 (parity with atomix-mds c0b6eb76c45f23b8f6727849c142ad0353e3a12b; AtomiX Android 0.2.46 to 0.2.48).
+- Before a swap starts, the Ethereum wallet is checked for the gas the swap needs. If it is short, nothing is locked and the message says how much ETH to send and to which address, in full.
+- A buyer with no MINIMA could lock USDT and never reach the maker, because telling the maker costs 0.000000001 MINIMA. Now, before anything is locked, a node with no MINIMA is sent a little by the Minima faucet automatically, and the buyer is told to start the swap again in a few minutes.
+- The faucet (`https://eurobuddha.com/faucet/api/request`) is the one new address AtomiX may contact; no other page on that host is allowed.
+
 ## [0.18.345] — Parlons Node 0.2.164
 
 - The bundled Parlons Node is 0.2.164: Parlons boards list every member who joined, not only the people who have posted, and members say hello again after a board key change. It carries the 0.2.162 node security fixes.

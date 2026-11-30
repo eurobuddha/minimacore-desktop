@@ -8,6 +8,10 @@
  *     newContract FIRST (chain-time + 7200s), then hand the maker our hashlock over the TAKE channel so they can
  *     locate the lock via getContract (contractId = sha256(hash)).
  * confirmMyLock gates a sweep's next (worse-priced) leg on the current leg actually landing on-chain.
+ * Before EITHER direction records or locks anything (0.1.72, native 0.2.46) the Ethereum wallet must cover the gas
+ * the taker will pay (gasForStart); a shortfall refuses the start, an unreadable wallet or price never does.
+ * A buy additionally needs a speck of MINIMA to pay its take notice (0.1.73, native 0.2.47, minimaForNotice); a wallet
+ * with none is given some from the Minima faucet (AX.mds.netGet — every host must allow eurobuddha.com).
  *
  * Platform note (vs native): native's UI-initiated buy BLOCKS on an allowance-confirm poll (Thread.sleep). MDS/
  * Rhino has no blocking sleep or event loop, so — exactly like native's non-blocking watcher approveIfReady — a
@@ -21,7 +25,7 @@
 (function (g) {
     'use strict';
     var AX = g.AX = g.AX || {};
-    var DB = AX.swapdb, H = AX.htlc, EO = AX.ethops, D = AX.dec, F = AX.flow, TR = AX.trading;
+    var DB = AX.swapdb, H = AX.htlc, EO = AX.ethops, D = AX.dec, F = AX.flow, TR = AX.trading, M = AX.mds;
 
     var HTLC_SCAN_DEPTH = 256;
     var MAX_UINT = EO.MAX_UINT;
@@ -58,12 +62,125 @@
         ], cb);
     }
 
+    // ---- 0.1.72 (native 0.2.46): a swap is not started when the Ethereum wallet cannot pay its gas ----
+    // The per-step check only spoke once a swap was under way, and a sell had already locked its Minima leg by then.
+    var NOT_STARTED = 'Not started, nothing was locked. ';
+
+    /** The gas a TAKER must be able to pay before a swap is started (BigInt). Buying (the taker locks USDT on
+     *  Ethereum): approve + newContract. Selling (the taker locks on Minima first): the later USDT withdraw. */
+    function startGasLimit(takerLocksOnEthereum) {
+        var G = AX.ethhtlc.NET.gas;
+        return BigInt(takerLocksOnEthereum ? G.approve + G.newContract : G.withdraw);
+    }
+
+    /** null when haveWei covers needWei (or either is unreadable); otherwise what the taker is told INSTEAD of
+     *  starting: the exact shortfall (never rounded) and the wallet's FULL address (RULE 1). */
+    function startGasShortfall(haveWei, needWei, ethAddress) {
+        try {
+            if (haveWei == null || needWei == null || haveWei >= needWei) return null;
+            return NOT_STARTED + 'This swap needs about ' + D.formatUnits(needWei - haveWei, 18)
+                + ' more ETH for gas. Send ETH on Ethereum to ' + ethAddress;
+        } catch (e) { return null; }   // an unreadable value never blocks a start
+    }
+
+    /** Start one read whose callback is cb(err, ...); a read that THROWS (host without that call) reports an error
+     *  instead. A throw from inside cb itself is not swallowed, and a host that answers twice cannot start twice. */
+    function guarded(start, cb) {
+        var called = false;
+        try { start(function () { if (called) return; called = true; cb.apply(null, arguments); }); }
+        catch (e) { if (called) throw e; cb(e); }
+    }
+
+    /** cb(message|null): a fresh read of the ETH balance and of the price the engine BROADCASTS at (AX.ethtx.priced:
+     *  the quote +12.5%, floored at base fee +12.5% + tip). null = start; anything unreadable lets the start go on —
+     *  the per-step checks stay the safety net. */
+    function gasForStart(takerLocksOnEthereum, cb) {
+        guarded(function (k) { C.rpc.getBalance(C.ethAddr, k); }, function (e, bal) {
+            if (e) return cb(null);
+            guarded(function (k) { C.rpc.gasPrice(k); }, function (e2, gp) {
+                if (e2) return cb(null);
+                guarded(function (k) { C.rpc.baseFeePerGasOrZero(k); }, function (e3, bf) {
+                    var price;
+                    try { price = AX.ethtx.priced(gp, e3 ? 0n : bf); } catch (x) { return cb(null); }
+                    // a quote above the signing ceiling is refused by the broadcast itself (ETH_FEE_REFUSED): it is
+                    // no reason to ask the user for ETH
+                    if (!(price <= AX.ethtx.MAX_GAS_PRICE_WEI)) return cb(null);
+                    cb(startGasShortfall(bal, price * startGasLimit(takerLocksOnEthereum), C.ethAddr));
+                });
+            });
+        });
+    }
+
+    // ---- 0.1.73 (native 0.2.47): a buyer needs a speck of MINIMA to tell the maker ----
+    // A buy locks USDT on Ethereum and then TELLS the maker with a 1-nano Minima message (take.js). A new user who
+    // arrives with USDT and ETH holds no MINIMA: the message could not be sent, the maker never heard, and the USDT sat
+    // locked until its refund. So before a buy locks anything, the MINIMA of the wallet the notice is paid from is read
+    // (through the SAME command channel take.js sends on, AX.mds.cmdR), and an empty wallet is given a little from the
+    // Minima faucet, automatically.
+    var FAUCET_API = 'https://eurobuddha.com/faucet/api/request';
+    var FAUCET_AGAIN_MS = 10 * 60 * 1000;   // the faucet's own per-address cooldown
+    var faucetAskedAt = 0, faucetAskedFor = null;
+
+    /** 'ok' = the notice can be paid; 'wait' = MINIMA is here but not spendable yet; 'none' = the wallet holds none.
+     *  Exact decimal compares; anything unreadable is 'ok' (it never blocks a start). */
+    function noticeFunds(sendable, confirmed, unconfirmed) {
+        try {
+            if (sendable == null || confirmed == null || unconfirmed == null) return 'ok';
+            if (D.sub(sendable, AX.take.AMOUNT).charAt(0) !== '-') return 'ok';
+            return D.gt0(confirmed) || D.gt0(unconfirmed) ? 'wait' : 'none';
+        } catch (e) { return 'ok'; }
+    }
+    function noticeWaitMessage() {
+        return NOT_STARTED + 'The MINIMA in the wallet this app trades from is still confirming, and a speck of it is needed to tell the maker about your swap. Start the swap again in a few minutes.';
+    }
+    /** faucetError null = the faucet accepted the request (or was asked in the last ten minutes). The address in full. */
+    function noticeFaucetMessage(address, faucetError) {
+        var why = 'A swap needs a speck of MINIMA in the wallet this app trades from to tell the maker about it, and it has none. ';
+        return NOT_STARTED + why + (faucetError == null
+            ? 'A little was requested for you from the Minima faucet, to ' + address + '. It arrives in a few minutes: then start the swap again.'
+            : 'The Minima faucet could not help (' + faucetError + '). Send any small amount of MINIMA to ' + address + ' and start the swap again.');
+    }
+    /** The faucet's reply ({status, message}, already parsed) as an error, or null when it sent OR only says this
+     *  address was served in the last ten minutes ("Faucet is recharging. Try again in N seconds."): the MINIMA is
+     *  already on its way. The reason is the faucet's own text, cleaned like a maker notice. */
+    function faucetError(reply) {
+        if (!reply || typeof reply !== 'object') return 'no answer';
+        if (reply.status === true) return null;
+        var msg = typeof reply.message === 'string' && reply.message ? reply.message : 'it refused';
+        return /recharging/i.test(msg) ? null : AX.take.cleanReason(msg);
+    }
+
+    /** cb(message|null). null = start; a balance or address that cannot be read lets the start go on. */
+    function minimaForNotice(cb) {
+        guarded(function (k) { M.cmdR('balance tokenid:0x00', k); }, function (e, r) {
+            var b = !e && r && r[0];
+            if (!b) return cb(null);
+            var state = noticeFunds(b.sendable, b.confirmed, b.unconfirmed);
+            if (state === 'ok') return cb(null);
+            if (state === 'wait') return cb(noticeWaitMessage());
+            guarded(function (k) { M.cmdR('getaddress', k); }, function (e2, a) {
+                var mx = !e2 && a && typeof a.miniaddress === 'string' ? a.miniaddress : '';
+                if (!/^Mx[0-9A-Z]{20,80}$/.test(mx)) return cb(null);
+                if (faucetAskedFor && _now() - faucetAskedAt < FAUCET_AGAIN_MS) return cb(noticeFaucetMessage(faucetAskedFor, null));
+                guarded(function (k) { M.netGet(FAUCET_API + '?address=' + encodeURIComponent(mx), function (res) { k(null, res); }); }, function (e3, res) {
+                    var reply = null;
+                    try { reply = e3 ? null : JSON.parse(M.netText(res)); } catch (x) { reply = null; }
+                    var err = faucetError(reply);
+                    if (err === null) { faucetAskedAt = _now(); faucetAskedFor = mx; }
+                    cb(noticeFaucetMessage(mx, err));
+                });
+            });
+        });
+    }
+
     // ---- SELL: give active currency (Minima leg), receive ERC20 USDT ----
     function startSell(maker, sellMinima, symbol, buyTokenAmount, otc, cb) {
         if (!ready()) return cb(new Error('Not ready'));
         var token = usdt();
         var reqToken = 'ETH:' + token.address;
         var actTok = TR.active().tokenId, actLabel = TR.active().coinLabel;
+        gasForStart(false, function (noGas) {
+        if (noGas) return cb(new Error(noGas));
         H.generateSecret(function (e, sec) {
             if (e) return cb(e);
             H.currentBlock(function (e2, block) {
@@ -84,6 +201,7 @@
                 });
             });
         });
+        });
     }
 
     // ---- BUY: give ERC20 USDT, receive active currency (Minima leg) ----
@@ -95,6 +213,10 @@
         var reqRaw = D.parseUnits(reqMinima, 18);              // requestAmount carried at 18dp (interop constant)
         var actLabel = TR.active().coinLabel;
         var o = ops();
+        gasForStart(true, function (noGas) {
+        if (noGas) return cb(new Error(noGas));
+        minimaForNotice(function (noMinima) {
+        if (noMinima) return cb(new Error(noMinima));
         ensureAllowance(o, token.address, sellRaw, function (eAllow, ok) {
             if (eAllow) return cb(eAllow);
             if (!ok) return cb(new Error('Approving USDT spend — try the buy again in ~30s'));
@@ -113,6 +235,8 @@
                     });
                 });
             });
+        });
+        });
         });
     }
 
@@ -198,6 +322,10 @@
         configure: configure, ready: ready,
         startSell: startSell, startBuy: startBuy, startLeg: startLeg, executeOtc: executeOtc,
         confirmMyLock: confirmMyLock, ensureAllowance: ensureAllowance, noteTakeSent: noteTakeSent,
+        startGasLimit: startGasLimit, startGasShortfall: startGasShortfall,
+        noticeFunds: noticeFunds, noticeWaitMessage: noticeWaitMessage, noticeFaucetMessage: noticeFaucetMessage,
+        faucetError: faucetError, FAUCET_API: FAUCET_API, FAUCET_AGAIN_MS: FAUCET_AGAIN_MS,
+        _resetFaucet: function () { faucetAskedAt = 0; faucetAskedFor = null; },
         _setNow: function (fn) { _now = fn; EO._setNow(fn); }, _resetApprovals: function () { EO._resetApprovals(); },
         MAX_UINT: MAX_UINT, HTLC_SCAN_DEPTH: HTLC_SCAN_DEPTH
     };

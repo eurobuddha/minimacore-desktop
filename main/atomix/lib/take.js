@@ -15,6 +15,8 @@
     /** The active currency's TAKE sentinel — distinct from the order-book + OTC channels. */
     function address() { return TR.active().takeAddr; }
     var HTLC = '1.3';
+    /** What every message on this channel costs, in MINIMA, paid from the wallet the engine's commands reach. */
+    var AMOUNT = '0.000000001';
 
     /** Taker → maker: seal the hashlock to the maker's publicId and post it to the take channel. cb(err). */
     function send(me, makerPublicId, myPublicId, hash, cb) {
@@ -34,7 +36,7 @@
         try { blob = ID.seal(me, toPublicId, H.utf8(JSON.stringify(obj))); }
         catch (e) { return cb(new Error(what + e.message)); }
         var state = { '99': '0x' + blob };
-        M.cmdR('send amount:0.000000001 address:' + address() + ' tokenid:0x00 state:' + JSON.stringify(state),
+        M.cmdR('send amount:' + AMOUNT + ' address:' + address() + ' tokenid:0x00 state:' + JSON.stringify(state),
             function (err) { cb(err); });
     }
 
@@ -44,5 +46,5 @@
         return t.length > 240 ? t.substring(0, 240) : t;
     }
 
-    AX.take = { address: address, send: send, notice: notice, cleanReason: cleanReason, HTLC: HTLC };
+    AX.take = { address: address, send: send, notice: notice, cleanReason: cleanReason, HTLC: HTLC, AMOUNT: AMOUNT };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

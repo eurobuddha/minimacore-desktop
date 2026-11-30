@@ -24,18 +24,21 @@ let app = null; try { app = require("electron").app; } catch (e) {}
 const emitter = new EventEmitter();
 
 // Outbound HTTP allowlist for the engine's MDS.net — the ETH JSON-RPC endpoints baked into the engine
-// (lib/ethhtlc.js NET.rpcs) + the MEXC feed. Anything else is refused here regardless of what the vm asks for.
+// (lib/ethhtlc.js NET.rpcs) + the MEXC feed + the Minima faucet (engine 0.1.73: a buyer with no MINIMA cannot tell the
+// maker about a swap, so the engine asks https://eurobuddha.com/faucet/api/request for the node's own address before
+// anything is locked). Anything else is refused here regardless of what the vm asks for.
 const NET_HOSTS = new Set([
   "ethereum-rpc.publicnode.com", "eth.drpc.org", "eth-mainnet.public.blastapi.io", "eth-pokt.nodies.app",
   "eth.api.onfinality.io", "api.zan.top", "eth.rpc.blxrbdn.com", "gateway.tenderly.co", "1rpc.io",
-  "api.mexc.com"
+  "api.mexc.com", "eurobuddha.com"
 ]);
 function allowedUrl(u) {
   // NET_HOSTS = the built-in ETH RPCs + MEXC. ethUserHosts = a user-set custom RPC host, already SSRF-validated
   // (https + non-private) at the point it was saved — never a raw user string reaching here unchecked.
   // https only, no credentials in the url (0.18.210): a plain http:// url to a listed host went out in clear text, where
   // anyone on the path could answer for the ETH chain (a fake receipt or balance)
-  try { const x = new URL(String(u)); return x.protocol === "https:" && !x.username && !x.password && (NET_HOSTS.has(x.hostname) || ethUserHosts.has(x.hostname)); } catch (e) { return false; }
+  try { const x = new URL(String(u)); if (x.hostname === "eurobuddha.com" && x.pathname !== "/faucet/api/request") return false;   // that host is listed for the faucet call only
+    return x.protocol === "https:" && !x.username && !x.password && (NET_HOSTS.has(x.hostname) || ethUserHosts.has(x.hostname)); } catch (e) { return false; }
 }
 
 let ctx = null;               // the vm context (ctx.AX / ctx.READY / ctx.CTX)
