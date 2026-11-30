@@ -1,7 +1,8 @@
 /**
  * orderbook — port of native swap/SwapOrderBook.java + the MainActivity routing (bestMakers/aggSide quote helpers).
  * Publishes/scans the shared on-chain order book (Ed25519-signed 1-nano coins at the currency's sentinel),
- * freshest-per-signer, tombstone-aware, largest-cap-first at equal price. Attaches to AX.book.
+ * freshest-per-signer, tombstone-aware, age-limited (a maker that stopped re-publishing drops out), largest-cap-first
+ * at equal price. Attaches to AX.book.
  * Requires AX.mds, AX.identity, AX.sodium, AX.hex, AX.order, AX.trading, AX.htlc, AX.flow.
  */
 (function (g) {
@@ -9,7 +10,7 @@
     var AX = g.AX = g.AX || {};
     var M = AX.mds, ID = AX.identity, S = AX.sodium, H = AX.hex, O = AX.order, TR = AX.trading;
 
-    var SCAN_DEPTH = Math.floor(3600 / 50);   // 72 blocks (~1h)
+    var SCAN_DEPTH = Math.floor(3600 / 50);   // 72 blocks (~1h): reaches past the longest live window (60 blocks, legacy, 0.1.81)
     var SYM = O.SYM;
 
     function sentinel() { return TR.active().orderBookAddr; }
@@ -19,6 +20,7 @@
     function publish(me, order, cb) {
         order.ts = nowMs();
         order.cid = me.publicId();
+        order.ka = O.KEEPALIVE_SECS;   // 0.1.76: the cadence this maker promises; takers drop the order once it lapses
         order.asksNeedHtlc13 = !!AX.htlc.ETH_FIRST_PAUSED;   // review 7 Nov (HTLC v1.3): asks go out as bal.m13, v1.3 takers only
         var msg = H.utf8(O.canonicalJson(order));
         var sig = S.signDetached(msg, me.signSk);
@@ -36,20 +38,44 @@
     }
 
     // ---------- scan + verify ----------
-    /** scan(cb(err, bookMap)) — bookMap: signerPk(0x…) → freshest verified Order. */
+    /** scan(cb(err, bookMap)) — bookMap: signerPk(0x…) → freshest verified Order, only while it is live (buildBook).
+     *  The chain tip is read right AFTER the coins, in the same scan: every coin in that answer was created at or before
+     *  it, so an age can come out too old, never too young. No tip → cb(err) (the caller keeps its last book; the
+     *  take-time check refuses). */
     function scan(cb) {
         var addr = sentinel();
         M.cmd('coinnotify action:add address:' + addr, function () {
             M.cmd('coins order:desc depth:' + SCAN_DEPTH + ' address:' + addr, function (r) {
                 var coins = (r && r.response instanceof Array) ? r.response : [];
-                var book = {};
-                for (var i = 0; i < coins.length; i++) {
-                    var o = verifyCoin(coins[i]);
-                    if (o) mergeFreshest(book, o);
-                }
-                cb(null, book);
+                AX.htlc.currentBlock(function (eB, tip) {
+                    if (eB || !(tip > 0)) return cb(eB || new Error('the chain tip could not be read'));
+                    cb(null, buildBook(coins, tip));
+                });
             });
         });
+    }
+
+    /** The ONE place the taker's book is built (Market rows, best-maker quote, sweep planner and the take-time
+     *  makerLive all read it). The freshest order per signer is picked over every coin first, and only then is that
+     *  order's age tested: a maker's newest order decides, so an older live order can never resurface because the
+     *  newer one (a tombstone, or a shorter `ka`) aged out first. o.age = tip - the coin's created block. */
+    function buildBook(coins, tip) {
+        var all = {}, book = {}, pk;
+        for (var i = 0; i < coins.length; i++) {
+            var o = verifyCoin(coins[i]);
+            if (!o) continue;
+            o.age = Math.max(0, tip - Number(coins[i].created));   // NaN (no created block) stays NaN: not live
+            mergeFreshest(all, o);
+        }
+        for (pk in all) if (O.isFresh(all[pk])) book[pk] = all[pk];
+        return book;
+    }
+
+    /** "maker last seen ~7 min ago" for a scanned order ('' when it carries no age). */
+    function seenText(o) {
+        if (!o || !(o.age >= 0)) return '';
+        if (o.age === 0) return 'maker last seen in the latest block';
+        return 'maker last seen ~' + Math.round(o.age * O.BLOCK_SECS / 60) + ' min ago (' + o.age + (o.age === 1 ? ' block)' : ' blocks)');
     }
 
     /** Recover signer from state[1], verify the detached Ed25519 sig over state[99], parse the order. */
@@ -145,7 +171,8 @@
 
     AX.book = {
         SCAN_DEPTH: SCAN_DEPTH, sentinel: sentinel,
-        publish: publish, publishFresh: publishFresh, scan: scan, verifyCoin: verifyCoin, mergeFreshest: mergeFreshest,
+        publish: publish, publishFresh: publishFresh, scan: scan, buildBook: buildBook, seenText: seenText,
+        verifyCoin: verifyCoin, mergeFreshest: mergeFreshest,
         levelCap: levelCap, pxKey: pxKey, compareForFill: compareForFill, makerLive: makerLive,
         bestMakers: bestMakers, aggSide: aggSide, isMine: isMine, signerFromId: signerFromId
     };

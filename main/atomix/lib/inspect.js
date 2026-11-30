@@ -21,11 +21,20 @@
                 : 'Counterparty locked — claiming your ' + s.buyamount + ' ' + tok(s.buytoken) + ' now.';
             case 'COMPLETE': return 'Done — received ' + s.buyamount + ' ' + tok(s.buytoken) + '.';
             case 'REFUNDED': return 'Timed out — your ' + s.sellamount + ' ' + tok(s.selltoken) + ' was refunded.';
-            case 'ERROR': return 'Failed — ' + (s.lastFail || 'see the Check report.');   // a leg lost; the SWAP_LOST / *_FAILED note says how
+            case 'ERROR': return s.neverLocked != null ? neverLockedText(s.neverLocked)   // 0.1.78: nothing to refund, say why
+                : 'Failed — ' + (s.lastFail || 'see the Check report.');   // a leg lost; the SWAP_LOST / *_FAILED note says how
             default: return '';
         }
     }
     function tok(t) { return (typeof t === 'string' && t && AX.trading) ? AX.trading.labelForToken(t) : t; }
+    /** The evidence note of a lock that never landed (ETH_NEVER_LOCKED, either chain), or null. events = [{event, note}]. */
+    function neverLockedNote(events) {
+        for (var i = 0; i < (events || []).length; i++) if (events[i] && events[i].event === 'ETH_NEVER_LOCKED') return String(events[i].note || '');
+        return null;
+    }
+    function neverLockedText(note) {
+        return 'Never locked — nothing was locked, so there is nothing to refund.' + (note ? ' Why: ' + note + (/[.!?]$/.test(note) ? '' : '.') : '');
+    }
 
     /**
      * Compose the report lines. facts = {
@@ -46,7 +55,7 @@
         if (count > 0) return '• Recorded transactions: ' + count + ' (listed above).';
         return '• Recorded transactions: NONE. This row was saved before its broadcast and no transaction id was '
             + 'ever returned — so the leg was almost certainly never posted to the chain. Nothing is locked and '
-            + 'nothing needs refunding; the row clears itself at the refund block.';
+            + 'nothing needs refunding; the row is closed as never locked about an hour after its refund block.';
     }
 
     function buildReport(f) {
@@ -58,7 +67,9 @@
             + '  ·  ' + String(s.status).toLowerCase());
 
         // ---- my leg ----
-        if (s.myLegIsMinima) {
+        var never = neverLockedNote(f.events);
+        if (never != null) L.push('• Your ' + s.sellAmount + ' ' + s.sellToken + ': NEVER LOCKED — ' + neverLockedText(never));
+        else if (s.myLegIsMinima) {
             if (f.minimaError) { L.push('• Your Minima leg: UNKNOWN — ' + f.minimaError); }
             else if (f.myMin) {
                 var tl = Number(H.stateAt(f.myMin, 3)) || 0;
@@ -119,5 +130,5 @@
         return L;
     }
 
-    AX.inspect = { buildReport: buildReport, statusDetail: statusDetail };
+    AX.inspect = { buildReport: buildReport, statusDetail: statusDetail, neverLockedNote: neverLockedNote, neverLockedText: neverLockedText };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

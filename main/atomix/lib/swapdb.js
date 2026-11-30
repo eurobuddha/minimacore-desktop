@@ -29,7 +29,10 @@
     // with the plain-language reason as its note, when a swap is finalised as lost (settle.finalizeMinimaLost /
     // finalizeEthLost). 2026-09-15: such a row read "claiming" for two days.
     var EV_LOST = 'SWAP_LOST';
-    var EV_NEVER_LOCKED = 'ETH_NEVER_LOCKED';   // my own ETH lock never landed: two endpoints showed no contract past timelock + 1h (note = evidence); native SwapDb
+    // my own lock never landed (note = evidence; native SwapDb): ETH — two endpoints showed no contract past timelock + 1h
+    // (token 'ETH'); Minima (0.1.78, token 'minima') — the node refused the send, or two deep reads of both HTLC addresses
+    // showed no coin past timelock + 72 blocks. The name predates the Minima use and is kept (stored rows, native parity).
+    var EV_NEVER_LOCKED = 'ETH_NEVER_LOCKED';
     // Swap-status visibility (native 0.1.84 SwapDb, SAME strings). Live 2026-10-26: a maker declined a buy in
     // silence and the taker saw "started" for two hours. None of these gates anything — display + dedupe only.
     var EV_TAKE_SENT = 'TAKE_SENT';        // taker: buy handshake sent (note = maker comms id)
@@ -139,7 +142,7 @@
      *  Activity cards need them for every shown swap; one SELECT beats one getEvents per row per refresh. */
     function statusEvents(cb) {
         read("SELECT `hash`,`event`,`txnhash`,`eventdate` FROM `events` WHERE `event` IN ('" + [EV_STARTED, EV_TAKE_SENT,
-            EV_MAKER_NOTICE, EV_TIMEOUT, EV_REFUND_SENT].join("','") + "') ORDER BY `eventdate` DESC", function (e, rs) {
+            EV_MAKER_NOTICE, EV_TIMEOUT, EV_REFUND_SENT, EV_NEVER_LOCKED].join("','") + "') ORDER BY `eventdate` DESC", function (e, rs) {
             var out = {};
             rs.forEach(function (r) { var k = norm(r.HASH); (out[k] = out[k] || []).push({ event: r.EVENT, note: r.TXNHASH, date: Number(r.EVENTDATE) }); });
             cb(e, out);
@@ -193,7 +196,8 @@
         if (!hash) return cb(null, null);
         read("SELECT `mycoinid`,`mycoinamount`,`mycointoken`,`mycoinowner`,`mytimelock` FROM `swaps` WHERE `hash`='" +
             esc(norm(hash)) + "' LIMIT 1", function (e, rs) {
-            if (e || !rs.length || !rs[0].MYCOINID) return cb(null, null);
+            if (e) return cb(e, null);   // 0.1.78: a failed read is not "never recorded" (the never-locked rule needs the difference)
+            if (!rs.length || !rs[0].MYCOINID) return cb(null, null);
             var r = rs[0];
             cb(null, {
                 coinid: r.MYCOINID,

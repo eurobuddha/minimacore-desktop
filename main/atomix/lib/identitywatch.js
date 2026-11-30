@@ -50,10 +50,12 @@
     }
 
     /**
-     * check(ctx, cb) — ctx is the boot context ({htlc:{publickey}, eth:{address}}). Throttled; safe to call
-     * from every poll. cb() always fires so it can sit inline in the poll chain.
+     * check(ctx, cb, quiet) — ctx is the boot context ({htlc:{publickey}, eth:{address}}). Throttled; safe to call
+     * from every poll. cb() always fires so it can sit inline in the poll chain. quiet (0.1.81, the page): a halt is
+     * logged but raises no MDS.notify — service.js raises it, and the page and the service each raising one gave the
+     * user two notifications for one halt.
      */
-    function check(ctx, cb) {
+    function check(ctx, cb, quiet) {
         cb = cb || function () {};
         if (!ctx || !ctx.htlc || state.inFlight) return cb();
         var now = Date.now();
@@ -61,7 +63,7 @@
         state.lastCheckMs = now;
         state.inFlight = true;
         checkMinima(ctx, function () {
-            checkEth(ctx, function () { state.inFlight = false; raiseOrClear(); cb(); });
+            checkEth(ctx, function () { state.inFlight = false; raiseOrClear(quiet); cb(); });
         });
     }
 
@@ -114,7 +116,7 @@
         });
     }
 
-    function raiseOrClear() {
+    function raiseOrClear(quiet) {
         if (!halted()) { state.alarmRaised = false; return; }
         if (state.alarmRaised) return;
         state.alarmRaised = true;
@@ -124,7 +126,7 @@
                 state.keysRead + ' read, node total ' + (state.keysTotal === null ? 'not reported' : state.keysTotal) + ', confirmed by two reads).' : '') +
             (state.ethMismatch ? ' ETH wallet in use ' + state.staleEth + ', node derives ' + state.nodeEth + ' (confirmed by two derivations).' : '');
         if (glob.MDS && MDS.log) MDS.log('[AtomiX] ' + msg);
-        if (glob.MDS && MDS.notify) MDS.notify('AtomiX halted — wallet mismatch. Rescue funds and reinstall.');
+        if (!quiet && glob.MDS && MDS.notify) MDS.notify('AtomiX halted — wallet mismatch. Rescue funds and reinstall.');
     }
 
     // ---- test seams ----

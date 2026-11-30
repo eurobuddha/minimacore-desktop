@@ -52,21 +52,24 @@
     // ---- top-level render ----
     function render() {
         document.documentElement.setAttribute('data-ccy', TR.active().key === 'minima' ? 'minima' : 'mxusdt');
+        // A key mismatch is shown on EVERY tab, first, as a banner that covers nothing (0.1.81). It used to be a
+        // full-screen overlay with no way past it, over the very Wallet tab (Export key / Send) its own text says to
+        // open, and over Activity's Refund now / Check. The halt stops STARTING swaps (engine.startSell/startBuy),
+        // publishing orders (maker) and OTC offers; everything that rescues or settles stays usable.
+        var halted = AX.identitywatch && AX.identitywatch.halted();
         var app = el('div', { id: 'app' }, [
-            banner(), el('div', { id: 'scroll' }, [header(), tab()]), tabbar()
+            banner(), el('div', { id: 'scroll' }, [header(), halted ? mismatchCard() : null, tab()]), tabbar()
         ]);
         var root = document.getElementById('root');
         root.innerHTML = ''; root.appendChild(app);
-        // A key mismatch outranks everything: every tab below either commits money or reports balances for a
-        // wallet this node cannot derive. Same halt semantics as native 0.1.19.
-        if (AX.identitywatch && AX.identitywatch.halted()) root.appendChild(mismatchCard());
-        else if (!S.paired && S.bootError) root.appendChild(bootErrorCard());   // boot failed → instructions overlay
+        if (!S.paired && S.bootError) root.appendChild(bootErrorCard());   // boot failed → instructions overlay
         else if (S.modal) root.appendChild(modalEl(S.modal));   // survive poll-driven re-renders while a dialog is open
     }
 
-    /** HALT overlay: this install's keys no longer belong to the node (reseed / restored wallet). Trading is
+    /** HALT banner: this install's keys no longer belong to the node (reseed / restored wallet). Trading is
      *  stopped; in-flight swaps keep settling. Reinstalling the MiniDapp is the clean reset — but it drops the
-     *  swap DB (claim secrets), so the rescue lines come first. Mirrors the native blocker. */
+     *  swap DB (claim secrets), so the rescue lines come first. Mirrors the native blocker's text; since 0.1.81 it
+     *  sits at the top of every tab instead of covering them. */
     function mismatchCard() {
         var v = AX.identitywatch.verdict(), lines = [];
         lines.push(el('div', { class: 'dlgline', text: AX.identitywatch.summary()
@@ -83,10 +86,8 @@
             + 'could rebuild it.' }));
         lines.push(el('div', { class: 'dlgline dim', text: 'Then reinstall AtomiX from MiniHub to pick up this '
             + 'node\'s current keys cleanly.' }));
-        return el('div', { class: 'modal-ov' }, [
-            el('div', { class: 'modal-card' },
-                [el('div', { class: 'modal-title', text: '⛔ Wallet mismatch — AtomiX halted' })].concat(lines))
-        ]);
+        return el('div', { class: 'card haltbar', role: 'alert' },
+            [el('div', { class: 'modal-title', text: '⛔ Wallet mismatch — AtomiX halted' })].concat(lines));
     }
 
     /** Boot-failure overlay. A MiniDapp is a web page talking to the node THROUGH MDS — there is nothing to
@@ -373,6 +374,7 @@
         box.appendChild(el('div', { style: 'color:var(--in);font-weight:700;font-size:12px;margin-top:10px', text: 'BIDS — you BUY ' + ccy() + ' (lower)' }));
         for (var j = 0; j < 6; j++) { var lb = bids[j] || {}; box.appendChild(levelRow('B' + (j + 1), 'mk_bidP' + j, 'mk_bidA' + j, lb.p, lb.a, 'var(--in)')); }
         box.appendChild(editRow('Min trade (' + ccy() + ')', editInput('mk_min', c.min != null ? c.min : '')));
+        box.appendChild(el('div', { class: 'empty', style: 'margin:6px 0 0', text: 'A level worth under $' + O.MAKE_FLOOR_USD + ' (size × price, as your balance backs it) is not published; you are told how many were left out. The smallest swap anyone can take is $' + O.TAKE_MIN_USD + '.' }));
         box.appendChild(el('button', { class: 'cta', text: 'Save & publish', onclick: function () { saveEditor(peg); } }));
         box.appendChild(el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, [
             el('button', { class: 'pill', style: 'flex:1;justify-content:center', text: 'Withdraw market', onclick: function () { AX.ui.onWithdraw && AX.ui.onWithdraw(); S.editing = false; } }),
@@ -430,7 +432,8 @@
                 isBid ? sz : px,
                 document.createTextNode(' '),
                 isBid ? px : sz,
-                el('div', { class: 'tag' + (mine ? ' you' : ''), style: 'word-break:break-all', text: mine ? 'you' : row.maker.signerPk })
+                el('div', { class: 'tag' + (mine ? ' you' : ''), style: 'word-break:break-all',
+                    text: (mine ? 'you' : row.maker.signerPk) + (B.seenText(row.maker) ? ' · ' + B.seenText(row.maker).replace(/^maker /, '') : '') })
             ]);
         }
         return el('div', { class: 'depth' + (best ? ' best' : '') }, [half(bid, true), el('span', { class: 'divider', text: '│' }), half(ask, false)]);
@@ -697,7 +700,7 @@
                 onclick: function () { AX.ui.onSwapDetail && AX.ui.onSwapDetail(sw.hash); } }, [
                 el('div', { style: 'display:flex;align-items:center;gap:8px' }, [
                     el('div', { class: 'mono', style: 'flex:1;font-size:14px', text: sw.sellamount + ' ' + tok(sw.selltoken) + ' → ' + sw.buyamount + ' ' + tok(sw.buytoken) }),
-                    el('span', { class: 'status ' + sw.status.toLowerCase(), text: statusLabel(sw.status) })
+                    el('span', { class: 'status ' + sw.status.toLowerCase(), text: sw.neverLocked != null ? 'never locked' : statusLabel(sw.status) })
                 ]),
                 el('div', { class: 'statusline', text: AX.inspect.statusDetail(sw) })
             ].concat(visLines(sw), [
@@ -711,7 +714,7 @@
      *  settle.visibility (app.refreshSwaps). Countdowns re-read on each render (the 90s refresh). */
     function visLines(sw) {
         var v = sw.vis, out = [];
-        if (!v) return out;
+        if (!v || sw.neverLocked != null) return out;   // 0.1.78: nothing was locked — no deadline, no refund
         var now = Math.floor(Date.now() / 1000), tip = Number(AX.ui.block) || 0, waiting = sw.status === 'STARTED';
         var cur = v.blocks ? tip : now;
         function when(t) { return v.blocks ? 'block ' + t : new Date(t * 1000).toLocaleString(); }

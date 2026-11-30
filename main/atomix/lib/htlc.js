@@ -151,7 +151,9 @@
             M.cmd('coinnotify action:add address:' + a, function () {
                 M.cmdR(build(a), function (err, resp) {
                     if (err) { failed = err; return next(); }
-                    if (Array.isArray(resp)) for (var k = 0; k < resp.length; k++) all.push(resp[k]);
+                    // 0.1.78: a reply that is not a coin list is half a picture too, never "no coins"
+                    if (!Array.isArray(resp)) { failed = new Error('coins: invalid reply from ' + a); return next(); }
+                    for (var k = 0; k < resp.length; k++) all.push(resp[k]);
                     next();
                 });
             });
@@ -335,6 +337,20 @@
         });
     }
 
+    /**
+     * The node's own words when a `send` DEFINITELY posted nothing, else null (0.1.78). Strict: only the reply send.java
+     * itself returns BEFORE it signs anything — {status:false, message:"Insufficient funds.. you only have X require:Y"}
+     * or "Token script is not simple" — and nothing else. An exception reply (`error`: it can come from the 120 s mine,
+     * after signing), a pending/approval reply (pending, pendinguid), a reply with any `response` (it may carry a
+     * txpow), a reply that is not an object, and a lost reply are all UNKNOWN: the recorded row stays open.
+     */
+    function sendRefusal(raw) {
+        if (!raw || typeof raw !== 'object' || raw.status !== false || raw.pending === true || raw.pendinguid != null || raw.response != null) return null;
+        var m = typeof raw.message === 'string' ? raw.message.trim() : '';
+        return m || null;
+    }
+    /** cb(err, txpowid, refusal): refusal = the node's own words when it DEFINITELY refused the send (sendRefusal);
+     *  null whenever the outcome is unknown, and for the guards below (they are not the node's verdict). */
     function lock(p, cb) {
         // MA-19: reject non-hex/non-decimal before building the send (receiverPubkey comes from a peer order).
         if (!isHex(p.receiverPubkey)) return cb(new Error('lock: non-hex counterparty key'));
@@ -352,7 +368,10 @@
             if (receiverAddr) state[String(RECEIVER_ADDRESS_PORT)] = receiverAddr;
             var send = 'send amount:' + amount + ' mine:true address:' + HTLC_ADDRESS +
                 ' state:' + JSON.stringify(state) + ' tokenid:' + p.tokenId;
-            M.cmdR(send, function (err, resp) { cb(err, err ? '' : (resp ? (resp.txpowid || '') : '')); });
+            M.cmdR(send, function (err, resp, raw) {
+                if (err) return cb(err, '', sendRefusal(raw));
+                cb(null, resp ? (resp.txpowid || '') : '', null);
+            });
         });
     }
 
@@ -418,15 +437,40 @@
         }, cb);
     }
 
+    var MX_ADDRESS = /^Mx[0-9A-Z]{20,80}$/;
+    /** cb(address|null, why): a fresh `getaddress` read on the command channel every send and lock uses — a default
+     *  key of the node's wallet RIGHT NOW, in the Mx form `txnoutput address:` and the faucet both take. null (with
+     *  the reason) when it cannot be read or the reply is not a plain Mx address. Exactly once; a cmdR that THROWS
+     *  reports an error, a throw from inside cb is not swallowed. (0.1.81: moved here from engine.js.) */
+    function nodeAddress(cb) {
+        var called = false;
+        function done(e, a) {
+            if (called) return; called = true;
+            var mx = !e && a && typeof a.miniaddress === 'string' ? a.miniaddress : '';
+            if (MX_ADDRESS.test(mx)) return cb(mx, null);
+            cb(null, e ? e.message : 'the reply carried no Mx address');
+        }
+        try { M.cmdR('getaddress', done); } catch (e) { if (called) throw e; done(e); }
+    }
+
     /**
      * LOCK from MULTIPLE pinned coins (combined) — the responder counter-leg for a deal larger than any single
-     * coin. One txninput per coinid, one HTLC output (grained amount), change → myAddress. The broadcast (txnpost)
-     * is SPLIT from the build so a build failure PROVABLY didn't broadcast (retryable) while a txnpost failure MAY
-     * have landed with a lost response → tagged "POSTED:" so the caller must NOT retry (no on-chain hash-uniqueness
-     * on the mxUSDT leg → a retry would double-lock). p = { coinids, totalSelected, amount, requestAmount, reqToken,
-     * receiverPubkey, ownerEthKey, hashlock, timelockBlock, otc, myPubkey, tokenId, myAddress }. cb(err, txpowid).
+     * coin, and every sell-sweep part. One txninput per coinid, one HTLC output (grained amount), change → an address
+     * of the node's wallet RIGHT NOW. The broadcast (txnpost) is SPLIT from the build so a build failure PROVABLY
+     * didn't broadcast (retryable) while a txnpost failure MAY have landed with a lost response → tagged "POSTED:" so
+     * the caller must NOT retry (no on-chain hash-uniqueness on the MxUSD leg → a retry would double-lock).
+     * p = { coinids, totalSelected, amount, requestAmount, reqToken, receiverPubkey, ownerEthKey, hashlock, timelockBlock,
+     * otc, myPubkey, tokenId, nodeChange? }. cb(err, txpowid).
+     * 0.1.81 CHANGE: never a caller's persisted address (the swap identity is adopted even when the node no longer owns
+     * its key, and coin selection is largest-first, so a small take sent almost a whole coin to an unowned address).
+     * When there is change it goes to p.nodeChange — an address the caller read from the node for THIS operation
+     * (nodeAddress), re-validated here — else to a fresh nodeAddress read. Any other field (myAddress) is ignored.
+     * Every error raised before txncreate carries err.nothingBuilt = true (no command of the transaction was sent):
+     * the guards, the change-address read, the covenant check. A build step failure carries err.step; txnpost "POSTED:".
      */
-    function lockFromCoins(p, cb) {
+    function lockFromCoins(p, cb0) {
+        var building = false;
+        function cb(err, res) { if (err && !building) err.nothingBuilt = true; cb0(err, res); }
         if (!p.coinids || !p.coinids.length) return cb(new Error('no coins to lock'));
         // MA-19: receiverPubkey can come from an on-chain event / peer order; reqToken is 'minima' on the mxUSDT
         // counter-leg (whitelisted); each coinid pins an input. Reject non-hex/non-decimal before any txn command.
@@ -438,9 +482,14 @@
         for (var ci = 0; ci < p.coinids.length; ci++) if (!isHex(p.coinids[ci])) return cb(new Error('lock: non-hex coinid'));
         var amount = maybeGrain(p.amount, p.tokenId), change = AX.dec.sub(p.totalSelected, amount);
         if (!isDecimal(amount)) return cb(new Error('lock: non-decimal amount'));
-        if (AX.dec.gt0(change) && !isDecimal(change)) return cb(new Error('lock: non-decimal change'));
+        var hasChange = AX.dec.gt0(change);
+        if (hasChange && !isDecimal(change)) return cb(new Error('lock: non-decimal change'));
+        if (hasChange && p.nodeChange != null && !MX_ADDRESS.test(String(p.nodeChange))) return cb(new Error('lock: the change address is not a plain Mx address, so nothing was built'));
+        (!hasChange || p.nodeChange != null ? function (k) { k(p.nodeChange || null, null); } : nodeAddress)(function (changeAddr, why) {
+        if (hasChange && !changeAddr) return cb(new Error('lock: the wallet\'s own address for the change could not be read (' + why + '), so nothing was built'));
         receiverAddress(p.receiverPubkey, function (receiverAddr) {
         withScript(function (done) {
+            building = true;   // the next command is txncreate: from here an error is a build step's (err.step) or POSTED:
             var id = txnId(), seq = ['txncreate id:' + id];
             for (var i = 0; i < p.coinids.length; i++) seq.push('txninput id:' + id + ' coinid:' + p.coinids[i]);
             seq.push('txnstate id:' + id + ' port:0 value:' + p.myPubkey);
@@ -453,7 +502,7 @@
             seq.push('txnstate id:' + id + ' port:7 value:' + p.otc);
             if (receiverAddr) seq.push('txnstate id:' + id + ' port:' + RECEIVER_ADDRESS_PORT + ' value:' + receiverAddr);
             seq.push('txnoutput id:' + id + ' amount:' + amount + ' address:' + (p.htlc13 ? HTLC_ADDRESS_V13 : HTLC_ADDRESS) + ' tokenid:' + p.tokenId + ' storestate:true');
-            if (AX.dec.gt0(change)) seq.push('txnoutput id:' + id + ' amount:' + change + ' address:' + p.myAddress + ' tokenid:' + p.tokenId + ' storestate:false');
+            if (hasChange) seq.push('txnoutput id:' + id + ' amount:' + change + ' address:' + changeAddr + ' tokenid:' + p.tokenId + ' storestate:false');
             seq.push('txnsign id:' + id + ' publickey:auto');
             seq.push('txnbasics id:' + id, 'txncheck id:' + id);
             runSeq(seq, function (err) {
@@ -464,6 +513,7 @@
                 });
             });
         }, cb);
+        });
         });
     }
 
@@ -503,6 +553,11 @@
     }
     function myFreeCoins(tokenId, cb) {
         guardedCoins(tokenId, 'coins relevant:true sendable:true tokenid:' + tokenId + ' coinage:1 checkmempool:true', cb);
+    }
+    /** 0.1.79: the coins a lock may pin RIGHT NOW — mine, simple-address, at least 3 blocks deep (the node spends nothing
+     *  younger, GlobalParams.MINIMA_CONFIRM_DEPTH) and not already spent by a transaction in the mempool. */
+    function mySpendableCoins(tokenId, cb) {
+        guardedCoins(tokenId, 'coins relevant:true sendable:true tokenid:' + tokenId + ' coinage:3 checkmempool:true', cb);
     }
     function myRelevantCoins(tokenId, cb) {
         guardedCoins(tokenId, 'coins relevant:true tokenid:' + tokenId + ' simplestate:true', cb);
@@ -620,7 +675,7 @@
         isHex: isHex, isHexOrMinima: isHexOrMinima, isDecimal: isDecimal,
         generateSecret: generateSecret, verifyPreimage: verifyPreimage, currentBlock: currentBlock, grain: grain, maybeGrain: maybeGrain,
         tokenBalance: tokenBalance, myRelevantCoins: myRelevantCoins, confirmationDepth: confirmationDepth,
-        coinAmount: coinAmount, lock: lock, lockFromCoins: lockFromCoins, myFreeCoins: myFreeCoins,
+        coinAmount: coinAmount, lock: lock, sendRefusal: sendRefusal, lockFromCoins: lockFromCoins, nodeAddress: nodeAddress, MX_ADDRESS: MX_ADDRESS, myFreeCoins: myFreeCoins, mySpendableCoins: mySpendableCoins,
         claim: claim, refund: refund, scanByHash: scanByHash, scanByHashDeep: scanByHashDeep,
         scanByKey: scanByKey, scanNotifySecret: scanNotifySecret,
         scanAllHtlcCoins: scanAllHtlcCoins,

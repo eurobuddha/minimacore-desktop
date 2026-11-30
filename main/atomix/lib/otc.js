@@ -159,7 +159,7 @@
 
     /** Publish my OTC availability (signed 1-nano coin at the OTC board sentinel). cb(err). */
     function publishOffer(cb) {
-        if (AX.identitywatch && AX.identitywatch.halted()) return cb && cb();   // HALTED — no new OTC liability
+        if (AX.identitywatch && AX.identitywatch.halted()) return cb && cb(new Error('Not published. ' + AX.identitywatch.summary()));   // HALTED — no new OTC liability (0.1.82: said, not silent)
         var o = { sellSize: myOffer.sellSize, buySize: myOffer.buySize, enable: myOffer.enable,
             minimaPublicKey: C.myMinimaPk, ethAddress: C.ethAddr, commsPublicId: C.identity.publicId(), ts: Date.now() };
         var msg = H.utf8(JSON.stringify(offerToJson(o)));
@@ -216,7 +216,11 @@
 
     // ================= outbound (instigator/LP actions) =================
     function isTerminal(st) { return st === ST_REJECTED || st === ST_EXPIRED || st === ST_COMPLETE; }
+    /** 0.1.82: HALTED = no NEW OTC liability. A deal proposed, countered or accepted under a key the node no longer owns
+     *  strands the other side at its timelock (the halted side can never lock or sign). reject() stays open. */
+    function haltErr() { return (AX.identitywatch && AX.identitywatch.halted()) ? new Error('Not sent. ' + AX.identitywatch.summary()) : null; }
     function propose(lp, dealSide, amount, price, cb) {
+        if (haltErr()) return cb(haltErr());
         if (!ready()) return cb(new Error('still connecting'));
         if (num(amount) <= 0 || num(price) <= 0) return cb(new Error('enter amount + price'));
         rndHex(16, function (ref) {
@@ -227,12 +231,14 @@
         });
     }
     function counter(d, amount, price, cb) {
+        if (haltErr()) return cb(haltErr());
         if (!ready() || isTerminal(d.status) || d.whoseTurn !== TURN_ME) return cb(new Error('not your turn'));
         if (num(amount) <= 0 || num(price) <= 0) return cb(new Error('enter amount + price'));
         d.amount = amount; d.price = price; d.status = ST_COUNTERED; d.whoseTurn = TURN_PEER;
         upsertDeal(d, function () { sendMsg(d, COUNTER, '', cb); });
     }
     function accept(d, cb) {
+        if (haltErr()) return cb(haltErr());
         if (!ready() || isTerminal(d.status) || d.whoseTurn !== TURN_ME) return cb(new Error('not your turn'));
         d.status = ST_AGREED; d.whoseTurn = (d.role === ROLE_INSTIGATOR) ? TURN_ME : TURN_PEER;
         upsertDeal(d, function () { sendMsg(d, ACCEPT, '', function (e) { if (!e && d.role === ROLE_INSTIGATOR) executeDeal(d, function () {}); cb(e); }); });
@@ -245,6 +251,7 @@
     function executeDeal(d, cb) {
         cb = cb || function () {};
         if (!ready() || d.role !== ROLE_INSTIGATOR) return cb();
+        if (haltErr()) return cb();   // 0.1.82: the engine would refuse; do not claim, retry-notify or lock while halted
         getDeal(d.ref, function (e, cur) {
             if (!cur || cur.status !== ST_AGREED) return cb();   // already executing / not agreed
             // SINGLE-ACTOR: only the instance that wins the atomic claim locks leg 1 — the UI and service both drive

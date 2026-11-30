@@ -86,6 +86,7 @@
         var giveUsdt = num(giveRaw);
         if (recvMinima <= 0 || giveUsdt <= 0) return false;        // 0-request = malformed take, decline (gas waste)
         if (validPos(p.min) && recvMinima < p.min) return false;
+        if (!AX.order.meetsTakeMin(giveRaw)) return false;         // 0.1.75: the smallest swap (its USDT side, exact)
         if (!p.bids.length) return validPos(p.sell) && cmpAmtMul(giveRaw, recvRaw, p.sell) <= 0;   // legacy scalar
         for (var i = 0; i < p.bids.length; i++) {
             var t = p.bids[i];
@@ -110,6 +111,7 @@
         var giveMinima = num(giveRaw);
         if (giveMinima <= 0) return false;
         if (validPos(p.min) && giveMinima < p.min) return false;
+        if (!AX.order.meetsTakeMin(recvRaw)) return false;         // 0.1.75: the smallest swap (its USDT side, exact)
         if (!p.asks.length) return validPos(p.buy) && cmpAmtMul(recvRaw, giveRaw, p.buy) >= 0;   // legacy scalar
         for (var i = 0; i < p.asks.length; i++) {
             var t = p.asks[i];
@@ -361,6 +363,7 @@
         var give = D.formatUnits(c.requestAmount, 18), recv = D.formatUnits(c.amount, decimalsOf(c.tokenContract));
         if (!(num(give) > 0)) return 'Maker declined: your lock asks for no ' + label + '.';
         if (validPos(p.min) && num(give) < p.min) return 'Maker declined: you asked for ' + give + ' ' + label + ', below this maker\'s minimum of ' + p.min + '.';
+        if (!AX.order.meetsTakeMin(recv)) return 'Maker declined: the smallest swap is $' + AX.order.TAKE_MIN_USD + '; this one is worth $' + AX.order.usdWorth(recv) + '.';
         var levels = p.asks.length ? p.asks.map(function (t) { return t.p + ' up to ' + t.a; }).join(', ') : (p.buy + ' (any size)');
         return 'Maker declined: you pay ' + recv + ' USDT for ' + give + ' ' + label + '; none of this maker\'s asks fits (price up to size: ' + levels + ').';
     }
@@ -424,13 +427,19 @@
                 myTimelock: timelock, myLegIsMinima: true };
             DB.upsertSwap(swap, function () {
                 onChanged();
+                // 0.1.81: no change address is passed — lockFromCoins reads a fresh one from the node (getaddress, on this
+                // service's command channel) whenever there is change. It used to be C.myMinimaAddr, the persisted swap
+                // identity, which identitywatch cannot always prove owned: on an orphaned install, largest-first selection
+                // sent almost a whole coin of change to an address nobody can spend.
                 H.lockFromCoins({ coinids: picked.ids, totalSelected: picked.sum, amount: reqMinimaHuman,
                     requestAmount: reqMinimaHuman, reqToken: 'minima', receiverPubkey: receiverPubkey, ownerEthKey: C.ethAddr,
-                    hashlock: hash, timelockBlock: timelock, otc: 'FALSE', myPubkey: C.myMinimaPk, tokenId: actTok, myAddress: C.myMinimaAddr,
+                    hashlock: hash, timelockBlock: timelock, otc: 'FALSE', myPubkey: C.myMinimaPk, tokenId: actTok,
                     htlc13: !!htlc13[normHash(hash)] },
                 function (eL, txpowid) {
                     if (eL) {
-                        // a build failure (no POSTED: tag) provably didn't broadcast → drop the row so it can retry
+                        // a build failure (no POSTED: tag) provably didn't broadcast → drop the row so it can retry. That
+                        // includes every err.nothingBuilt (a failed change-address read): no EV_CPSENT, the hash stays in
+                        // `incoming`, so the next poll locks it again
                         if (String(eL.message).indexOf('POSTED:') !== 0) {
                             DB.deleteSwap(hash, function () {});
                             releaseHash(hash);

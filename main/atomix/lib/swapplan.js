@@ -44,8 +44,10 @@
      * driven (targetStr = mxUSDT to sell / to buy). BUY additionally caps at bestAsk × (1+slippage) (legs above
      * are partial). Each leg is clamped to the maker's display cap AND a per-maker running balance so two tranches
      * of one maker can't over-allocate; a sub-min leg is never emitted; my own orders are excluded.
+     * A leg whose USDT side is under AX.order.TAKE_MIN_USD is never emitted (underTakeMin = the first such USDT amount;
+     * stopReason 'below-take-min' when that left nothing to fill).
      * Returns { sell, legs:[{maker,price,minima,usdt,minimaD,usdtD}], target, filledMinima, totalUsdt, avgPrice,
-     *           worstPrice, slippagePct, partial, stopReason }.
+     *           worstPrice, slippagePct, partial, stopReason, underTakeMin? }.
      */
     function buildSweepPlan(book, sell, targetStr, slippage, myPublicId) {
         slippage = slippage || 0;
@@ -95,6 +97,10 @@
             var minimaD = num(minimaStr), usdtD = num(usdtStr);
             if (minimaD <= EPS || usdtD <= EPS) continue;
             if (mn > 0 && minimaD < mn - EPS) { skippedForMin = true; continue; }   // grain floor slipped below min — skip (strict: never emit a leg the maker auto-declines)
+            if (!O.meetsTakeMin(usdtStr)) {                        // 0.1.75: a leg under the smallest swap is never emitted
+                if (plan.underTakeMin == null) plan.underTakeMin = usdtStr;   // (the engine would refuse it, the maker decline it)
+                continue;
+            }
 
             if (bestPrice <= 0) bestPrice = price;                 // anchor slippage on the FIRST leg taken
             plan.legs.push({ maker: maker, price: price, minima: minimaStr, usdt: usdtStr, minimaD: minimaD, usdtD: usdtD });
@@ -107,6 +113,7 @@
         }
 
         if (remaining > dust) plan.partial = true;
+        if (plan.legs.length === 0 && plan.underTakeMin != null && plan.stopReason === 'filled') plan.stopReason = 'below-take-min';   // nothing filled because every leg was under the smallest swap
         if (plan.legs.length === 0 && skippedForMin && plan.stopReason === 'filled') plan.stopReason = 'below-min';   // nothing filled ONLY because every maker's min exceeded the amount
         if (plan.partial && plan.stopReason === 'filled') plan.stopReason = 'book-exhausted';
         plan.avgPrice = plan.filledMinima > 0 ? plan.totalUsdt / plan.filledMinima : 0;

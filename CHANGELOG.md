@@ -7,6 +7,16 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.347] — AtomiX: sweep parts are independent, a halted wallet starts and publishes nothing
+
+- AtomiX engine 0.1.82 (parity with atomix-mds 9de9f2e3cafb98cfd5226922c71a479de0231c5d; engine 0.1.74 to 0.1.82).
+- Sweeps use the engine's own drivers. A sell sweep locks every part it can fund at once, best price first, each from its own coins; a part waiting for the change of another waits (up to 5 minutes, said with exact figures) without holding the others; the change goes to a fresh address of the node's wallet. A buy sweep runs one part at a time; a refused part no longer stops the next, but a part whose maker could not be told stops the rest. Before, a buy sweep started every part at once and a sell sweep stopped at the first part that failed.
+- Every part of a sweep is shown under Sweeps on the Swap tab in the engine's own words: locked, waiting for change, MAY have locked (its card stays open), did not lock, NOT sent, with the reason.
+- Right before each part locks, the maker is checked against the order book read at that moment (it was the book read when Start was pressed), and a maker that stopped re-publishing is no longer in the book.
+- The smallest swap is $1 and the smallest market level $5: a swap under $1 is refused before Start, and a publish says which levels were left out.
+- A lock the node refused is closed at once: its row reads "never locked", with the reason, no deadline and no Refund now.
+- If this node no longer owns AtomiX's keys, a banner on every AtomiX tab says so, with every key in full; no swap starts and no market or OTC offer is published, while Wallet, Activity, claims and refunds keep working.
+
 ## [0.18.346] — AtomiX: a swap is not started without the gas, or the MINIMA, it needs
 
 - AtomiX engine 0.1.73 (parity with atomix-mds c0b6eb76c45f23b8f6727849c142ad0353e3a12b; AtomiX Android 0.2.46 to 0.2.48).

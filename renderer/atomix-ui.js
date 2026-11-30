@@ -64,7 +64,22 @@
         <span class="ax-live${st.ready ? " is-on" : ""}"><span class="ax-live-dot"></span>${st.ready ? "Mainnet" : "starting…"}</span>
         <button class="ax-pill" id="axHelp" title="About AtomiX">?</button>
       </div>
-      <div class="ax-sub" id="axSub">${axSubLine()}</div>`;
+      <div class="ax-sub" id="axSub">${axSubLine()}</div>${axHaltHtml(st.halt)}`;
+  }
+  /**
+   * The identity halt (engine identitywatch, donor ui.js mismatchCard since 0.1.81): a banner on EVERY tab that covers
+   * nothing. While halted the engine refuses new swaps, publishing and OTC deals; Wallet (Send, Export key), Activity
+   * (Check, Refund now) and settlement stay open. Every key and address in full.
+   */
+  function axHaltHtml(h) {
+    if (!h) return "";
+    const keys = [];
+    if (h.minimaMismatch) keys.push("Minima key not owned by this node:\n" + h.orphanedPk);
+    if (h.ethMismatch) keys.push("ETH wallet in use:\n" + h.staleEth + "\nthis node now derives:\n" + h.nodeEth);
+    return `<div class="ax-card ax-halt" role="alert"><div class="ax-cardt">⛔ Wallet mismatch — AtomiX halted</div>
+      <div class="ax-l2">${esc(h.summary)} Trading, publishing and new swaps are stopped. Swaps already in flight keep settling.</div>
+      ${keys.map(k => `<pre class="ax-l2 mono" style="white-space:pre-wrap;word-break:break-all" data-axcopy="${esc(k)}">${esc(k)}</pre>`).join("")}
+      <div class="ax-l2">Rescue first: open Wallet to send anything off the old ETH wallet (Export key is on the ETH Wallet tab). Your swaps stay in Activity with Check and Refund now.</div></div>`;
   }
   function axSubLine() { return "v" + (AX_VER || "…") + (AX_BLOCK > 0 ? "  ·  block " + AX_BLOCK : "") + "  ·  real funds"; }
   // The five tab icons, ported path-for-path from ic_tab_*.xml (24-grid, stroke 2, round caps). Order is the APK's.
@@ -104,6 +119,7 @@
     const c = el("axCcy"); if (c) c.onclick = axSwitchCurrency;
     const h = el("axHelp"); if (h) h.onclick = axWelcome;
     const t = el("axTheme"); if (t) t.onclick = axToggleTheme;
+    document.querySelectorAll("#axBody .ax-halt [data-axcopy]").forEach(n => n.onclick = () => copy(n.dataset.axcopy));
     axApplyLook();
   }
 
@@ -124,6 +140,7 @@
     const live = document.querySelector("#axBody .ax-live");
     if (live) { live.classList.toggle("is-on", !!fresh.ready); live.innerHTML = `<span class="ax-live-dot"></span>${fresh.ready ? "Mainnet" : "starting…"}`; }
     const btn = el("axCcy"); if (btn) btn.textContent = axCcyOf(fresh);
+    const sw = el("axSweeps"); if (sw) sw.innerHTML = axSweepsHtml();
   }
   async function renderAtomix() {
     const host = el("axBody");
@@ -205,6 +222,7 @@
       <div class="ax-seg ax-seg--dir"><button class="ax-segbtn${axSell ? " is-on" : ""}" id="axDirSell">Sell ${esc(ccy)}</button><button class="ax-segbtn${axSell ? "" : " is-on"}" id="axDirBuy">Buy ${esc(ccy)}</button></div>
       ${mktctx}
       ${noQuote}${dual}
+      <div id="axSweeps">${axSweepsHtml()}</div>
       ${axStages(swaps, bals, ccy)}`;
     wireAxHeader();
     el("axDirSell").onclick = () => { axSell = true; renderAxSwap(); };
@@ -281,6 +299,14 @@
   // rounding collapsed a near-1.0 mxUSDT book to "1" on every row — the ladder looked empty/degenerate.)
   function fmtPx(p) { p = Number(p); if (!isFinite(p) || p <= 0) return "0"; let s = p.toPrecision(6); if (s.indexOf(".") > -1) s = s.replace(/0+$/, "").replace(/\.$/, ""); return s; }
 
+  /** A sweep's parts in the engine's own words (engine.sweepSell / sweepBuy status lines, status().sweeps): locked / waiting for
+   *  change / MAY have locked / did not lock / NOT sent, each with its reason. A finished sweep stays on show for an hour. */
+  function axSweepsHtml() {
+    const now = Date.now(), lines = (axStatusCache.sweeps || []).filter(x => x.text && (!x.done || now - x.at < 3600000));
+    if (!lines.length) return "";
+    return `<div class="ax-card"><div class="ax-cardt">Sweeps</div>${lines.slice().reverse().map(x =>
+      `<div class="ax-l2">${esc(x.text).split(" · ").join("<br>")}</div>`).join("")}</div>`;
+  }
   /** The "YOUR SWAP" stages tracker (donor stages()): node/balance readiness + the in-flight swap's 4 legs. */
   function axStages(swaps, bals, ccy) {
     return `<div class="ax-lbl" style="margin-top:16px">YOUR SWAP</div><div class="ax-stages">${axStagesRows(swaps, bals, ccy)}</div>`;
@@ -336,10 +362,17 @@
     const rv = el("axReview"); if (rv) rv.disabled = true;
     const r = await api.axSwap(q.quoteId).catch(e => ({ err: String(e.message || e) }));
     if (r && r.err) { toast(r.err, "warn"); }
-    else if (r) { toast(`✓ ${r.ok}/${r.of} leg${r.of === 1 ? "" : "s"} locked — watching for the counterparty.${r.stopped ? " " + r.stopped : ""}`, "ok"); axAmt = ""; }
+    else if (r && r.sweep) { toast(`Sweep of ${r.of} part${r.of === 1 ? "" : "s"} started — each part's progress is shown under Sweeps.`, "ok"); axAmt = ""; }
+    else if (r) { toast(`✓ ${r.ok}/${r.of} leg${r.of === 1 ? "" : "s"} locked — watching for the counterparty.`, "ok"); axAmt = ""; }
     if (activeView() === "atomix" && axView === "swap") renderAxSwap();
   }
 
+  /** A publish's outcome in the engine's words (maker.floorNote): levels under $5 left out, or nothing published at all. */
+  function axPublishToast(r, ok) {
+    if (!r || r.err) return toast(r ? r.err : "Publish failed", "warn");
+    if (r.live === false) return toast(r.note, "warn");
+    toast(r.note ? ok + ". " + r.note : ok, "ok");
+  }
   // ---- Market (donor marketTab: order book · your market editor/actions · market history) ----
   async function renderAxMarket() {
     const host = el("axBody");
@@ -372,7 +405,7 @@
       axWireMakerEditor(ccy);
     } else {
       el("axEdit").onclick = () => { axEditing = true; axPegMode = null; renderAxMarket(); };
-      el("axPublish").onclick = async () => { const btn = el("axPublish"); btn.disabled = true; btn.textContent = "Publishing…"; const r = await api.axMakerPublish().catch(e => ({ err: String(e.message || e) })); toast(r && r.err ? r.err : "✓ Market published", r && r.err ? "warn" : "ok"); renderAxMarket(); };
+      el("axPublish").onclick = async () => { const btn = el("axPublish"); btn.disabled = true; btn.textContent = "Publishing…"; const r = await api.axMakerPublish().catch(e => ({ err: String(e.message || e) })); axPublishToast(r, "✓ Market published"); renderAxMarket(); };
       setTimeout(() => { try { axDrawChart(el("axChart"), mh.chart); } catch (e) {} }, 0);
     }
   }
@@ -611,7 +644,7 @@
       const step = num("axStep"), size = num("axSize");
       const cfg = { pegEnable: pegOn() && step > 0 && size > 0, step, size, askSize: size, bidSize: size, bias: num("axBias"), reprice: num("axReprice") || 1, levels: clampLevels(), min: num("axMin") };
       const r = await api.axMakerSave(cfg, collect()).catch(e => ({ err: String(e.message || e) }));
-      toast(r && r.err ? r.err : "✓ Market saved + published", r && r.err ? "warn" : "ok"); finish();
+      axPublishToast(r, "✓ Market saved + published"); finish();
     };
     el("axWithdraw").onclick = async () => { if (!await showConfirm("Withdraw your market?", "Your order is tombstoned so peers stop trading against it.", "Withdraw", true)) return; const r = await api.axMakerWithdraw().catch(e => ({ err: String(e.message || e) })); toast(r && r.err ? r.err : "Market withdrawn", r && r.err ? "warn" : "ok"); finish(); };
     el("axCancel").onclick = finish;
@@ -682,7 +715,7 @@
           ${s.detail ? `<div class="ax-l2">${esc(s.detail)}</div>` : ""}
           ${axVisHtml(s)}
         </div>
-        <span class="ax-st">${esc(axStatusLabel(s.status))}</span></div>`;
+        <span class="ax-st">${esc(s.neverLocked != null ? "never locked" : axStatusLabel(s.status))}</span></div>`;
     }).join("");
   }
   // Swap-status block for a swap I started (engine 0.1.39 / native 0.1.84 — live 2026-10-26 a taker saw "waiting"
@@ -916,6 +949,7 @@
     _ladder: axLadder,
     _stagesRows: axStagesRows,
     _swapRows: axSwapRows,
+    _sweepsHtml: axSweepsHtml,
     _setView: function (v) { axView = v; },
     _setStatus: function (s) { axStatusCache = s; }
   };
