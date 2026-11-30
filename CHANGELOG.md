@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.03 · Parlons boards list every member
+
+The bundled Parlons Node is 0.2.165 (block mode, chat-only): a board's member list shows everyone who joined, not only the people who have posted, and members say hello again after a board key change so people who join later still see their names. Also in this release (0.20.02, not published separately): PandaPools 0.6.55 guarded upkeep.
+
 ## 0.20.01 · Shared-port connection handling
 
 The node preserves frame order during the Keets greeting and limits data queued while a peer is connecting. The Node tab combines overlapping connection updates and excludes IPv6 loopback and self connections from the classic incoming count.

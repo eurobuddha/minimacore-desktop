@@ -1,7 +1,7 @@
-name: Build Pandamonium Desktop 0.20.02 installers
+name: Build Pandamonium Desktop 0.20.03 installers
 on:
   push:
-    branches: [build/pandamonium-0.20.02-installers]
+    branches: [build/pandamonium-0.20.03-installers]
 permissions:
   contents: read
 jobs:
@@ -20,7 +20,11 @@ jobs:
           hdiutil attach PandamoniumDesktop-0.20.01-arm64.dmg -mountpoint "$mount_dir" -readonly -nobrowse
           trap 'hdiutil detach "$mount_dir"' EXIT
           resources="$mount_dir/Pandamonium Desktop.app/Contents/Resources"
-          cp "$resources/minima.jar" "$resources/parlons-node.jar" resources-pandamonium/
+          cp "$resources/minima.jar" resources-pandamonium/
+          # 0.20.03: the Parlons Node with the board member-list fix (maxima security/cmd-inject-2026-11-21-block 1729d168)
+          gh release download pandamonium-node-v0.2.165 --repo eurobuddha/maxima --pattern 'parlons-node-0.2.165-block-chatonly-rpc8-keets-shared-r2-boards.jar'
+          echo '7d4499393130d699c967acddc6dcda91736bb2e50933f032cd725dd112550c55  parlons-node-0.2.165-block-chatonly-rpc8-keets-shared-r2-boards.jar' | shasum -a 256 -c -
+          mv parlons-node-0.2.165-block-chatonly-rpc8-keets-shared-r2-boards.jar resources-pandamonium/parlons-node.jar
       - uses: actions/upload-artifact@v4
         with:
           name: pandamonium-node-jars
@@ -72,7 +76,7 @@ jobs:
           const pkg = require('./package.json')
           const { builderConfig, jarProblem } = require('./scripts/build-flavor.cjs')
           const { J, cfg } = builderConfig(pkg, 'pandamonium')
-          assert.equal(pkg.version, '0.20.02')
+          assert.equal(pkg.version, '0.20.03')
           assert.equal(jarProblem(J.dir, J), '')
           cfg.extraMetadata.version = pkg.version
           for (const target of [cfg.win, cfg.linux]) {
@@ -89,7 +93,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.02-x64.exe'
+          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.03-x64.exe'
           $target = Join-Path $env:RUNNER_TEMP 'PandamoniumCheck'
           $setup = Start-Process -FilePath $installer -ArgumentList '/S',"/D=$target" -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
@@ -97,7 +101,7 @@ jobs:
       - name: Extract Linux AppImage
         if: runner.os == 'Linux'
         run: |
-          ./dist/PandamoniumDesktop-0.20.02-x64.AppImage --appimage-extract > /dev/null
+          ./dist/PandamoniumDesktop-0.20.03-x64.AppImage --appimage-extract > /dev/null
           echo "PACKAGED_APP=$PWD/squashfs-root" >> "$GITHUB_ENV"
       - name: Check installed identity, Java, wallets and native Keets
         run: |
@@ -112,7 +116,7 @@ jobs:
           const res = path.join(root, 'resources')
           const pkg = JSON.parse(asar.extractFile(path.join(res, 'app.asar'), 'package.json'))
           assert.equal(pkg.productName, 'Pandamonium Desktop')
-          assert.equal(pkg.version, '0.20.02')
+          assert.equal(pkg.version, '0.20.03')
           assert.equal(pkg.flavor, 'pandamonium')
           assert.equal(jarProblem(res, require('./package.json').flavors.pandamonium.jars), '')
           for (const jar of ['classic-webwallet.jar','nftwallet.jar']) {
@@ -126,6 +130,6 @@ jobs:
           NODE
       - uses: actions/upload-artifact@v4
         with:
-          name: PandamoniumDesktop-0.20.02-${{ matrix.platform }}-x64
-          path: dist/PandamoniumDesktop-0.20.02-x64.${{ matrix.extension }}
+          name: PandamoniumDesktop-0.20.03-${{ matrix.platform }}-x64
+          path: dist/PandamoniumDesktop-0.20.03-x64.${{ matrix.extension }}
           if-no-files-found: error
