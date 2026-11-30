@@ -2,11 +2,11 @@
   "_comment": "Digests of the atomix files copied verbatim from the donor. Regenerate ONLY with `node scripts/vendored-manifest.cjs atomix --update` beside a deliberate re-copy. Desktop-only code belongs in main/atomix/loader.js or main/atomix.js.",
   "donor": {
     "root": "mds/atomix-mds",
-    "version": "0.1.71",
+    "version": "0.1.73",
     "branch": "security/2026-11-07",
-    "gitSha": "fa5efa7e55fa679b066e231e5a451ad9d59d423c"
+    "gitSha": "c0b6eb76c45f23b8f6727849c142ad0353e3a12b"
   },
-  "digest": "1349701bb6262d4342635f92782c6ba0317baa12b7b5d3bdd734505e62d1fd4d",
+  "digest": "79aca82345629808d044fcc24d81ba6a73b67bb25286d76d88dc7610b3d83180",
   "files": {
     "lib/rhino_shim.js": {
       "sha256": "3c836294a244afb5198002dcdce2c569eb166300553cb1ba60fb5b56209a487b",
@@ -137,16 +137,16 @@
       "bytes": 17665
     },
     "lib/take.js": {
-      "sha256": "55eeeffa3b1d4323af6afc2202e927e5b4df0c3c233abec5659d3e74d0ac783c",
-      "bytes": 2844
+      "sha256": "14064549dcd4cc2041e15e10c0287954097b5384c0bdc3b194f9ce2a39e8524c",
+      "bytes": 3009
     },
     "lib/swapplan.js": {
       "sha256": "8ab3c537c1ca477cd37254c85c44cdb0df9a421aa25735130f051b7e4695e415",
       "bytes": 7913
     },
     "lib/engine.js": {
-      "sha256": "7ce759c5edd6d115b15e0db2f55423db774139a4cfebe64b39021e5bbcedcc8e",
-      "bytes": 12209
+      "sha256": "7b03c74fe8e017f89be5cc2967c920a6641cbdc3f2d8bcf5c149754211535b87",
+      "bytes": 20742
     },
     "lib/otc.js": {
       "sha256": "4046792899af8f25d879d8f966cf3fc57f709ebcc32888d7f1cb780dc45c2f1b",
