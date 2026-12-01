@@ -121,7 +121,9 @@ function setStatus(hashref, randomid, patch) {
   if (!m) return false;
   // `uncertain` (0.20.14): a failed send whose outcome is unknown, so it may have been posted. As the phone's CommsDb: any
   // status change clears it, and only a patch that says so sets it.
+  // `waitsince` (0.20.17): the block a message began to wait for a coin to spend; the same rule.
   if (patch && "status" in patch && !patch.uncertain) delete m.uncertain;
+  if (patch && "status" in patch && !patch.waitsince) delete m.waitsince;
   Object.assign(m, patch);
   persistSoon();
   return true;

@@ -6193,3 +6193,9 @@
   "May have been sent — check with the recipient before retrying",
   "It may have been sent. It is removed from this computer and cannot be undone."
 ] });
+// 0.20.17: a message waits for a spendable coin and is sent by itself; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Waiting for a spendable coin…": "Ожидание монеты, которую можно потратить…"
+}, { review: [
+  "Waiting for a spendable coin…"
+] });

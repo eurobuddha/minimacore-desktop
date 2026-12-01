@@ -20,7 +20,10 @@ fake(require.resolve("electron"), { app: { getPath: () => dir } });
 const secrets = {};
 fake(require.resolve(path.join(root, "main/config.js")), { getSecret: (a) => secrets[a] || null, setSecret: (v, a) => { secrets[a] = v; }, deleteSecret: (a) => { delete secrets[a]; }, rpcSecret: () => "" });
 fake(require.resolve(path.join(root, "main/node-manager.js")), { rpcPort: () => 0, log() {} });
-fake(require.resolve(path.join(root, "main/sendpin.js")), { pinMinimaSend: async (run, cmd) => { const r = await run("coins relevant:true sendable:true"); return r && r.fund ? cmd + " fromaddress:" + r.fund : cmd; } });
+const standInPin = async (run, cmd) => { const r = await run("coins relevant:true sendable:true"); return r && r.fund ? cmd + " fromaddress:" + r.fund : cmd; };
+// pinSend (0.20.17): an unpinned answer says the stand-in read failed, so a message goes as written, as it did before
+fake(require.resolve(path.join(root, "main/sendpin.js")), { pinMinimaSend: standInPin,
+  pinSend: async (run, cmd) => { const command = await standInPin(run, cmd), pinned = command !== cmd; return pinned ? { command, pinned } : { command, pinned, failed: "stand-in" }; } });
 
 // an older store: the file must be copied aside before this version writes to it
 const OLD = JSON.stringify({ version: 1, messages: {}, contacts: {}, meta: { myname: "Fixture" } });

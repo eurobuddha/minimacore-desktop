@@ -30,7 +30,7 @@ const node = { tip: 5000, coins: [{ amount: "4.25", address: ADDR_OLD, coinid: "
 mail._setRunner(async (cmd) => {
   if (cmd === "block") return { status: true, response: { block: node.tip } };
   if (cmd === "getaddress") return { status: true, response: { miniaddress: "MxG0" + "A".repeat(56) } };
-  if (cmd.startsWith("coins relevant:true")) return { status: true, response: node.coins };
+  if (cmd.startsWith("coins relevant:true")) { if (node.coins === "throw") throw new Error("RPC timeout"); return { status: true, response: node.coins }; }
   if (cmd.startsWith("checkaddress")) return { status: true, response: { simple: true } };
   if (cmd.startsWith("coins address:")) return { status: true, response: [] };
   if (cmd.startsWith("send ")) {
@@ -122,4 +122,68 @@ test("a display name is cut to 64 characters where it is set, restored and put o
   const root = JSON.parse(backup.decrypt("passphrase1", file).toString("utf8")); root.name = "r".repeat(500);
   await mail.importBackup("passphrase1", backup.encrypt("passphrase1", Buffer.from(JSON.stringify(root), "utf8")));
   assert.equal(mail.myIdentity().name, "r".repeat(64), "restored");
+});
+
+// ---------------------------------------------------------------- 0.20.17: no coin to spend yet → the message waits, then goes by itself
+const COIN = [{ amount: "4.25", address: ADDR_OLD, coinid: "0x01" }];
+const waiting = () => mail.outbox().filter(m => m.status === "posting" && m.waitsince);
+test("a message that finds no coin to spend waits as posting, signs nothing, and is sent once by a later block", async () => {
+  for (const m of waiting()) store.setStatus(m.hashref, m.randomid, { status: "failed" });
+  node.send = "ok"; node.coins = []; node.sends.length = 0; node.tip = 6000;
+  const { row, err } = await send("seconds after another");
+  assert.equal(err, null, "not a failure");
+  assert.equal(row.status, "posting"); assert.equal(row.waitsince, 6000, "waiting since this block");
+  assert.deepEqual(node.sends, [], "nothing was sent: an unpinned send is what the node refused");
+  await mail._sendWaiting(6001);
+  assert.deepEqual(node.sends, [], "still no coin on the next block: still waiting");
+  assert.equal(rowOf(row).waitsince, 6000, "the wait is counted from where it began");
+  node.coins = COIN;
+  await Promise.all([mail._sendWaiting(6002), mail._sendWaiting(6002), mail.retrySend(row.hashref, row.randomid).catch(e => e.message)]);
+  assert.equal(node.sends.length, 1, "sent exactly once: one pass at a time, and Retry is refused for a row that is not failed");
+  assert.ok(node.sends[0].includes(" fromaddress:" + ADDR_OLD), "pinned to the coin that came free");
+  assert.equal(rowOf(row).status, "sent"); assert.equal(rowOf(row).sentblock, 6002); assert.equal(rowOf(row).waitsince, undefined);
+  await mail._sendWaiting(6003);
+  assert.equal(node.sends.length, 1, "and never again");
+});
+
+test("a waiting message gives up after WAIT_BLOCKS blocks, as a plain failure that Retry can send", async () => {
+  node.send = "ok"; node.coins = []; node.sends.length = 0; node.tip = 7000;
+  const { row } = await send("never a coin");
+  assert.equal(rowOf(row).waitsince, 7000);
+  await mail._sendWaiting(7000 + mail._limits.WAIT_BLOCKS - 1);
+  assert.equal(rowOf(row).status, "posting", "still waiting one block before the limit");
+  await mail._sendWaiting(7000 + mail._limits.WAIT_BLOCKS);
+  assert.equal(rowOf(row).status, "failed"); assert.equal(rowOf(row).uncertain, undefined, "nothing was ever signed for it"); assert.equal(rowOf(row).waitsince, undefined);
+  assert.deepEqual(node.sends, []);
+  // Retry with still no coin: it waits again
+  await mail.retrySend(row.hashref, row.randomid);
+  assert.equal(rowOf(row).status, "posting"); assert.ok(rowOf(row).waitsince > 0);
+  store.setStatus(row.hashref, row.randomid, { status: "failed" });
+});
+
+test("never sent again by itself: an uncertain row, a row Delete or Retry changed, a payment's receipt; a failed coin read is not 'no coin'", async () => {
+  node.coins = COIN; node.send = "timeout"; node.tip = 8000;
+  const { row: maybe } = await send("maybe sent");
+  assert.equal(rowOf(maybe).uncertain, true);
+  node.send = "ok"; node.sends.length = 0;
+  await mail._sendWaiting(8001);
+  assert.deepEqual(node.sends, [], "an uncertain row is never retried automatically");
+  // a payment's receipt with no coin goes as it always did: unpinned, now
+  node.coins = []; node.sends.length = 0;
+  const peerKey = PEER;
+  const r = await mail.sendMessage(peerKey, { type: "payment", message: "", amount: "1", tokenid: "0x00", tokenname: "Minima", txpowid: "0xAA" });
+  assert.equal(r.status, "sent"); assert.equal(node.sends.length, 1); assert.ok(!node.sends[0].includes("fromaddress:"), "payments are not held back");
+  // a coin read that throws is not "no coin": the message goes as written, as before
+  node.coins = "throw"; node.sends.length = 0;
+  const { row: unread } = await send("coin read failed");
+  assert.equal(rowOf(unread).status, "sent"); assert.equal(node.sends.length, 1);
+  // a waiting row that something else moved on is left alone
+  node.coins = []; node.sends.length = 0;
+  const { row: moved } = await send("moved on");
+  store.setStatus(moved.hashref, moved.randomid, { status: "failed" });
+  node.coins = COIN;
+  await mail._sendWaiting(8002);
+  assert.deepEqual(node.sends, [], "only rows still waiting are sent");
+  const src = fs.readFileSync(path.join(__dirname, "..", "main", "mail.js"), "utf8");
+  assert.ok(src.includes("if (tip !== lastScanTip) { lastScanTip = tip; sendWaiting(tip).catch(() => {}); await scan(); }"), "the block loop drives it: no timer of its own");
 });

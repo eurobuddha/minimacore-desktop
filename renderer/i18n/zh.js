@@ -6180,3 +6180,9 @@
   "May have been sent — check with the recipient before retrying",
   "It may have been sent. It is removed from this computer and cannot be undone."
 ] });
+// 0.20.17: a message waits for a spendable coin and is sent by itself; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Waiting for a spendable coin…": "正在等待可用的币…"
+}, { review: [
+  "Waiting for a spendable coin…"
+] });

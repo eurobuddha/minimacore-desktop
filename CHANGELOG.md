@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.17 · Mail: a message with no coin to spend yet waits, and goes by itself
+
+A message sent seconds after other sends failed with "didn't reach the chain": every coin of the wallet was either younger than four blocks or already committed to a send not yet in a block, so there was nothing the send could take, and the node refused it. Such a message now waits: it stays in the Outbox as "Waiting for a spendable coin…", nothing is signed for it, and it is sent by itself on a later block once a coin is free. If no coin comes free within 20 blocks it is marked failed, and Retry sends it. It is never sent twice (its row is read again before each attempt, and only one attempt runs at a time), a message that may already have been sent is never sent again by itself, and payments are not held back this way.
+
 ## 0.20.16 · Mail: a backup keeps message subjects, both ways
 
 A Mail backup made on the desktop left out every message's subject, and restoring one (from the desktop or the phone) dropped the subjects the file carried, so a backup moved between the desktop and the phone lost them and a later reply went into a different thread (the thread key includes the subject). The desktop now writes and reads "subject" exactly as the phone app does; a backup without it (an older one) still restores, with no subject. A leftover line in the restore that set an undeclared variable now resets the history sweep for the restored identity, as a wallet restore does.

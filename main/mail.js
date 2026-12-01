@@ -11,7 +11,7 @@ const crypto = require("crypto");
 const config = require("./config");
 const node = require("./node-manager");
 const { rpcCall } = require("./rpc"), { oneCommand } = require("./cmdverb");
-const { pinMinimaSend } = require("./sendpin");
+const { pinMinimaSend, pinSend } = require("./sendpin");
 const mc = require("./mailcrypto");
 const store = require("./mail-store");
 const backup = require("./mailbackup");
@@ -143,13 +143,19 @@ async function currentBlock() { try { const b = await nodeCmd("block"); return p
  *  (0.20.10). Receiving is not limited here: a phone's larger photo still arrives. */
 const MAX_SEALED_BYTES = 32000;
 function sealedTooBig(blobHex) { return String(blobHex).length / 2 > MAX_SEALED_BYTES; }
-async function sendBlob(blobHex) {
+async function sendBlob(blobHex, wait) {
   const cmd = `send amount:${MSG_AMOUNT} address:${CHAINMAIL} tokenid:0x00 state:${JSON.stringify({ "99": "0x" + blobHex })}`;
   // shared-node fund-safety: pin the 1-nano send to a signable coin so the node can't grab anyone-can-spend
   // beacon dust (PandaPools etc.) as the input → KeyRow.getPrivateKey() null. See main/sendpin.js.
-  const pinned = await pinMinimaSend(nodeCmd, cmd, { minCoinage: MAIL_MIN_COINAGE });
+  const pin = await pinSend(nodeCmd, cmd, { minCoinage: MAIL_MIN_COINAGE });
+  // No coin this send may take (0.20.17): the pin's coin read was answered and found none at least MAIL_MIN_COINAGE blocks
+  // deep that no send in flight holds, which is what a message sent seconds after others met ("No Coins of tokenid:0x00
+  // available!"). Nothing is signed. A message (`wait`) waits for a coin and the block loop sends it (sendWaiting); a
+  // payment's receipt and a control coin go unpinned, as before. A coin read that failed is not this: the send goes as
+  // written. (Every send here is a plain MINIMA send, which pinSend always reads.)
+  if (wait && !pin.pinned && !pin.failed) throw Object.assign(new Error("No coin to spend yet."), { noCoin: true });
   let r;
-  try { r = await nodeCmd(pinned); }
+  try { r = await nodeCmd(pin.command); }
   catch (e) {
     // No answer is not a refusal (0.20.14): the node may have posted it while the 180 s write timeout ran out or the socket
     // reset, as pay() says of a payment. Marked uncertain, as the phone marks it (apks/mail CommsTransport.sendBlob). Only a
@@ -164,6 +170,35 @@ const MAYBE_SENT = "The node did not answer in time, so this message may have be
 function neverReached(e) { return !!e && (e.notSent === true || e.code === "ECONNREFUSED" || /RPC authentication failed/.test(String(e.message))); }
 /** The row of a send that threw: failed, and uncertain when the node may have taken it (main/mail-store.js setStatus). */
 function failedPatch(e) { return e && e.uncertain ? { status: "failed", uncertain: true } : { status: "failed" }; }
+/** Post the blob of a row that is "posting". Answers "sent", or "waiting": a message with no coin to spend yet stays posting
+ *  with `waitsince`, the block it began to wait, for sendWaiting (0.20.17). Any other failure marks the row failed and throws.
+ *  wait: false for a payment's receipt, which is never sent later by itself. */
+async function postRow(hashref, randomid, blob, block, wait) {
+  try { await sendBlob(blob, wait); } catch (e) {
+    if (e.noCoin) {
+      const cur = store.getMessage(hashref, randomid);
+      store.setStatus(hashref, randomid, { status: "posting", waitsince: (cur && cur.waitsince) || block || 1 });
+      emitter.emit("update");
+      return "waiting";
+    }
+    store.setStatus(hashref, randomid, failedPatch(e));
+    emitter.emit("update");
+    throw e;
+  }
+  store.setStatus(hashref, randomid, { status: "sent", sentblock: block });
+  emitter.emit("update");
+  return "sent";
+}
+/** A stored outgoing row sealed again, as it was first sent: the randomid is REUSED, so the recipient's dedup
+ *  (hashref|randomid) collapses a double delivery into one. */
+async function sealRow(m) {
+  const wire = { from: identity.publicId, fromname: m.fromname || store.metaGet("myname") || "", to: m.topublickey,
+    subject: m.subject || "", message: m.message || "", randomid: m.randomid, date: m.date, type: m.type || "text",
+    payaddr: mypayaddr, amount: m.amount, tokenid: m.tokenid, tokenname: m.tokenname, txpowid: m.txpowid, image: m.image };
+  const blob = await mc.seal(identity, m.topublickey, Buffer.from(toWire(wire), "utf8"));
+  if (sealedTooBig(blob)) throw new Error("Message too large for one on-chain coin — shrink the image.");   // before anything is signed
+  return blob;
+}
 /** Send a message. base = { message, subject?, type, image?, amount?, tokenid?, tokenname?, txpowid? }.
  *  SUBJECT is part of the thread key on both sides (threadKey hashes it), exactly as the APK does: an empty
  *  subject is one running thread per contact, a named one starts its own thread. It used to be hardcoded "",
@@ -189,14 +224,8 @@ async function sendMessage(toPublicId, base) {
     txpowid: base.txpowid, image: base.image, payaddr: mypayaddr };
   store.addMessage(local);
   emitter.emit("update");
-  try { await sendBlob(blob); } catch (e) {
-    store.setStatus(local.hashref, rid, failedPatch(e));
-    local.status = "failed"; emitter.emit("update");
-    throw e;
-  }
-  store.setStatus(local.hashref, rid, { status: "sent", sentblock: block });
-  local.status = "sent";
-  emitter.emit("update");
+  const got = await postRow(local.hashref, rid, blob, block, local.type !== "payment");   // sent, or waiting for a coin; a failure throws
+  local.status = got === "sent" ? "sent" : "posting";
   return local;
 }
 /** Re-seal and re-post a message the chain never took. The randomid is REUSED so the recipient's dedup
@@ -206,11 +235,7 @@ async function retrySend(hashref, randomid) {
   const m = store.thread(hashref).find(x => x.randomid === randomid);
   if (!m) throw new Error("That message is no longer in the Outbox.");
   if (m.incoming) throw new Error("Only your own messages can be retried.");
-  const wire = { from: identity.publicId, fromname: m.fromname || store.metaGet("myname") || "", to: m.topublickey,
-    subject: m.subject || "", message: m.message || "", randomid: m.randomid, date: m.date, type: m.type || "text",
-    payaddr: mypayaddr, amount: m.amount, tokenid: m.tokenid, tokenname: m.tokenname, txpowid: m.txpowid, image: m.image };
-  const blob = await mc.seal(identity, m.topublickey, Buffer.from(toWire(wire), "utf8"));
-  if (sealedTooBig(blob)) throw new Error("Message too large for one on-chain coin — shrink the image.");   // before anything is signed
+  const blob = await sealRow(m);
   const block = await currentBlock();
   // still there, and still failed: Delete (or a second Retry) may have run during the awaits above, and a message
   // posted after its row was deleted would be on the chain with no local copy (0.20.12)
@@ -218,14 +243,28 @@ async function retrySend(hashref, randomid) {
   if (!cur || cur.status !== "failed") throw new Error("That message is no longer in the Outbox.");
   store.setStatus(hashref, randomid, { status: "posting", sentblock: block });
   emitter.emit("update");
-  try { await sendBlob(blob); } catch (e) {
-    store.setStatus(hashref, randomid, failedPatch(e));
-    emitter.emit("update");
-    throw e;
-  }
-  store.setStatus(hashref, randomid, { status: "sent", sentblock: block });
-  emitter.emit("update");
+  await postRow(hashref, randomid, blob, block, m.type !== "payment");
   return true;
+}
+/** A message that found no coin to spend waits as "posting" (`waitsince`) and is sent again on each new block (startLoop's
+ *  tick), for WAIT_BLOCKS blocks; then it is failed: nothing was signed for it (0.20.17). The row is read again before each
+ *  attempt and one pass runs at a time, so a message is never posted twice; an uncertain row is failed, never waiting, so
+ *  it is never sent again by itself; payments are never here. */
+const WAIT_BLOCKS = 20;
+let waitPass = false;
+async function sendWaiting(tip) {
+  if (waitPass || !identity || !tip) return;
+  waitPass = true;
+  try {
+    for (const m of outgoing(st => st === "posting").filter(x => x.waitsince && x.type !== "payment").reverse()) {   // oldest first
+      if (tip - m.waitsince >= WAIT_BLOCKS) { store.setStatus(m.hashref, m.randomid, { status: "failed" }); emitter.emit("update"); continue; }
+      let blob; try { blob = await sealRow(m); } catch (e) { store.setStatus(m.hashref, m.randomid, { status: "failed" }); emitter.emit("update"); continue; }
+      const cur = store.getMessage(m.hashref, m.randomid);
+      if (!cur || cur.status !== "posting" || !cur.waitsince) continue;   // changed while it was sealed
+      let got; try { got = await postRow(m.hashref, m.randomid, blob, tip, true); } catch (e) { continue; }   // the outcome is on the row
+      if (got === "waiting") break;   // no coin for this one, so none for the next before another block
+    }
+  } finally { waitPass = false; }
 }
 /** Mail pays in MINIMA and MxUSD only (the phone's PaymentCurrency.java, 0.5.27). The names are the phone's, the ids are fixed here. */
 const MXUSD = "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
@@ -539,7 +578,7 @@ function startLoop() {
     try {
       const tip = await currentBlock();
       if (tip) { lastTip = tip; renewAddresses().catch(() => {}); }
-      if (tip !== lastScanTip) { lastScanTip = tip; await scan(); }
+      if (tip !== lastScanTip) { lastScanTip = tip; sendWaiting(tip).catch(() => {}); await scan(); }
       else if (backfill.active && !scanning) { scanning = true; try { await backfillStep(); } finally { scanning = false; } }
     } catch (e) {}
   };
@@ -857,4 +896,5 @@ module.exports = { emitter, init, invalidateIdentity, startLoop, stopLoop, scan,
   _setRunner, _renewAddresses: renewAddresses, CHAINMAIL, threadKey,
   // test seams: the two numbers that decide how much history we fetch (scripts/mail-test.cjs)
   _depthForGap: depthForGap, _nextFloorTarget: nextFloorTarget, _localOf: localOf, _learnPayaddr: learnPayaddr,
-  _limits: { POLL_DEPTH, WINDOW_DEPTH, MIN_DEPTH, BACKFILL_CHUNK, GAP_MARGIN, sealedTooBig } };
+  _sendWaiting: sendWaiting,
+  _limits: { POLL_DEPTH, WINDOW_DEPTH, MIN_DEPTH, BACKFILL_CHUNK, GAP_MARGIN, WAIT_BLOCKS, sealedTooBig } };
