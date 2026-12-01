@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.371] — Mail: a backup with no subjects restores every message, and the restore says how many
+
+Follow-up to 0.18.366. Restoring a Mail backup made by an earlier desktop version, which wrote no subjects, left out every message in a conversation that had a subject, after the mail on this computer had already been cleared, and said nothing. A message with no subject in the backup now keeps its own conversation, as every restore did before 0.18.366; a message with a subject must still match it. Every message of the backup is now read and checked before anything on this computer is changed, and the restore says how many messages it restored and how many it left out because they could not be read. A phone backup whose subject is empty (null) restores too.
+
 ## [0.18.370] — Mail: a long display name saved earlier is cut when it is loaded
 
 Follow-up to 0.18.358. A display name longer than 64 characters saved before 0.18.358 stayed in the store, and was only cut where it went on the wire. It is now cut to 64 characters when the app loads it, so Settings shows the name that is sent.
