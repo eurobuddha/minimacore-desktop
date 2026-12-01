@@ -315,3 +315,48 @@ test("restore: each message is bounded like a received one, a wrong thread key o
   const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "mail.js"), "utf8");
   assert.ok(ui.includes("This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed."), "the restore question says it replaces, newer messages included");
 });
+
+// ---------------------------------------------------------------- 0.20.24: no MINIMA at all is said at once; a waiting message can be cancelled
+test("a wallet with no MINIMA at all fails at once as before; MINIMA with no free coin waits; an unreadable balance waits", async () => {
+  let bal = null;
+  mail._setRunner(async (cmd) => (cmd === "balance" ? (bal === "throw" ? (() => { throw new Error("RPC timeout"); })() : { status: true, response: bal }) : RUNNER(cmd)));
+  try {
+    node.send = "ok"; node.coins = []; node.sends.length = 0; node.tip = 10000;
+    for (const empty of [[{ tokenid: "0x00", confirmed: "0", unconfirmed: "0", sendable: "0" }], []]) {
+      bal = empty;
+      const { row, err } = await send("no minima");
+      assert.match(err.message, /^Insufficient funds/, "the renderer's 'Not enough MINIMA' line, at once");
+      assert.equal(row.status, "failed"); assert.equal(row.waitsince, undefined); assert.equal(row.uncertain, undefined);
+    }
+    for (bal of [[{ tokenid: "0x00", confirmed: "0", unconfirmed: "0.5" }], [{ tokenid: "0x00", confirmed: "3", unconfirmed: "0" }], "throw"]) {
+      const { row, err } = await send("minima, no free coin");
+      assert.equal(err, null); assert.equal(row.status, "posting"); assert.ok(row.waitsince > 0, JSON.stringify(bal));
+      mail.cancelWaiting(row.hashref, row.randomid);
+    }
+    assert.deepEqual(node.sends, []);
+  } finally { mail._setRunner(RUNNER); }
+});
+
+test("Cancel turns a waiting message into a plain failure, never sent; it cannot race a send already claimed", async () => {
+  node.send = "ok"; node.coins = []; node.sends.length = 0; node.tip = 11000;
+  const { row } = await send("cancel me");
+  assert.equal(rowOf(row).waitsince, 11000);
+  assert.equal(mail.cancelWaiting(row.hashref, row.randomid), true);
+  assert.equal(rowOf(row).status, "failed"); assert.equal(rowOf(row).uncertain, undefined); assert.equal(rowOf(row).waitsince, undefined);
+  assert.throws(() => mail.cancelWaiting(row.hashref, row.randomid), /Only a message waiting for a coin can be cancelled\./);
+  // a cancel while the block loop is reading coins for it: the claim re-reads the row, and nothing is sent
+  const { row: r2 } = await send("cancelled mid-read");
+  let free = null;
+  mail._setRunner(async (cmd) => (cmd.startsWith("coins relevant:true") ? new Promise(res => { free = () => res({ status: true, response: COIN }); }) : RUNNER(cmd)));
+  try {
+    const pass = mail._sendWaiting(11001);
+    while (!free) await new Promise(r => setTimeout(r, 5));
+    mail.cancelWaiting(r2.hashref, r2.randomid);
+    free(); await pass;
+  } finally { mail._setRunner(RUNNER); }
+  assert.deepEqual(node.sends, [], "cancelled before its send left: never sent");
+  assert.equal(rowOf(r2).status, "failed");
+  const main = fs.readFileSync(path.join(__dirname, "..", "main", "main.js"), "utf8"), pre = fs.readFileSync(path.join(__dirname, "..", "main", "preload.js"), "utf8");
+  assert.ok(main.includes('ipcMain.handle("mcd:mailCancelWait", (_e, hashref, randomid) => mail.cancelWaiting(hashref, randomid));'));
+  assert.ok(pre.includes('mailCancelWait: (hashref, randomid) => ipcRenderer.invoke("mcd:mailCancelWait", hashref, randomid),'));
+});

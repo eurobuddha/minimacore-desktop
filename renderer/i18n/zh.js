@@ -6206,3 +6206,9 @@
 }, { review: [
   "This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed."
 ] });
+// 0.20.24: a message waiting for a coin can be cancelled; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Only a message waiting for a coin can be cancelled.": "只有正在等待可用币的邮件才能取消。"
+}, { review: [
+  "Only a message waiting for a coin can be cancelled."
+] });

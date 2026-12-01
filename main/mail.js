@@ -154,7 +154,10 @@ async function sendBlob(blobHex, wait, claim) {
   // available!"). Nothing is signed. A message (`wait`) waits for a coin and the block loop sends it (sendWaiting); a
   // payment's receipt and a control coin go unpinned, as before. A coin read that failed is not this: the send goes as
   // written. (Every send here is a plain MINIMA send, which pinSend always reads.)
-  if (wait && !pin.pinned && !pin.failed) throw Object.assign(new Error("No coin to spend yet."), { noCoin: true });
+  if (wait && !pin.pinned && !pin.failed) {
+    if (await noMinima()) throw new Error(NO_MINIMA);   // nothing to wait for: said at once, as before the wait existed (0.20.24)
+    throw Object.assign(new Error("No coin to spend yet."), { noCoin: true });
+  }
   // The row is claimed for this send synchronously, right before it leaves (0.20.20): read again, and written to disk without
   // its `waitsince`, so a quit or crash while the node has it leaves a plain "posting" row (failInterrupted), never one the
   // next run would send a second time. A row deleted or moved on meanwhile is not sent.
@@ -174,6 +177,15 @@ async function sendBlob(blobHex, wait, claim) {
 const MAYBE_SENT = "The node did not answer in time, so this message may have been sent. Check with the recipient before retrying.";
 function neverReached(e) { return !!e && (e.notSent === true || e.code === "ECONNREFUSED" || /RPC authentication failed/.test(String(e.message))); }
 /** The row of a send that threw: failed, and uncertain when the node may have taken it (main/mail-store.js setStatus). */
+const NO_MINIMA = "Insufficient funds: this node's wallet holds no MINIMA.";
+/** The wallet holds no MINIMA at all, neither confirmed nor on its way (one `balance` read, 0.20.24): a message then has no coin
+ *  to wait for. A coin held by a send in flight or by another part of the app is MINIMA the wallet holds: it waits. Unknown → false. */
+async function noMinima() {
+  let r; try { r = await nodeCmd("balance"); } catch (e) { return false; }
+  if (!r || r.status !== true || !Array.isArray(r.response)) return false;
+  const row = r.response.find(x => x && String(x.tokenid).toLowerCase() === "0x00"), none = (v) => !/[1-9]/.test(String(v == null ? "0" : v));
+  return !row || (none(row.confirmed) && none(row.unconfirmed));
+}
 function failedPatch(e) { return e && e.uncertain ? { status: "failed", uncertain: true } : { status: "failed" }; }
 /** Post the blob of a row that is "posting". Answers "sent", or "waiting": a message with no coin to spend yet stays posting
  *  with `waitsince`, the block it began to wait, for sendWaiting (0.20.17). Any other failure marks the row failed and throws.
@@ -831,6 +843,16 @@ function renameContact(peer, name) {
 }
 function removeContact(peer) { if (peer !== identity?.publicId && publications()[peer]) updatePublication(peer, null); store.removeContact(peer); emitter.emit("update"); return true; }
 function deleteThread(hashref) { store.deleteThread(hashref); emitter.emit("update"); return true; }
+/** Cancel a message that waits for a coin (0.20.24): a plain failure, never sent, so Delete's own words are then true. Only a row
+ *  still waiting: postRow claims a row (drops `waitsince`) synchronously right before its send, and its claim re-reads the
+ *  row, so a cancel and a send can never both happen. */
+function cancelWaiting(hashref, randomid) {
+  const m = store.getMessage(String(hashref), String(randomid));
+  if (!m || m.incoming || m.status !== "posting" || !m.waitsince) throw new Error("Only a message waiting for a coin can be cancelled.");
+  store.setStatus(m.hashref, m.randomid, { status: "failed" });
+  emitter.emit("update");
+  return true;
+}
 /** Delete one FAILED outgoing message from the Outbox (0.20.11): one that can never be sent (too large for a coin) sat there for good. */
 function discardFailed(hashref, randomid) {
   if (!store.deleteFailed(String(hashref), String(randomid))) throw new Error("Only a message that failed to send can be deleted.");
@@ -917,7 +939,7 @@ async function importBackup(passphrase, json) {
 }
 
 module.exports = { emitter, init, invalidateIdentity, startLoop, stopLoop, scan,
-  startBackfill, backfillStatus, status, outbox, sent, retrySend, discardFailed,
+  startBackfill, backfillStatus, status, outbox, sent, retrySend, discardFailed, cancelWaiting,
   sendMessage, pay, requestPayaddr, resolvePayaddr, myReceivingAddress, looksLikeMinimaAddress,
   myIdentity, shareString, resolveRecipient, resolveDetail, confirmRecipient, publishNoticeDue, answerPublishNotice, setPublication, checkOwnBeacon, setTheme, payOptions, _payOptionsFrom: payOptionsFrom, MXUSD, setName, threads, thread, readMessage, threadWith, contacts, addContact,
   renameContact, removeContact, deleteThread, archivedThreads, setArchived, exportBackup, importBackup,

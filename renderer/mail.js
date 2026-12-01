@@ -238,6 +238,9 @@
         ? '<button class="mm-retry" type="button" data-retry="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">'
           + g.micon("refresh") + "" + I18N.th("Retry") + "</button>"
           + (m.type === "payment" ? "" : '<button class="mm-retry mm-discard" type="button" data-discard="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '"' + (m.uncertain ? ' data-uncertain="1"' : "") + '>' + I18N.th("Delete") + "</button>")
+        : "")
+      + (withRetry && st === "posting" && m.waitsince   // nothing has been signed for it yet: it can be cancelled (0.20.24)
+        ? '<button class="mm-retry mm-discard" type="button" data-cancel="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">' + I18N.th("Cancel") + "</button>"
         : "") + "</div>";
   }
   function statusRow(m, withRetry) {
@@ -480,10 +483,17 @@
     if (f === "settings") wireSettings(host);
     host.querySelectorAll("[data-peer]").forEach(function (r) {
       r.onclick = async function (e) {
-        if (e.target.closest("[data-retry], [data-discard]")) return;
+        if (e.target.closest("[data-retry], [data-discard], [data-cancel]")) return;
         return openThread(r.dataset.peer, r.dataset.subject || "", r.dataset.messageThread || r.dataset.hashref || "", f);
       };
       if (r.dataset.hashref) r.oncontextmenu = function (e) { e.preventDefault(); rowMenu(r.dataset.hashref, f === "archive"); };
+    });
+    host.querySelectorAll("[data-cancel]").forEach(function (b) {
+      b.onclick = async function (e) {
+        e.stopPropagation();
+        try { await D.api.mailCancelWait(b.dataset.cancel, b.dataset.rid); } catch (err) { D.toast(errText(err), "err"); }
+        render();
+      };
     });
     host.querySelectorAll("[data-discard]").forEach(function (b) {
       b.onclick = async function (e) {

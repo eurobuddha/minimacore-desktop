@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.24 · Mail: no MINIMA at all is said at once; a waiting message can be cancelled
+
+Follow-up to 0.20.17. A wallet with no MINIMA at all showed "Waiting for a spendable coin…" for 20 blocks, where it used to say at once that there is not enough MINIMA. Mail now reads the balance when no coin is free: with no MINIMA at all, confirmed or on its way, the message fails at once with the old words; with MINIMA that is not free yet (young, in a send not yet in a block, or held by another part of the app), it waits as before. A waiting message now has a Cancel button: it becomes a plain failed message, never sent, which Retry can send or Delete can remove. A cancel can never race the message's own send.
+
 ## 0.20.23 · Mail: a backup's messages are checked like received ones; the restore question says it replaces
 
 A Mail backup is a file that can come from anywhere, and its messages were stored as they came. Each message in it is now checked and bounded exactly as a received message is: both Mail keys must be real keys, its thread key must be the one its own sender, recipient and subject give, and every field is cut to the same length as a received message's; a message that fails is left out. A message that was being posted when the backup was made is restored as "May have been sent", with Retry and Delete, since its outcome is unknown, and a message is never restored as waiting for a coin. A restore replaces the mail on this computer rather than merging it, and the question before it now says so: "This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed."

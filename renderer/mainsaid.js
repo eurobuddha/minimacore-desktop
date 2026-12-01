@@ -321,6 +321,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     // ---- Mail (main/mail.js, 0.20.14+) ----
     ["MAIL_MAYBE_SENT", I18N.N_("The node did not answer in time, so this message may have been sent. Check with the recipient before retrying.")],
     ["MAIL_GONE", I18N.N_("That message is no longer in the Outbox.")],   // Retry of a row deleted or changed meanwhile (0.20.12)
+    ["MAIL_NOT_CANCELLABLE", I18N.N_("Only a message waiting for a coin can be cancelled.")],   // 0.20.24
     ["MAIL_NOT_DELETABLE", I18N.N_("Only a message that failed to send can be deleted.")],   // Delete of a row that is not a failed outgoing message (0.20.11)
     // ---- miniMall (main/shop.js: pinned by sha256, its exact English) ----
     ["SHOP_SEED", I18N.N_("Couldn't read the node seed (is the wallet unlocked?).")],

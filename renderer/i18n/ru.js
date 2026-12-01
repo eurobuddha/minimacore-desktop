@@ -6219,3 +6219,9 @@
 }, { review: [
   "This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed."
 ] });
+// 0.20.24: a message waiting for a coin can be cancelled; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Only a message waiting for a coin can be cancelled.": "Отменить можно только сообщение, которое ждёт монету."
+}, { review: [
+  "Only a message waiting for a coin can be cancelled."
+] });
