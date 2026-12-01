@@ -6186,3 +6186,11 @@
 }, { review: [
   "Waiting for a spendable coin…"
 ] });
+// 0.20.18: Mail's Outbox refusals from the main process; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "That message is no longer in the Outbox.": "这封邮件已不在发件箱中。",
+  "Only a message that failed to send can be deleted.": "只有发送失败的邮件才能删除。"
+}, { review: [
+  "That message is no longer in the Outbox.",
+  "Only a message that failed to send can be deleted."
+] });

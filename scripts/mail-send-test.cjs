@@ -187,3 +187,24 @@ test("never sent again by itself: an uncertain row, a row Delete or Retry change
   const src = fs.readFileSync(path.join(__dirname, "..", "main", "mail.js"), "utf8");
   assert.ok(src.includes("if (tip !== lastScanTip) { lastScanTip = tip; sendWaiting(tip).catch(() => {}); await scan(); }"), "the block loop drives it: no timer of its own");
 });
+
+// ---------------------------------------------------------------- 0.20.18: Mail's Outbox refusals said in the app's language
+test("Retry of a message no longer there and Delete of one that did not fail are said through MainSaid in zh, ru and uk", async () => {
+  const I18N = require("../renderer/i18n.js"); for (const c of ["en", "zh", "ru", "uk"]) require("../renderer/i18n/" + c + ".js");
+  const MS = require("../renderer/mainsaid.js");
+  const said = [];
+  try { await mail.retrySend("nope", "nope"); } catch (e) { said.push(e.message); }
+  node.send = "ok"; node.coins = COIN;
+  const { row } = await send("a sent one");
+  try { mail.discardFailed(row.hashref, row.randomid); } catch (e) { said.push(e.message); }
+  assert.deepEqual(said, ["That message is no longer in the Outbox.", "Only a message that failed to send can be deleted."]);
+  try {
+    for (const msg of said) {
+      assert.ok(MS.read(msg), "listed: " + msg);
+      for (const code of ["zh", "ru", "uk"]) { I18N.set(code); assert.notEqual(MS.say(msg), msg, code + ": " + msg); }
+      I18N.set("en"); assert.equal(MS.say(msg), msg);
+    }
+  } finally { I18N.set("en"); }
+  const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "mail.js"), "utf8");
+  assert.ok(ui.includes('return typeof MainSaid !== "undefined" ? MainSaid.say(m) : m;'), "the panel's errText says them through MainSaid (toasts did already)");
+});

@@ -44,7 +44,7 @@
     if (/No Coins of tokenid/i.test(m)) return I18N.t("Your node had no coin old enough to spend just then — it needs a few blocks. Try again in a minute.");
     if (/Insufficient funds/i.test(m)) return I18N.t("Not enough MINIMA in this node's wallet to send.");
     if (/may have been submitted/i.test(m)) return I18N.t("The node didn't answer in time — check before sending again.");
-    return m;
+    return typeof MainSaid !== "undefined" ? MainSaid.say(m) : m;   // main's listed sentences in the app's language (renderer/mainsaid.js, 0.20.18)
   }
   function reset() { MODAL = 0; PAYFILL = null; threadOrigin = "inbox"; peerWords.clear(); ID = null; CONTACTS = []; STATUS = null; VIEW = "inbox"; PEER = null; SUBJ = ""; HASH = ""; COMPOSE = null; booted = false; }
 
@@ -708,7 +708,7 @@
     inp.onkeydown = function (e) { if (e.key === "Enter") sendReply(); };
     inp.dataset.peer = peer; inp.dataset.subject = subject; inp.value = draft;
     inp.focus();
-    D.el("mmFile").onchange = function (e) { if (e.target.files[0]) sendImage(e.target.files[0]); };
+    D.el("mmFile").onchange = function (e) { var file = e.target.files[0]; e.target.value = ""; if (file) sendImage(file); };   // emptied, so the same photo can be picked again (0.20.18)
   }
   async function sendReply() {
     var inp = D.el("mmReply"); if (!inp) return;
@@ -816,7 +816,7 @@
       if (v) { useRaw(String(v).trim()); }
     };
     D.el("mmPhoto").onclick = function () { D.el("mmFile").click(); };
-    D.el("mmFile").onchange = async function (e) { const file = e.target.files[0], to = resolved, d = detail; if (to && file && await confirmRecipient(d)) composeImage(file, to); };
+    D.el("mmFile").onchange = async function (e) { const file = e.target.files[0], to = resolved, d = detail; e.target.value = ""; if (to && file && await confirmRecipient(d)) composeImage(file, to); };   // emptied, so the same photo can be picked again (0.20.18)
     D.el("mmFunds").onclick = async function () {
       const to = resolved, d = detail;
       if (to && await confirmRecipient(d)) await sendFunds(to, D.el("mmSubj").value.trim());
@@ -860,9 +860,15 @@
       img.onload = function () {
         try {
           if (!img.width || !img.height) return unreadable();
+          // A canvas already encoded at a quality is never encoded again (0.20.18): every side at or above the picture's longest
+          // edge draws it whole, so those rungs gave the same bytes, which had not fitted. The result is the same for every picture.
+          var tried = {};
           var encode = function (side, q) {
             var k = Math.min(1, side / Math.max(img.width, img.height));
-            var cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
+            var w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k)), key = w + "x" + h + "@" + q;
+            if (tried[key]) return "";
+            tried[key] = true;
+            var cv = document.createElement("canvas"); cv.width = w; cv.height = h;
             var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);   // white, not black, under a transparent PNG
             cx.drawImage(img, 0, 0, cv.width, cv.height);
             var u = cv.toDataURL("image/webp", q);
@@ -1125,6 +1131,6 @@
 
   g.MailPanel = { init: init, render: render, reset: reset, onUpdate: onUpdate, badge: badge, backup: doBackup, restore: doRestore,
     _open: function (what, a, b) { if (what === "thread") openThread(a, b || "", "", "inbox"); else if (what === "compose") openCompose(a); else if (what === "funds") sendFunds(a, b || ""); else { VIEW = what; PEER = null; render(); } },   // the dev preview drives screens through this
-    _pure: { decCmp: decCmp, looksLikeMinimaAddress: looksLikeMinimaAddress },
+    _pure: { decCmp: decCmp, looksLikeMinimaAddress: looksLikeMinimaAddress }, _compressImage: function (file) { return compressImage(file); },
     _test: function (deps) { D = deps; return { bubble: bubble, previewText: previewText, verifyShown: verifyShown, confirmText: confirmText, noticeText: noticeText }; } };   // backup and restore are also opened from Backup & Recovery
 })(window);

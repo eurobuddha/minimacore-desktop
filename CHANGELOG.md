@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.18 · Mail: the same photo can be picked twice; a lighter photo search; two Outbox refusals translated
+
+Three small fixes in Mail. Choosing the same photo twice in a row now works (the picker is emptied after each pick; before, picking the same file again did nothing). Shrinking a photo no longer encodes the same picture several times: every size step at or above the picture's own longest side draws it whole, so those steps gave the same result, which had already not fitted; the photo chosen is the same as before for every picture, found with less work. In Chinese, Russian and Ukrainian, "That message is no longer in the Outbox." and "Only a message that failed to send can be deleted." are now said in the app's language.
+
 ## 0.20.17 · Mail: a message with no coin to spend yet waits, and goes by itself
 
 A message sent seconds after other sends failed with "didn't reach the chain": every coin of the wallet was either younger than four blocks or already committed to a send not yet in a block, so there was nothing the send could take, and the node refused it. Such a message now waits: it stays in the Outbox as "Waiting for a spendable coin…", nothing is signed for it, and it is sent by itself on a later block once a coin is free. If no coin comes free within 20 blocks it is marked failed, and Retry sends it. It is never sent twice (its row is read again before each attempt, and only one attempt runs at a time), a message that may already have been sent is never sent again by itself, and payments are not held back this way.

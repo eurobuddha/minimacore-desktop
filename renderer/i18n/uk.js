@@ -6199,3 +6199,11 @@
 }, { review: [
   "Waiting for a spendable coin…"
 ] });
+// 0.20.18: Mail's Outbox refusals from the main process; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "That message is no longer in the Outbox.": "Цього повідомлення більше немає у «Вихідних».",
+  "Only a message that failed to send can be deleted.": "Видалити можна лише повідомлення, яке не вдалося надіслати."
+}, { review: [
+  "That message is no longer in the Outbox.",
+  "Only a message that failed to send can be deleted."
+] });
