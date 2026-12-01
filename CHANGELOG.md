@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.22 · Mail: "May have been sent" stays through a retry until the message is sent
+
+Follow-up to 0.20.14. A message marked "May have been sent" lost that mark as soon as Retry began, so a retry the node then refused read "Failed — didn't reach the chain", and Delete said "It never reached the chain", which is not known of the first attempt. The mark now stays until the message is sent or confirmed. A message that was ever marked this way is never held back to wait for a coin. This deliberately differs from the phone app for now, which clears the mark on any change; the phone is to follow.
+
 ## 0.20.21 · Mail: a refused coin read sends as before, never waits
 
 Follow-up to 0.20.17. When the node refused the coin read a send is pinned with (for example while it was busy), or an address check got no answer, that was taken as "no coin to spend yet", so a message waited 20 blocks and then failed. Such a read now counts as failed, and the message goes out as written, as it did before.

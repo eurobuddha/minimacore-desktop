@@ -256,7 +256,7 @@ async function retrySend(hashref, randomid) {
   if (!cur || cur.status !== "failed") throw new Error("That message is no longer in the Outbox.");
   store.setStatus(hashref, randomid, { status: "posting", sentblock: block });
   emitter.emit("update");
-  await postRow(hashref, randomid, blob, block, m.type !== "payment");
+  await postRow(hashref, randomid, blob, block, m.type !== "payment" && !m.uncertain);   // a row ever uncertain never waits (0.20.22)
   return true;
 }
 /** A row the last run left "posting" with no `waitsince`: its send had been claimed (postRow), so the node may have it.
@@ -276,7 +276,7 @@ async function sendWaiting(tip) {
   if (waitPass || !identity || !tip) return;
   waitPass = true;
   try {
-    for (const m of outgoing(st => st === "posting").filter(x => x.waitsince && x.type !== "payment").reverse()) {   // oldest first
+    for (const m of outgoing(st => st === "posting").filter(x => x.waitsince && x.type !== "payment" && !x.uncertain).reverse()) {   // oldest first
       if (tip - m.waitsince >= WAIT_BLOCKS) { store.setStatus(m.hashref, m.randomid, { status: "failed" }); emitter.emit("update"); continue; }
       let blob; try { blob = await sealRow(m); } catch (e) { store.setStatus(m.hashref, m.randomid, { status: "failed" }); emitter.emit("update"); continue; }
       const cur = store.getMessage(m.hashref, m.randomid);
