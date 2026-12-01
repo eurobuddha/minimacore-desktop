@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.354] — Mail: a payment receipt cannot be deleted, and Retry checks the Outbox again
+
+Two follow-ups from the review of the Outbox Delete button. A failed payment receipt cannot be deleted: the payment itself was sent, and that row can be the only record of it on this computer. Retry now checks the message is still in the Outbox, and still failed, at the moment it posts; pressing Retry and then Delete could otherwise put a message on the chain with no copy left here.
+
 ## [0.18.353] — Mail: a failed message can be deleted from the Outbox
 
 A message that failed to send stayed in the Outbox for good: it could only be retried, and one that can never be sent (a photo too large for a coin) could not be removed. Each failed message now has a Delete button beside Retry. It asks first, and it only removes a message that never reached the chain; a message that is posting, sent or confirmed cannot be deleted this way.
