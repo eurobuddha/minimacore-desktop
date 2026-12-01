@@ -695,6 +695,7 @@ async function exportBackup(passphrase) {
     contacts: store.contacts().map(c => ({ name: c.username || "", key: c.publicId, payaddr: store.metaGet("pa:" + c.publicId) || "" })),
     // native reads only the base fields; the extra fields keep desktop's payment/image detail on a desktop restore.
     messages: store.all().map(m => ({ hashref: m.hashref, fromname: m.fromname || "", from: m.frompublickey, to: m.topublickey,
+      subject: m.subject || "",   // the phone writes and reads it (apks/mail MainActivity.doExport / doImport); the thread key hashes it (0.18.359)
       message: m.message || "", randomid: m.randomid, incoming: !!m.incoming, read: !!m.read, date: m.date, status: m.status || "",
       type: m.type || "text", amount: m.amount, tokenid: m.tokenid, tokenname: m.tokenname, txpowid: m.txpowid, image: m.image,
       payaddr: m.payaddr || "", sentblock: m.sentblock || 0,
@@ -718,7 +719,10 @@ async function importBackup(passphrase, json) {
   identityGen++;
   identity = restored;
   config.setSecret(mc.serializeIdentity(identity), MAIL_KEY_ACCOUNT);
-  seenCoins.clear(); repliedReq.clear(); paReplyCooldown.clear(); autoReplyTimes = []; backfilled = false; lastTip = 0;
+  seenCoins.clear(); repliedReq.clear(); paReplyCooldown.clear(); autoReplyTimes = []; lastTip = 0;
+  // the history sweep starts over for the restored identity, as invalidateIdentity does (this line set an undeclared
+  // `backfilled`, a leftover of the old one-shot backfill, until 0.18.359)
+  backfill = { active: false, floor: 0, target: 0, done: false, steps: 0 }; lastScanMs = 0;
   const ownOff = store.metaGet("mail-address-off:" + restored.publicId);
   const existingJob = publications()[restored.publicId];
   store.clear();   // drop the PREVIOUS identity's decrypted mail/contacts (confidentiality on a shared/repurposed node)
@@ -734,7 +738,8 @@ async function importBackup(passphrase, json) {
   for (const m of (root.messages || [])) {
     if (!m || !m.hashref || !m.randomid) continue;
     store.addMessage({ hashref: m.hashref, fromname: m.fromname || "", frompublickey: m.from || "", topublickey: m.to || "",
-      subject: "", message: m.message || "", randomid: m.randomid, incoming: !!m.incoming, read: !!m.read,
+      // as the phone reads it (o.optString("subject", "")): a backup made before 0.18.359, or by an older phone, has none
+      subject: m.subject == null ? "" : String(m.subject), message: m.message || "", randomid: m.randomid, incoming: !!m.incoming, read: !!m.read,
       date: parseInt(m.date, 10) || Date.now(), status: m.status || "", sentblock: m.sentblock || 0,
       type: m.type || "text", amount: m.amount, tokenid: m.tokenid, tokenname: m.tokenname, txpowid: m.txpowid,
       image: m.image, payaddr: m.payaddr || "", ...(m.uncertain === true && m.status === "failed" ? { uncertain: true } : {}) });
