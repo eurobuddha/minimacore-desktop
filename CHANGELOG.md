@@ -7,6 +7,16 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.348] — AtomiX: locks priced on a just-replaced order are answered; a market you withdraw stays withdrawn
+
+- AtomiX engine 0.1.88 (parity with atomix-mds 505d7ad5eb92a0749818a95d78be27967162ea46; engine 0.1.83 to 0.1.88).
+- As a maker, a taker's lock priced on your own order that you had just re-priced is answered (on 30 Nov two of four such locks waited two hours for their refund). Published prices are clean decimals, so a lock priced on them is never refused over a rounding difference.
+- A taker's lock your market does not answer is listed under Not answered on the Activity tab, with the reason, the time the taker's lock refunds to them, and the hashlock in full. You are also notified once.
+- If your USDT lock for a taker got no clear answer from Ethereum, that attempt is recorded at once and checked on each block; it is sent again only once it provably cannot land.
+- Withdraw keeps your market withdrawn: AtomiX no longer publishes it again by itself, also when the withdraw itself could not be sent (it is then sent again). Your market reads "Withdrawn by you" until you press Publish or save it enabled.
+- Wallet sends (AtomiX and ETH Wallet) say exactly what happened: "Not sent, nothing went out", or that the transfer MAY have gone out, with the transaction hash in full to look up. Sending the same transfer again after that asks you to confirm a second time, naming the earlier transaction.
+- A lock that never happened no longer counts as an unfinished swap when you stop the node.
+
 ## [0.18.347] — AtomiX: sweep parts are independent, a halted wallet starts and publishes nothing
 
 - AtomiX engine 0.1.82 (parity with atomix-mds 9de9f2e3cafb98cfd5226922c71a479de0231c5d; engine 0.1.74 to 0.1.82).

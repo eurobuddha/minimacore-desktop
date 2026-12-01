@@ -181,6 +181,22 @@ test("screen: a never-locked row says so, with no Refund now; sweep lines show e
   assert.equal(P._sweepsHtml(), "", "a sweep finished over an hour ago is not shown");
 });
 
+test("screen (0.18.348): a market withdrawn with the user's own button says so and is never shown live", () => {
+  const P = panel(), book = { bids: [{ p: 0.003, cap: 5000, mine: true }], asks: [] };
+  const off = P._yourMarketStatus({ userOff: true, state: { withdrawn: true } }, book);
+  assert.ok(off.includes("Withdrawn by you: press Publish to bring it back.") && !off.includes("LIVE"));
+  assert.ok(P._yourMarketStatus({ userOff: false, state: {} }, book).includes("LIVE · 1 level on the book"));
+});
+
+test("screen (0.18.348): a taker's lock not answered: the engine's reason, when it refunds to the taker, the hashlock whole", () => {
+  const P = panel(), h = "0x" + "8b".repeat(32), now = Date.now();
+  const html = P._declineRows([{ hash: h, reason: "Not answered: this lock pays 20 USDT for 5000 MINIMA (0.004 each), above this maker's bids", refundMs: now + 3600000, latest: false },
+    { hash: h, reason: "", refundMs: now - 60000, latest: true }], now);
+  assert.ok(html.includes("Not answered: the taker's lock refunds to them at about "), html);
+  assert.ok(html.includes("Not answered: the taker's lock refunded to them at about ") && html.includes(" at the latest"));
+  assert.ok(html.includes("above this maker&#39;s bids") && html.includes('data-axcopy="' + h + '"') && html.includes(">" + h + "<"));
+});
+
 test("a replaced wallet: the old engine's shim reaches neither the node nor the store (a waiting sweep part cannot lock the new wallet's coins)", async () => {
   const sent = [];
   atomix._setRunner(async (cmd) => { sent.push(cmd); return { status: true, response: {} }; });
@@ -191,7 +207,7 @@ test("a replaced wallet: the old engine's shim reaches neither the node nor the 
   atomix._disown();   // invalidate() bumps the generation exactly so
   const after = await new Promise((r) => old.cmd("txncreate id:x", r));
   assert.equal(after.status, false);
-  assert.match(String(after.error), /this wallet was replaced/);
+  assert.match(String(after.message), /this wallet was replaced/, "0.18.348: refused before the node, so said as the node's own refusal (message)");
   assert.equal(sent.length, 1, "nothing of the old engine reached the node");
   const sql = await new Promise((r) => old.sql("SELECT 1", r));
   assert.equal(sql.status, false);

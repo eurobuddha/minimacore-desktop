@@ -585,6 +585,7 @@ ipcMain.handle("mcd:axQuote", (_e, sell, amount, slip) => atomix.quote(sell, amo
 ipcMain.handle("mcd:axSwapPreview", (_e, sell, amount, slip) => atomix.swapPreview(sell, amount, slip));
 ipcMain.handle("mcd:axSwap", (_e, quoteId) => atomix.swapExecute(quoteId));
 ipcMain.handle("mcd:axSwaps", () => atomix.swaps());
+ipcMain.handle("mcd:axDeclines", () => atomix.declines());   // 0.18.348: takers' locks this maker did not answer
 ipcMain.handle("mcd:axRefundNow", (_e, hash) => atomix.refundNow(hash));
 ipcMain.handle("mcd:axExportSwaps", () => atomix.exportSwaps());
 ipcMain.handle("mcd:axInspect", (_e, hash) => atomix.inspect(hash));
@@ -593,7 +594,8 @@ ipcMain.handle("mcd:axWallet", () => atomix.wallet());
 ipcMain.handle("mcd:axCoins", () => atomix.coins());
 ipcMain.handle("mcd:axSendMax", (_e, asset) => atomix.sendMax(asset));
 ipcMain.handle("mcd:axSendReview", (_e, asset, to, amt) => atomix.sendReview(asset, to, amt));
-ipcMain.handle("mcd:axSend", (_e, asset, to, amt, reviewedWei) => atomix.sendExecute(asset, to, amt, reviewedWei));
+// confirmRepeat (0.18.348): the hash of an earlier attempt of the SAME transfer that MAY have gone out, confirmed by the user
+ipcMain.handle("mcd:axSend", (_e, asset, to, amt, reviewedWei, confirmRepeat) => atomix.sendExecute(asset, to, amt, reviewedWei, typeof confirmRepeat === "string" ? confirmRepeat.slice(0, 70) : undefined));
 ipcMain.handle("mcd:axMakerCfg", () => atomix.makerCfg());
 ipcMain.handle("mcd:axMakerPreview", (_e, cfg, manual) => atomix.makerPreview(cfg, manual));
 ipcMain.handle("mcd:axMakerSave", (_e, cfg, manual) => atomix.makerSave(cfg, manual));
@@ -626,7 +628,7 @@ ipcMain.handle("mcd:ewAddToken", (_e, addr) => ethwallet.addToken(addr));
 ipcMain.handle("mcd:ewRemoveToken", (_e, addr) => ethwallet.removeToken(addr));
 ipcMain.handle("mcd:ewSendMax", (_e, asset) => ethwallet.sendMax(asset));
 ipcMain.handle("mcd:ewSendReview", (_e, asset, to, amt) => ethwallet.sendReview(asset, to, amt));
-ipcMain.handle("mcd:ewSend", (_e, asset, to, amt, tier, reviewedWei) => ethwallet.sendExecute(asset, to, amt, tier, reviewedWei));
+ipcMain.handle("mcd:ewSend", (_e, asset, to, amt, tier, reviewedWei, confirmRepeat) => ethwallet.sendExecute(asset, to, amt, tier, reviewedWei, typeof confirmRepeat === "string" ? confirmRepeat.slice(0, 70) : undefined));
 // The seed phrase for Settings' Reveal (0.18.165): the typed phrase and the system's prompt, both here (main/seedgate.js).
 ipcMain.handle("mcd:seedReveal", (_e, typed) => { requireRunning(); return require("./seedgate").revealSeedGated(typed, sysCheck, (c) => rpc.rpcCall(node.rpcPort(), config.rpcSecret(), c)); });
 // The ETH key: the typed phrase and, where the system offers one, its own prompt, both here (main/ethwallet.js exportKeyGated).

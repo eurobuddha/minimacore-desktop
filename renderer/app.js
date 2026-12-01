@@ -2679,9 +2679,15 @@ function ewConfirmSend(asset, sym, to, amt, fees, capped) {
   ov.onclick = e => { if (e.target.id === "ewCfOv") close(); };
   el("ewCfSend").onclick = async () => {
     const btn = el("ewCfSend"); btn.disabled = true; btn.textContent = "Sending…";
-    const s = await api.ewSend(asset, to, amt, tier, fees && fees[tier] && fees[tier].wei).catch(e => ({ err: String(e.message || e) }));   // with the price shown (0.18.332)
+    const wei = fees && fees[tier] && fees[tier].wei;
+    let s = await api.ewSend(asset, to, amt, tier, wei).catch(e => ({ err: String(e.message || e) }));   // with the price shown (0.18.332)
     close();
-    // uncertain = a network glitch mid-broadcast; warn (don't imply success OR clean failure), the user checks Etherscan
+    // 0.18.348: the same transfer after one that MAY have gone out: a second, explicit confirmation naming that transaction in full
+    if (s && s.repeat) {
+      if (!await showConfirm("Send it AGAIN?", s.err + "\n\nEarlier transaction:\n" + (s.txHash || "(its hash was not available)"), "Send again", true)) return;
+      s = await api.ewSend(asset, to, amt, tier, wei, s.txHash || "").catch(e => ({ err: String(e.message || e) }));
+    }
+    // uncertain = MAY have gone out (the engine's words, the transaction hash in full); notSent = provably nothing went out
     if (s && s.uncertain) toast(s.err, "warn");
     else if (s && s.err) toast(s.err, "warn");
     else toast("✓ Broadcast — tx " + TOK.shortId(s.tx), "ok", (s && s.tx) || null);

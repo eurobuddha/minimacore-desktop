@@ -45,7 +45,8 @@ test("the Terminal commands that end by stopping the node are read as the node r
 
 test("AtomiX activeWork: unfinished swaps (and ERROR ones still inside their timelock), the nearest lock limit, a live market, OTC", async () => {
   const ax = require("../main/atomix");
-  const A = (swaps, o = {}) => ({ swapdb: { allSwaps: (cb) => cb(null, swaps) }, trading: { isTerminalSwap: (s) => s.status === "COMPLETE" || s.status === "ERROR", withinWindow: (s) => s.inside === true },
+  // CHANGED on purpose (0.18.348): an ERROR row's events are read (a never-locked row is not open work: scripts/atomix-088-test.cjs)
+  const A = (swaps, o = {}) => ({ swapdb: { allSwaps: (cb) => cb(null, swaps), getEvents: (h, cb) => cb(null, []) }, inspect: { neverLockedNote: () => null }, trading: { isTerminalSwap: (s) => s.status === "COMPLETE" || s.status === "ERROR", withinWindow: (s) => s.inside === true },
     maker: { currentOrder: () => o.order || null }, otc: { allDeals: (cb) => cb(null, o.deals || []), myOffer: () => o.offer || null } });
   const now = 1e12;
   const w = await ax._activeWorkFrom(A([{ hash: "0x01", status: "LOCKED", mytimelock: 200, mylegminima: 1 }, { hash: "0x02", status: "COMPLETE" }, { hash: "0x03", status: "ERROR", inside: true, myTimelock: now / 1000 + 60 }, { hash: "0x04", status: "ERROR" }],

@@ -33,6 +33,10 @@
     // (token 'ETH'); Minima (0.1.78, token 'minima') — the node refused the send, or two deep reads of both HTLC addresses
     // showed no coin past timelock + 72 blocks. The name predates the Minima use and is kept (stored rows, native parity).
     var EV_NEVER_LOCKED = 'ETH_NEVER_LOCKED';
+    // 0.1.83: a responder's USDT counter-leg broadcast whose answer was lost (it MAY be on chain): token 'ETH:<usdt>',
+    // amount = the nonce it was signed with, note = its tx hash. The row stays (it dedups a second lock) until the
+    // contract reads back (CPTXN_SENT) or two endpoints prove the nonce used with no contract (re-lock / never locked).
+    var EV_CPTRY = 'CPTXN_TRY';
     // Swap-status visibility (native 0.1.84 SwapDb, SAME strings). Live 2026-10-26: a maker declined a buy in
     // silence and the taker saw "started" for two hours. None of these gates anything — display + dedupe only.
     var EV_TAKE_SENT = 'TAKE_SENT';        // taker: buy handshake sent (note = maker comms id)
@@ -303,7 +307,7 @@
     AX.swapdb = {
         EV_MINIMA_CLAIM_SUBMITTED: EV_MINIMA_CLAIM_SUBMITTED, EV_SECRET_OUT: EV_SECRET_OUT, EV_MINIMA_REFUND_SUBMITTED: EV_MINIMA_REFUND_SUBMITTED,
         EV_MINIMA_CLAIM_FAILED: EV_MINIMA_CLAIM_FAILED, EV_MINIMA_REFUND_FAILED: EV_MINIMA_REFUND_FAILED,
-        EV_LOST: EV_LOST, EV_NEVER_LOCKED: EV_NEVER_LOCKED,
+        EV_LOST: EV_LOST, EV_NEVER_LOCKED: EV_NEVER_LOCKED, EV_CPTRY: EV_CPTRY,
         EV_TAKE_SENT: EV_TAKE_SENT, EV_MAKER_NOTICE: EV_MAKER_NOTICE, EV_DECLINED: EV_DECLINED, EV_TIMEOUT: EV_TIMEOUT, EV_REFUND_SENT: EV_REFUND_SENT,
         EV_STARTED: EV_STARTED, EV_CPSENT: EV_CPSENT, EV_COLLECT: EV_COLLECT, EV_EXPIRED: EV_EXPIRED, EV_MISMATCH: EV_MISMATCH,
         ST_STARTED: ST_STARTED, ST_LOCKED: ST_LOCKED, ST_CLAIMING: ST_CLAIMING, ST_COMPLETE: ST_COMPLETE, ST_REFUNDED: ST_REFUNDED, ST_ERROR: ST_ERROR,

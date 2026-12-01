@@ -75,7 +75,7 @@ function log(line) {
 // grabs that beacon dust → txnsign NPEs ("KeyRow.getPrivateKey() null") and the publish/withdraw fails. Fix:
 // pin these sends to the smallest SIMPLE (wallet-signable) MINIMA coin via `fromaddress:` so an unsignable coin
 // can never be selected. checkaddress → {simple:true} is the reliable signable test (beacon addrs return {}).
-const FUND_DURABLE_WRITE = /INSERT INTO `secrets`|UPDATE `swaps` SET `mycoinid`/i;   // see sql() — writes a refund or claim depends on
+const FUND_DURABLE_WRITE = /INSERT INTO `secrets`|UPDATE `swaps` SET `mycoinid`|INSERT INTO `events` \([^)]*\) VALUES \('[^']*','CPTXN_TRY'/i;   // see sql() — writes a refund or claim depends on, and (0.18.348) a counter-leg attempt that MAY be on chain
 const AX_PUBLISH_SEND = /^send\s+.*\bamount:0\.000000001\b.*\btokenid:0x00\b.*\bstate:/;
 const AX_PUBLISH_AMOUNT = 0.000000001;
 // Coins younger than this are NOT SPENDABLE yet, and `fromaddress:` pinned to one makes the node answer
@@ -164,8 +164,12 @@ function buildMds() {
       // undefined". That threw away the only clue (auth/timeout/bad-reply) and made a publish failure
       // undiagnosable from the UI. Carry the reason through as `error` instead.
       const failed = (e) => cb(toVm({ status: false, error: (e && e.message) ? e.message : String(e) }));
-      if (gen !== generation) return failed(new Error(GONE));
-      { const why = require("./cmdverb").refuse("AtomiX", c); if (why) return failed(new Error(why)); }   // one command, one regex (0.18.317, 0.18.319)
+      // 0.18.348 (review of 0.18.347): a refusal made HERE, before anything reached the node, answers as the node's own refusal
+      // does ({status:false, message}): the engine (htlc.sendRefusal) then knows the lock DEFINITELY never went out and closes
+      // its row as never locked, instead of keeping it open for two hours as a lock that MAY have gone out (`error`).
+      const refused = (why) => cb(toVm({ status: false, message: String(why) }));
+      if (gen !== generation) return refused(GONE);
+      { const why = require("./cmdverb").refuse("AtomiX", c); if (why) return refused(why); }   // one command, one regex (0.18.317, 0.18.319)
       if (AX_PUBLISH_SEND.test(c)) { publishSendWithRetry(c).then(r => cb(toVm(normReply(r))), failed); return; }
       runner(c).then(r => cb(toVm(normReply(r))), failed);
     },
@@ -179,6 +183,9 @@ function buildMds() {
       //   mycoinid   — the coin WE locked, written once on first sighting. It is the ONLY durable route to a
       //                refund after the lock ages out of `coins depth:`; lose it and the coin is stranded,
       //                which is the exact bug this record exists to prevent. (native 0.1.68)
+      //   CPTXN_TRY  — (0.18.348, engine 0.1.83) our USDT counter-leg broadcast with no clear answer: its nonce and tx hash. The
+      //                engine resolves the row against the chain from it after a restart (the contract read back, or the nonce
+      //                provably spent with no contract). Written only on an unknown outcome: rare.
       if (FUND_DURABLE_WRITE.test(String(query))) { try { sqlShim.flush(); } catch (e) {} }
     },
     net: {
@@ -316,7 +323,14 @@ function moveStoreAside() {
 function activeWorkFrom(A, tip, now) {
   return p(cb => A.swapdb.allSwaps(cb)).then(async all => {
     const st = (s) => s && (s.status || s.STATUS);
-    const open = (all || []).filter(s => !A.trading.isTerminalSwap(s) || (st(s) === "ERROR" && A.trading.withinWindow(s, tip, now))), swaps = open.map(s => String(s.hash || s.HASH));
+    const open = [];
+    for (const s of (all || []).filter(s => !A.trading.isTerminalSwap(s) || (st(s) === "ERROR" && A.trading.withinWindow(s, tip, now)))) {
+      // 0.18.348 (review of 0.18.347): a never-locked row (engine 0.1.78: ETH_NEVER_LOCKED, then ERROR) left nothing to settle
+      // or refund, as Activity says; it held the stop guard for its whole window (~2 h). Events unreadable: it still counts.
+      if (st(s) === "ERROR" && A.inspect.neverLockedNote(await p(cb => A.swapdb.getEvents(s.hash || s.HASH, cb)).catch(() => null)) != null) continue;
+      open.push(s);
+    }
+    const swaps = open.map(s => String(s.hash || s.HASH));
     let nearestMs = null, nearestApprox = false;
     for (const s of open) {
       const tl = Number(s.myTimelock !== undefined ? s.myTimelock : s.mytimelock) || 0; if (tl <= 0) continue;
@@ -372,7 +386,8 @@ function haltFrom(watch) {
 function AX() { if (!ctx || !ctx.READY) throw new Error("AtomiX engine not booted yet"); return ctx.AX; }
 function vmCtx() { return ctx.CTX; }
 function withTimeout(promise, ms, what) {
-  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(what + " timed out")), ms))]);
+  let t;   // cleared when the race is over (0.18.348: every publish left a 60 s timer behind)
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(what + " timed out")), ms); })]).finally(() => clearTimeout(t));
 }
 function p(fn) { return new Promise((res, rej) => { try { fn((err, val) => err ? rej(err instanceof Error ? err : new Error(String(err))) : res(val)); } catch (e) { rej(e); } }); }
 function jclone(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
@@ -594,6 +609,32 @@ async function swaps() {
   for (const s of shown) rows.push(projectRow(A, s, await p(cb => A.swapdb.getEvents(s.hash, cb)).catch(() => []), nowSecs, tip));
   return jclone(rows);
 }
+/**
+ * 0.18.348 (engine 0.1.83+): takers' locks addressed to this maker that it did NOT answer, in the engine's own words (the newest
+ * BUY_DECLINED reason): such a lock has events but no swap row (one that later fits is answered, gets its row, and leaves this
+ * list). Newest first, from the last day, at most DECLINES_SHOWN. refundMs = when the taker's lock refunds to them by itself:
+ * from its timelock block when the market collector saw its coin (about: 50 s a block), else (latest: true) at the latest 2 h
+ * (both first legs run 2 h, htlc.js TIMELOCK_BLOCKS / TIMELOCK_SECS) after it was first declined. Hashes whole.
+ */
+const DECLINES_SHOWN = 10, DECLINES_DAY_MS = 86400000, TAKER_LOCK_MS = 7200 * 1000, MINIMA_BLOCK_MS = 50000;
+async function declines() {
+  const A = AX(), norm = A.swapdb.norm, now = Date.now(), tip = Number(lastTip) || 0;
+  const evs = await new Promise((res, rej) => A.mds.sql("SELECT `hash`,`txnhash`,`eventdate` FROM `events` WHERE `event`='BUY_DECLINED' AND `eventdate`>" + (now - DECLINES_DAY_MS)
+    + " ORDER BY `eventdate` DESC", r => (r && r.status ? res(r.rows || []) : rej(new Error("the swap records could not be read: " + ((r && r.error) || "no answer"))))));
+  const rowed = new Set((await p(cb => A.swapdb.allSwaps(cb))).map(s => norm(s.hash))), by = new Map();
+  for (const e of evs) {   // newest first: the first seen is the newest reason; the last seen is when it was first declined
+    const h = norm(e.HASH); if (rowed.has(h)) continue;
+    const d = by.get(h); if (d) d.firstAt = Number(e.EVENTDATE); else if (by.size < DECLINES_SHOWN) by.set(h, { hash: "0x" + h, reason: String(e.TXNHASH || ""), firstAt: Number(e.EVENTDATE) });
+  }
+  const out = [];
+  for (const d of by.values()) {
+    const t = await p(cb => A.swapdb.tradeByHash(d.hash, cb)).catch(() => null);
+    if (t && t.timelock > 0 && tip > 0) { d.refundMs = now + (t.timelock - tip) * MINIMA_BLOCK_MS; d.latest = false; }
+    else { d.refundMs = d.firstAt + TAKER_LOCK_MS; d.latest = true; }
+    out.push(d);
+  }
+  return jclone(out);
+}
 /** One Activity row. `vis` (engine 0.1.39, settle.visibility) is the swap-status block for a swap I started —
  *  steps done, the maker's respond-by deadline, its latest sealed notice, the timeout, the refund tx IN FULL —
  *  plus what the renderer needs to draw the "Refund now" button: `cur` (now, in the deadline's own unit: chain
@@ -728,15 +769,18 @@ async function sendReview(asset, to, amt) {
   if (!r || r.err) return { err: (r && r.err) || "Could not check this send — try again" };
   return { fee: r.fees.med.fee, gwei: r.fees.med.gwei, wei: r.fees.med.wei, capped: r.capped };
 }
-async function sendExecute(asset, to, amt, reviewedWei) { return ethSendExecute(axSendAsset(asset), to, amt, "med", reviewedWei); }
+async function sendExecute(asset, to, amt, reviewedWei, confirmRepeat) { return ethSendExecute(axSendAsset(asset), to, amt, "med", reviewedWei, confirmRepeat); }
 
 // ---- maker (donor onSaveOrder/onPublish/onWithdraw; the vm service keep-alives whatever is saved) ----
 async function makerAvail(strict) { return require("./makeravail").makerAvailFrom(await balances(), !!strict); }
 async function makerCfg() {
   const A = AX();
   await p(cb => A.maker.loadConfig(() => cb(null)));
-  return jclone(A.maker._state());
+  // userOff (0.18.348, engine 0.1.86): withdrawn with the user's own button; nothing re-publishes it until their Publish / Save
+  return Object.assign(jclone(A.maker._state()), { userOff: await makerUserOff(A) });
 }
+/** The engine's "withdrawn by you" key of the active market (engine 0.1.86 maker_off_<ccy>: '1' after the user's Withdraw). */
+function makerUserOff(A) { return new Promise(res => A.mds.kvGet("maker_off_" + A.trading.active().key, "", v => res(v === "1"))); }
 /** Preview the ladder a maker config WOULD publish — runs the engine's real applyPeg on a scratch order at the
  *  live mid, so the preview is byte-identical to what publish() posts. Returns { ok, mid, source, result, wide,
  *  bids:[{p,a}], asks:[{p,a}] }. Manual mode just echoes the entered levels (best-first). No state is persisted. */
@@ -763,12 +807,15 @@ async function makerPreview(cfg, manual) {
   const lv = arr => (arr || []).map(l => ({ p: Number(l.p), a: Number(l.a) })).filter(l => l.p > 0 && l.a > 0);
   return jclone({ ok: true, result: "MANUAL", mid: 0, source: "manual", bids: lv(m.bids), asks: lv(m.asks) });
 }
+// Publish and Save are the user's own buttons (engine 0.1.86 HOST CONTRACT: publish(avail, cb, user = true)): they clear the
+// "withdrawn by you" key a Withdraw set. The engine's keep-alive (service.js) never passes it, so it never re-publishes a market
+// the user withdrew; since engine 0.1.88 a publish WITHOUT it is refused while that key is set.
 async function makerSave(cfg, manual) {
   const A = AX();
   await p(cb => A.maker.saveConfig(jvm(cfg), jvm(manual), () => cb(null)));
   await p(cb => A.maker.refreshPeg(() => cb(null)));
   const avail = await makerAvail(true);
-  const info = await withTimeout(p(cb => A.maker.publish(jvm(avail), (e, i) => cb(e, i))), 60000, "publish");
+  const info = await withTimeout(engineCall(cb => A.maker.publish(jvm(avail), cb, true)), 60000, "publish");
   emitter.emit("update");
   return publishNote(A, info);
 }
@@ -776,21 +823,31 @@ async function makerPublish() {
   const A = AX();
   await p(cb => A.maker.refreshPeg(() => cb(null)));
   const avail = await makerAvail(true);
-  const info = await withTimeout(p(cb => A.maker.publish(jvm(avail), (e, i) => cb(e, i))), 60000, "publish");
+  const info = await withTimeout(engineCall(cb => A.maker.publish(jvm(avail), cb, true)), 60000, "publish");
   emitter.emit("update");
   return publishNote(A, info);
 }
+/** p() for an engine call whose error is said to the user: the vm's Error is not this realm's, and p() rebuilt it as
+ *  "Error: <message>". The engine's own sentence is kept as it is. */
+function engineCall(fn) { return new Promise((res, rej) => { try { fn((e, v) => (e ? rej(new Error(String((e && e.message) || e))) : res(v))); } catch (x) { rej(x); } }); }
 /** What a publish left out (engine 0.1.75: a level worth under $5 is not published; every level under it = not live), in the
  *  engine's own words (maker.floorNote, donor app.js publishStatus). live:false = nothing was published. */
 function publishNote(A, info) {
   if (info && info.live === false) return { ok: true, live: false, note: String(A.maker.floorNote(info.dropped, false)) };
   return { ok: true, live: true, note: info ? String(A.maker.floorNote(info.dropped, true) || "") : "" };
 }
+/** The user's Withdraw (the button, or Save with Enabled off), and nothing else: user = true (engine 0.1.86 HOST CONTRACT). The
+ *  engine records "withdrawn by you" BEFORE it sends, so a withdraw whose send fails or times out still stops the keep-alive
+ *  from re-publishing it and the responder from answering it, and the keep-alive sends the withdraw again (0.1.88). A key that
+ *  could not be recorded is said in the engine's words ("could not record the withdraw; the market may come back: try again"). */
 async function makerWithdraw() {
   const A = AX();
   const avail = await makerAvail();
-  await withTimeout(p(cb => A.maker.tombstone(jvm(avail), e => cb(e))), 60000, "withdraw");
-  emitter.emit("update");
+  try { await withTimeout(engineCall(cb => A.maker.tombstone(jvm(avail), e => cb(e), null, true)), 60000, "withdraw"); }
+  catch (e) {
+    if (!/^could not record the withdraw/.test(e.message)) e.message = e.message.replace(/[.\s]+$/, "") + ". Your market stays off: AtomiX answers no take from it, does not publish it again, and sends the withdraw again by itself.";
+    throw e;
+  } finally { emitter.emit("update"); }
   return { ok: true };
 }
 // cross-realm safety: hand the vm engine COPIES built in its own realm (so it never sees a foreign object).
@@ -1053,6 +1110,10 @@ function ethGasScaledRpc(base, multPct) {
     baseFeePerGasOrZero: (cb) => base.baseFeePerGasOrZero((e, bf) => cb(e, (bf != null && bf > ETH_MAX_GAS_PRICE / 2n) ? ETH_MAX_GAS_PRICE / 2n : bf)),
     ethCall: (to, data, cb) => base.ethCall(to, data, cb),
     getBalance: (a, cb) => base.getBalance(a, cb),
+    // 0.18.348 (engine 0.1.85): before it signs a retry, ethtx looks an earlier attempt of the same transfer up on EVERY endpoint
+    // (eth_getTransactionByHash); without these the proxy answered "no endpoint answered" and a retry was refused as ETH_GAP
+    callOn: (ep, method, params, cb) => base.callOn(ep, method, params, cb),
+    get endpoints() { return base.endpoints; }, get url() { return base.url; },
     gasPrice: (cb) => base.gasPrice((e, gp) => {
       if (e) return cb(e);
       const g = (gp == null || gp <= 0n) ? ETH_FALLBACK_GP : gp;
@@ -1147,21 +1208,44 @@ async function ethSendReview(asset, to, amt) {
 // gets a distinct consecutive nonce — so two executes for one intent = two real transfers. The renderer disables
 // the button, but the main process must not rely on that: one send per address at a time, full stop.
 const ethSendInFlight = new Set();
-/** A broadcast that FAILED with a transport/connectivity error MIGHT have propagated first — presenting it as a
- *  clean failure invites a retry that double-sends (F2). A clean node REJECTION (nonce/insufficient/revert) did not
- *  land and is safe to surface as a plain failure. "already known" = it IS in the mempool → also treat as uncertain. */
-function ethAmbiguousBroadcast(msg) {
-  const m = String(msg == null ? "" : msg).toLowerCase();
-  // Check the UNCERTAIN markers FIRST — the safe default must win. ethrpc aggregates every endpoint's error into one
-  // string, so a tx that landed on node A (its reply lost: "socket hang up") then got mined can make later nodes
-  // answer "nonce too low" for the SAME raw tx → the aggregate holds both. If we checked clean-reject first, that
-  // would report a clean failure the user retries into a DOUBLE-SEND. Any uncertain marker → treat as may-have-landed.
-  return /timeout|timed out|econnreset|econnrefused|socket hang up|hang up|network|failed on all rpcs|etimedout|enetunreach|ehostunreach|already known|known transaction/.test(m);
+// ---- 0.18.348 (engine 0.1.85–0.1.88): a wallet transfer that got no clear answer ----
+// The engine's send error says itself whether anything went out (ethtx: err.notSent, err.gap, err.txHash, err.nonce); its words are
+// AX.wallet.sendErrorText. F2 guessed that from the message text, and a refusal by every endpoint read as "may have gone through".
+// A transfer that MAY have gone out is remembered here (both Send buttons: AtomiX's and the ETH Wallet's, one Ethereum key):
+// key -> { txHash, at }. The engine answers a retry of the same call within 120 s with the first transaction; after that a second
+// send is a second payment, so the SAME transfer again needs a second confirmation naming that transaction in full.
+// ponytail: in memory, a restart forgets them; persist them if a repeat across a restart ever matters.
+const UNCERTAIN_SENDS = new Map(), UNCERTAIN_KEEP_MS = 24 * 3600000;
+/** A transfer's identity: this wallet, the asset ("eth" or the token contract), the recipient, the amount in base units (1.5 = 1.50). */
+function sendIntent(A, token, to, amt, dec, sym) {
+  let raw; try { raw = A.dec.parseUnits(String(amt), dec).toString(); } catch (e) { raw = String(amt); }
+  return { key: [vmCtx().eth.address, token, String(to).trim(), raw].map(x => String(x).toLowerCase()).join("|"), what: amt + " " + sym + " to " + String(to).trim() };
+}
+/** One wallet transfer. run(cb) is the engine's send. Answers { tx } | { err, notSent: true } (provably nothing went out) |
+ *  { err, uncertain: true, txHash } (MAY have gone out: never "failed", the hash in full) | { repeat: true, txHash, err } (the same
+ *  transfer as one that MAY have gone out, not sent: confirmRepeat must name that transaction). */
+async function walletSend(intent, confirmRepeat, run) {
+  const A = AX(), prior = UNCERTAIN_SENDS.get(intent.key);
+  if (prior && Date.now() - prior.at >= UNCERTAIN_KEEP_MS) UNCERTAIN_SENDS.delete(intent.key);
+  else if (prior && !(confirmRepeat != null && String(confirmRepeat) === prior.txHash)) {
+    return { repeat: true, txHash: prior.txHash, err: "Not sent: you sent this same transfer (" + intent.what + ") before and it MAY have gone out: Ethereum transaction "
+      + (prior.txHash || "(its hash was not available)") + ". Look it up on a block explorer first. Send again only if it is NOT on the network: a second send is a second payment." };
+  }
+  // the engine's error comes from the vm's realm: read as it is (p() would rebuild it and drop notSent / gap / txHash)
+  const r = await new Promise(res => run((e, tx) => res({ e, tx })));
+  emitter.emit("update");
+  if (!r.e) { UNCERTAIN_SENDS.delete(intent.key); return { tx: r.tx }; }
+  const e = r.e, err = String(A.wallet.sendErrorText(e));
+  if (e.notSent && !e.gap) return { err, notSent: true };
+  const txHash = String(e.txHash || (String(e.message || "").match(/0x[0-9a-fA-F]{64}/) || [""])[0]);
+  UNCERTAIN_SENDS.set(intent.key, { txHash, at: Date.now() });
+  log("wallet send " + intent.what + ": MAY have gone out, tx " + (txHash || "(no hash)") + ": " + String(e.message));
+  return { err, uncertain: true, txHash };
 }
 /** Broadcast the send at the chosen tier. Reuses AX.wallet.sendEth (ETH) or AX.ethtx.send (any ERC20) through the
  *  gas-scaled proxy rpc — so the F1 per-address nonce serializer is fully in force. NO timeout (a rejected-but-
- *  broadcasting send must not be retried into a double transfer). */
-async function ethSendExecute(asset, to, amt, tier, reviewedWei) {
+ *  broadcasting send must not be retried into a double transfer). confirmRepeat: see walletSend. */
+async function ethSendExecute(asset, to, amt, tier, reviewedWei, confirmRepeat) {
   const A = AX();
   await ensureRpcOverride();
   const toClean = String(to == null ? "" : to).trim();                                 // F7: trim before any use
@@ -1170,6 +1254,14 @@ async function ethSendExecute(asset, to, amt, tier, reviewedWei) {
   if (!A.wallet.validDec(amt)) throw new Error("Invalid amount.");
   // the price the user confirmed (0.18.332): the gas was quoted again here with nothing to compare it to
   if (typeof reviewedWei !== "string" || !/^[1-9]\d{0,29}$/.test(reviewedWei)) throw new Error("Review this send first: its network fee was not shown. Nothing was sent.");
+  // checked before anything is sent: a mistake here is a plain refusal, never "MAY have gone out"
+  let t = null, data = null;
+  if (asset !== "eth") {
+    t = ethTokenBy(asset); if (!t) throw new Error("Unknown token — add it first.");
+    let raw; try { raw = A.dec.parseUnits(amt, t.decimals); } catch (e) { throw new Error("Invalid amount."); }
+    if (raw <= 0n) throw new Error("Amount below the token's smallest unit.");
+    data = A.abi.encodeCall("transfer(address,uint256)", [{ t: "address", v: toClean }, { t: "uint256", v: raw }]);
+  }
   const from = vmCtx().eth.address, priv = vmCtx().eth.privKey;
   if (ethSendInFlight.has(from)) return { err: "A send from this wallet is already in progress — wait for it to finish." };   // F1
   ethSendInFlight.add(from);
@@ -1177,24 +1269,8 @@ async function ethSendExecute(asset, to, amt, tier, reviewedWei) {
     const g = await ethGasNow(), mult = ethTierMult(tier), nowGp = ethSignedGp(g, mult);
     if (ethFeeRose(BigInt(reviewedWei), nowGp)) return { err: "The network fee rose since you reviewed this send: " + A.dec.formatUnits(BigInt(reviewedWei), 9) + " gwei then, " + A.dec.formatUnits(nowGp, 9) + " gwei now (more than 10% higher). Nothing was sent. Review it again." };
     const proxy = ethPinnedRpc(ctx.RPC, g, mult);   // signs the price just checked
-    let tx;
-    if (asset === "eth") {
-      tx = await p(cb => A.wallet.sendEth(proxy, priv, from, toClean, amt, cb));
-    } else {
-      const t = ethTokenBy(asset); if (!t) throw new Error("Unknown token — add it first.");
-      let raw; try { raw = A.dec.parseUnits(amt, t.decimals); } catch (e) { throw new Error("Invalid amount."); }
-      if (raw <= 0n) throw new Error("Amount below the token's smallest unit.");
-      const data = A.abi.encodeCall("transfer(address,uint256)", [{ t: "address", v: toClean }, { t: "uint256", v: raw }]);
-      tx = await p(cb => A.ethtx.send(proxy, priv, from, A.ethops.NET.chainId, t.address, data, 0n, A.wallet.GAS_ERC20, cb));
-    }
-    emitter.emit("update");
-    return { tx };
-  } catch (e) {
-    if (ethAmbiguousBroadcast(e && e.message)) {   // F2: might have landed → make the user check, never a clean "failed"
-      emitter.emit("update");
-      return { uncertain: true, err: "Network glitch while broadcasting — your transaction may or may not have gone through. Check your address on Etherscan before sending again." };
-    }
-    throw e;
+    return await walletSend(t ? sendIntent(A, t.address, toClean, amt, t.decimals, t.symbol) : sendIntent(A, "eth", toClean, amt, 18, "ETH"), confirmRepeat,
+      (cb) => (t ? A.ethtx.send(proxy, priv, from, A.ethops.NET.chainId, t.address, data, 0n, A.wallet.GAS_ERC20, cb) : A.wallet.sendEth(proxy, priv, from, toClean, amt, cb)));
   } finally {
     ethSendInFlight.delete(from);
   }
@@ -1273,7 +1349,7 @@ async function ethSetRpc(url) {
 
 module.exports = {
   emitter, init, startLoop, stopLoop, flush, invalidate, status, activeWork, _activeWorkFrom: activeWorkFrom,
-  book, quote, swapPreview, swapExecute, swaps, refundNow, exportSwaps, inspect, marketHistory, wallet, exportKey, coins,
+  book, quote, swapPreview, swapExecute, swaps, declines, refundNow, exportSwaps, inspect, marketHistory, wallet, exportKey, coins,
   sendMax, sendReview, sendExecute,
   makerCfg, makerPreview, makerSave, makerPublish, makerWithdraw, switchCurrency,
   otc, otcGoLive, otcWithdraw, otcPropose, otcDealAction,
@@ -1288,10 +1364,10 @@ module.exports = {
   _legHooks: legHooks, _runSweep: runSweep, _haltFrom: haltFrom, _publishNote: publishNote, _sweepEmptyMsg: sweepEmptyMsg,   // test-only: engine 0.1.82 glue (scripts/atomix-sweep-test.cjs)
   _FUND_DURABLE_WRITE: FUND_DURABLE_WRITE,   // test-only: asserted against the SQL swapdb.js really emits
   _publishSendWithRetry: publishSendWithRetry,
-  _ctx: () => ctx, _fire: fire,
+  _ctx: () => ctx, _fire: fire, _uncertainSends: UNCERTAIN_SENDS,
   // pure helpers exposed for the ETH-wallet unit harness (scripts/ethwallet-unit.js) — no engine/ctx needed
   _ethtest: { ethPrivateHost, ethValidateRpc, ethDecodeSymbol, ethCleanSymbol, ethTierGp, ethTierMult, ethReserveGp,
-    ethGasScaledRpc, ethSignedGp, ethFeeRose, ethPinnedRpc, ethCapGas, ethAmbiguousBroadcast, ethAddrChecksumOk, ethValidDecimals, hexToAscii, isEthAddr,
+    ethGasScaledRpc, ethSignedGp, ethFeeRose, ethPinnedRpc, ethCapGas, ethAddrChecksumOk, ethValidDecimals, hexToAscii, isEthAddr,
     ethTokensLoad, ethRpcLoad, ETH_FALLBACK_GP, ETH_FEE_MULT, ETH_MAX_GAS_PRICE },
   // test-only: reset the module-level ETH caches so a harness can drive a fresh userData dir per case
   _resetEthCaches: () => { ethTokenList = null; ethRpcOverride = null; ethRpcAppliedUrl = null; ethRpcRefused = null; ethUserHosts.clear(); },

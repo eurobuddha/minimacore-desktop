@@ -409,6 +409,8 @@
       setTimeout(() => { try { axDrawChart(el("axChart"), mh.chart); } catch (e) {} }, 0);
     }
   }
+  const AX_USER_OFF = "Withdrawn by you: press Publish to bring it back. AtomiX does not publish it again by itself.";
+  const AX_WITHDRAWN = "Market withdrawn. It stays withdrawn until you press Publish (or Save it enabled).";
   /** "Your market" status: LIVE (own levels on the book, peg mid, last publish) or offline — so you can SEE your market. */
   function axYourMarketStatus(mc, b) {
     const st = (mc && mc.state) || {};
@@ -417,10 +419,13 @@
       (b.bids || []).forEach(r => { if (r.mine) { mine++; mineRows += `<div class="ax-mymkt-row"><span class="bidpx">BID ${fmtPx(r.p)}</span><span class="ax-sz">${fmtAbbrev(r.cap)}</span></div>`; } });
       (b.asks || []).forEach(r => { if (r.mine) { mine++; mineRows += `<div class="ax-mymkt-row"><span class="askpx">ASK ${fmtPx(r.p)}</span><span class="ax-sz">${fmtAbbrev(r.cap)}</span></div>`; } });
     }
-    const live = mine > 0 && !st.withdrawn;
+    // 0.18.348 (engine 0.1.86): withdrawn with your own button: never live, whatever the book still shows, until you bring it back
+    const userOff = !!(mc && mc.userOff);
+    const live = mine > 0 && !st.withdrawn && !userOff;
     const mid = st.lastMid || st.lastPrice;
     const txt = live
       ? `LIVE · ${mine} level${mine === 1 ? "" : "s"} on the book` + (mid ? ` · mid ${fmtPx(mid)}` : "") + (mc && mc.lastPublishMs ? ` · published ${axAgo(mc.lastPublishMs)}` : "")
+      : userOff ? AX_USER_OFF
       : (st.withdrawn ? "Offline · market withdrawn" : "Offline · you have no live order");
     return `<div class="ax-mkr-status ${live ? "live" : "off"}"><span class="dot"></span>${esc(txt)}</div>`
       + (live ? `<div class="ax-mymkt">${mineRows}</div>` : "");
@@ -639,14 +644,14 @@
       const btn = el("axSave"); btn.disabled = true; btn.textContent = "Saving…";
       if (!enaOn()) {   // Enabled OFF → withdraw (tombstone), like the native disable
         const r = await api.axMakerWithdraw().catch(e => ({ err: String(e.message || e) }));
-        toast(r && r.err ? r.err : "Market withdrawn", r && r.err ? "warn" : "ok"); finish(); return;
+        toast(r && r.err ? r.err : AX_WITHDRAWN, r && r.err ? "warn" : "ok"); finish(); return;
       }
       const step = num("axStep"), size = num("axSize");
       const cfg = { pegEnable: pegOn() && step > 0 && size > 0, step, size, askSize: size, bidSize: size, bias: num("axBias"), reprice: num("axReprice") || 1, levels: clampLevels(), min: num("axMin") };
       const r = await api.axMakerSave(cfg, collect()).catch(e => ({ err: String(e.message || e) }));
       axPublishToast(r, "✓ Market saved + published"); finish();
     };
-    el("axWithdraw").onclick = async () => { if (!await showConfirm("Withdraw your market?", "Your order is tombstoned so peers stop trading against it.", "Withdraw", true)) return; const r = await api.axMakerWithdraw().catch(e => ({ err: String(e.message || e) })); toast(r && r.err ? r.err : "Market withdrawn", r && r.err ? "warn" : "ok"); finish(); };
+    el("axWithdraw").onclick = async () => { if (!await showConfirm("Withdraw your market?", "Your order is tombstoned so peers stop trading against it.", "Withdraw", true)) return; const r = await api.axMakerWithdraw().catch(e => ({ err: String(e.message || e) })); toast(r && r.err ? r.err : AX_WITHDRAWN, r && r.err ? "warn" : "ok"); finish(); };
     el("axCancel").onclick = finish;
 
     pegModeUi(); showLevels();
@@ -658,8 +663,8 @@
   // ---- Activity ----
   async function renderAxActivity() {
     const host = el("axBody");
-    const swaps = await api.axSwaps().catch(() => []);
-    host.innerHTML = `${axHeader("activity")}<div class="ax-card">
+    const [swaps, declines] = await Promise.all([api.axSwaps().catch(() => []), api.axDeclines().catch(() => [])]);
+    host.innerHTML = `${axHeader("activity")}${declines.length ? `<div class="ax-card"><div class="ax-cardt">Not answered</div>${axDeclineRows(declines, Date.now())}</div>` : ""}<div class="ax-card">
       <div class="ax-cardt" style="display:flex;justify-content:space-between;align-items:center">
         <span>Your swaps</span>
         ${swaps.length ? '<button class="ax-btn ax-btn--ghost" id="axExportBtn" title="Export all your swaps (maker + taker) as CSV">⬇ Export CSV</button>' : ""}
@@ -717,6 +722,16 @@
         </div>
         <span class="ax-st">${esc(s.neverLocked != null ? "never locked" : axStatusLabel(s.status))}</span></div>`;
     }).join("");
+  }
+  // 0.18.348 (engine 0.1.83+): takers' locks addressed to my market that it did not answer: the engine's reason, and when the
+  // taker's lock refunds to them by itself (nothing of mine was locked). The hashlock whole, click to copy.
+  function axDeclineRows(ds, now) {
+    const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return (ds || []).map(d => `<div class="ax-row"><div class="ax-rowmid">
+        <div class="ax-l1">Not answered: the taker's lock ${d.refundMs > now ? "refunds" : "refunded"} to them at about ${esc(hhmm(d.refundMs))}${d.latest ? " at the latest" : ""}</div>
+        ${d.reason ? `<div class="ax-l2">${esc(d.reason)}</div>` : ""}
+        <div class="ax-l2">Hashlock <span class="mono" data-axcopy="${esc(d.hash)}" style="cursor:copy;word-break:break-all" title="Click to copy">${esc(d.hash)}</span></div>
+      </div><span class="ax-st">not answered</span></div>`).join("");
   }
   // Swap-status block for a swap I started (engine 0.1.39 / native 0.1.84 — live 2026-10-26 a taker saw "waiting"
   // for two hours while the maker silently declined): steps done, the maker's deadline, its latest notice, when
@@ -879,7 +894,12 @@
       close();
       const gasWarn = r.capped ? "\n\n⚠ Network gas looks abnormally high — your RPC endpoint may be faulty or hostile. Consider changing it in the ETH Wallet's settings before sending." : "";   // as the ETH Wallet tab (0.18.332)
       if (!await showConfirm("Review — Send " + (asset === "eth" ? "ETH" : "USDT"), `Send  ${amt} ${asset === "eth" ? "ETH" : "USDT"}\nTo  ${to}\n\nNetwork fee ≈ ${r.fee} ETH${gasWarn}\nThis cannot be undone.`, "Send now", true)) return;
-      const s = await api.axSend(asset, to, amt, r.wei).catch(e => ({ err: String(e.message || e) }));   // with the price shown (0.18.332)
+      let s = await api.axSend(asset, to, amt, r.wei).catch(e => ({ err: String(e.message || e) }));   // with the price shown (0.18.332)
+      // 0.18.348: the same transfer after one that MAY have gone out: a second, explicit confirmation naming that transaction in full
+      if (s && s.repeat) {
+        if (!await showConfirm("Send it AGAIN?", s.err + "\n\nEarlier transaction:\n" + (s.txHash || "(its hash was not available)"), "Send again", true)) return;
+        s = await api.axSend(asset, to, amt, r.wei, s.txHash || "").catch(e => ({ err: String(e.message || e) }));
+      }
       toast(s && s.err ? s.err : "✓ Sent — tx " + s.tx, s && s.err ? "warn" : "ok", (s && !s.err && s.tx) || null);   // the hash whole (0.18.323)
       if (activeView() === "atomix" && axView === "wallet") renderAxWallet();
     };
@@ -949,6 +969,8 @@
     _ladder: axLadder,
     _stagesRows: axStagesRows,
     _swapRows: axSwapRows,
+    _declineRows: axDeclineRows,
+    _yourMarketStatus: axYourMarketStatus,
     _sweepsHtml: axSweepsHtml,
     _setView: function (v) { axView = v; },
     _setStatus: function (s) { axStatusCache = s; }
