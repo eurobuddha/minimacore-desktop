@@ -186,16 +186,22 @@ async function noMinima() {
   const row = r.response.find(x => x && String(x.tokenid).toLowerCase() === "0x00"), none = (v) => !/[1-9]/.test(String(v == null ? "0" : v));
   return !row || (none(row.confirmed) && none(row.unconfirmed));
 }
+/** Rows whose send is with the node now (claimed in postRow, until its answer). A thread holding one is not deleted (0.20.26):
+ *  the message would be on the chain with no copy here. A row only waiting is not here: deleting it is safe, since its claim
+ *  re-reads the row and finds it gone. */
+const inFlight = new Set();
 function failedPatch(e) { return e && e.uncertain ? { status: "failed", uncertain: true } : { status: "failed" }; }
 /** Post the blob of a row that is "posting". Answers "sent", or "waiting": a message with no coin to spend yet stays posting
  *  with `waitsince`, the block it began to wait, for sendWaiting (0.20.17). Any other failure marks the row failed and throws.
  *  wait: false for a payment's receipt, which is never sent later by itself. */
 async function postRow(hashref, randomid, blob, block, wait) {
+  const key = hashref + "|" + randomid;
   const claim = () => {
     const cur = store.getMessage(hashref, randomid);
     if (!cur || cur.status !== "posting") return false;
     store.setStatus(hashref, randomid, { status: "posting" });   // without waitsince
     store.flush();   // throws when it cannot be written: then nothing is sent
+    inFlight.add(key);   // deleteThread refuses its thread until the node has answered (0.20.26)
     return true;
   };
   try { await sendBlob(blob, wait, claim); } catch (e) {
@@ -209,7 +215,7 @@ async function postRow(hashref, randomid, blob, block, wait) {
     store.setStatus(hashref, randomid, failedPatch(e));
     emitter.emit("update");
     throw e;
-  }
+  } finally { inFlight.delete(key); }
   store.setStatus(hashref, randomid, { status: "sent", sentblock: block });
   emitter.emit("update");
   return "sent";
@@ -842,7 +848,10 @@ function renameContact(peer, name) {
   return { publicId: peer };
 }
 function removeContact(peer) { if (peer !== identity?.publicId && publications()[peer]) updatePublication(peer, null); store.removeContact(peer); emitter.emit("update"); return true; }
-function deleteThread(hashref) { store.deleteThread(hashref); emitter.emit("update"); return true; }
+function deleteThread(hashref) {
+  if ([...inFlight].some(k => k.startsWith(String(hashref) + "|"))) throw new Error("A message in this conversation is being sent now. Delete it once the node has answered.");
+  store.deleteThread(hashref); emitter.emit("update"); return true;
+}
 /** Cancel a message that waits for a coin (0.20.24): a plain failure, never sent, so Delete's own words are then true. Only a row
  *  still waiting: postRow claims a row (drops `waitsince`) synchronously right before its send, and its claim re-reads the
  *  row, so a cancel and a send can never both happen. */

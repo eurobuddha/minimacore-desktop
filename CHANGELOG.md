@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.26 · Mail: a conversation is not deleted while one of its messages is being sent
+
+Deleting a conversation while one of its messages was with the node could leave that message on the chain with no copy on this computer. A conversation is now not deleted while one of its messages is being sent ("A message in this conversation is being sent now. Delete it once the node has answered."); a message only waiting for a coin can be deleted with its conversation, and is then never sent.
+
 ## 0.20.25 · Mail: a command that never reached the node is a plain failure
 
 Follow-up to 0.20.14. Mail tells "may have been sent" from a plain failure by whether the command could have reached the node, but this app's node connection never said when it had not: a command refused before it was sent (one holding a ";", one too long for the node's command line), one the node turned away at the door (nothing listening, a wrong RPC password) and one still queued when its caller gave up are now marked as never sent, as minimaCore Desktop's are, so Mail calls them failed, not "May have been sent".

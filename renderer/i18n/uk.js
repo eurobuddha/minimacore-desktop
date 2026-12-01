@@ -6225,3 +6225,9 @@
 }, { review: [
   "Only a message waiting for a coin can be cancelled."
 ] });
+// 0.20.26: a thread is not deleted while one of its messages is being sent; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "A message in this conversation is being sent now. Delete it once the node has answered.": "Повідомлення з цього листування зараз надсилається. Видаліть його, коли вузол відповість."
+}, { review: [
+  "A message in this conversation is being sent now. Delete it once the node has answered."
+] });
