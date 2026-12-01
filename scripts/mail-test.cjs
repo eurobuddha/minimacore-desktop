@@ -388,3 +388,14 @@ test("a photo at the renderer's cap, sealed, fits main's cap and the Parlons Nod
   // and the largest blob main lets through still fits the request
   assert.ok(64000 + cmd.length - blob.length <= 65536, "the largest allowed blob fits one request");
 });
+
+// ---------------------------------------------------------------- the Outbox can be cleared of a failed message (0.18.353)
+test("only a failed outgoing message can be deleted from the Outbox, and the button is wired", () => {
+  const fs = require("fs"), path = require("path"), read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+  const store = read("main/mail-store.js");
+  assert.match(store, /function deleteFailed\(hashref, randomid\) \{\s+const m = getMessage\(hashref, randomid\);\s+if \(!m \|\| m\.incoming \|\| m\.status !== "failed"\) return false;/);
+  assert.match(read("main/main.js"), /"mcd:mailDiscard", \(_e, hashref, randomid\) => mail\.discardFailed\(hashref, randomid\)/);
+  assert.match(read("main/preload.js"), /mailDiscard: \(hashref, randomid\) => ipcRenderer\.invoke\("mcd:mailDiscard", hashref, randomid\)/);
+  const ui = read("renderer/mail.js");
+  assert.match(ui, /data-discard="/); assert.match(ui, /D\.api\.mailDiscard\(b\.dataset\.discard, b\.dataset\.rid\)/);
+});

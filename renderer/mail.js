@@ -186,6 +186,7 @@
       + (withRetry && st === "failed"
         ? '<button class="mm-retry" type="button" data-retry="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">'
           + g.micon("refresh") + "Retry</button>"
+          + '<button class="mm-retry mm-discard" type="button" data-discard="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">' + "Delete" + "</button>"
         : "") + "</div>";
   }
   function statusRow(m, withRetry) {
@@ -372,10 +373,18 @@
     if (f === "settings") wireSettings(host);
     host.querySelectorAll("[data-peer]").forEach(function (r) {
       r.onclick = async function (e) {
-        if (e.target.closest("[data-retry]")) return;
+        if (e.target.closest("[data-retry], [data-discard]")) return;
         return openThread(r.dataset.peer, r.dataset.subject || "", r.dataset.messageThread || r.dataset.hashref || "", f);
       };
       if (r.dataset.hashref) r.oncontextmenu = function (e) { e.preventDefault(); rowMenu(r.dataset.hashref, f === "archive"); };
+    });
+    host.querySelectorAll("[data-discard]").forEach(function (b) {
+      b.onclick = async function (e) {
+        e.stopPropagation();
+        if (!await D.showConfirm("Delete this message?", "It never reached the chain. It is removed from this computer and cannot be undone.", "Delete", true)) return;
+        try { await D.api.mailDiscard(b.dataset.discard, b.dataset.rid); } catch (err) { D.toast(errText(err), "err"); }
+        render();
+      };
     });
     host.querySelectorAll("[data-retry]").forEach(function (b) {
       b.onclick = async function (e) {
