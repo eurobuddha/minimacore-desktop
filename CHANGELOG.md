@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.350] — Mail: sending a photo works again
+
+Attaching a photo in Mail always failed with "Could not read that image.", for every picture, whatever its format. Mail loaded the picked file through a temporary blob address, which the window's own content policy refuses. It is now read as inline data, which the policy allows. The policy itself is unchanged.
+
 ## [0.18.349] — AtomiX: review follow-ups of 0.18.348
 
 - A wallet send (ETH Wallet or AtomiX) that MAY have gone out is now a dialog that stays until you close it, with the transaction hash in full and one click to copy it, instead of a toast that vanished in about three seconds.
