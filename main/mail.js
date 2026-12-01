@@ -77,6 +77,7 @@ async function nodeCmd(cmd) { return runner(oneCommand(cmd)); }   // ONE command
 
 // ---- identity (derive once, cache in Keychain) ----
 async function init() {
+  if (!interruptedChecked) { interruptedChecked = true; failInterrupted(); }
   if (identity) return identity;
   const sodium = await mc.ready();
   const cached = config.getSecret(MAIL_KEY_ACCOUNT);
@@ -143,7 +144,7 @@ async function currentBlock() { try { const b = await nodeCmd("block"); return p
  *  (0.20.10). Receiving is not limited here: a phone's larger photo still arrives. */
 const MAX_SEALED_BYTES = 32000;
 function sealedTooBig(blobHex) { return String(blobHex).length / 2 > MAX_SEALED_BYTES; }
-async function sendBlob(blobHex, wait) {
+async function sendBlob(blobHex, wait, claim) {
   const cmd = `send amount:${MSG_AMOUNT} address:${CHAINMAIL} tokenid:0x00 state:${JSON.stringify({ "99": "0x" + blobHex })}`;
   // shared-node fund-safety: pin the 1-nano send to a signable coin so the node can't grab anyone-can-spend
   // beacon dust (PandaPools etc.) as the input → KeyRow.getPrivateKey() null. See main/sendpin.js.
@@ -154,6 +155,10 @@ async function sendBlob(blobHex, wait) {
   // payment's receipt and a control coin go unpinned, as before. A coin read that failed is not this: the send goes as
   // written. (Every send here is a plain MINIMA send, which pinSend always reads.)
   if (wait && !pin.pinned && !pin.failed) throw Object.assign(new Error("No coin to spend yet."), { noCoin: true });
+  // The row is claimed for this send synchronously, right before it leaves (0.20.20): read again, and written to disk without
+  // its `waitsince`, so a quit or crash while the node has it leaves a plain "posting" row (failInterrupted), never one the
+  // next run would send a second time. A row deleted or moved on meanwhile is not sent.
+  if (claim && !claim()) throw Object.assign(new Error("That message is no longer in the Outbox."), { gone: true });
   let r;
   try { r = await nodeCmd(pin.command); }
   catch (e) {
@@ -174,7 +179,15 @@ function failedPatch(e) { return e && e.uncertain ? { status: "failed", uncertai
  *  with `waitsince`, the block it began to wait, for sendWaiting (0.20.17). Any other failure marks the row failed and throws.
  *  wait: false for a payment's receipt, which is never sent later by itself. */
 async function postRow(hashref, randomid, blob, block, wait) {
-  try { await sendBlob(blob, wait); } catch (e) {
+  const claim = () => {
+    const cur = store.getMessage(hashref, randomid);
+    if (!cur || cur.status !== "posting") return false;
+    store.setStatus(hashref, randomid, { status: "posting" });   // without waitsince
+    store.flush();   // throws when it cannot be written: then nothing is sent
+    return true;
+  };
+  try { await sendBlob(blob, wait, claim); } catch (e) {
+    if (e.gone) throw e;   // nothing was sent, and the row is not this send's to change
     if (e.noCoin) {
       const cur = store.getMessage(hashref, randomid);
       store.setStatus(hashref, randomid, { status: "posting", waitsince: (cur && cur.waitsince) || block || 1 });
@@ -245,6 +258,13 @@ async function retrySend(hashref, randomid) {
   emitter.emit("update");
   await postRow(hashref, randomid, blob, block, m.type !== "payment");
   return true;
+}
+/** A row the last run left "posting" with no `waitsince`: its send had been claimed (postRow), so the node may have it.
+ *  It becomes failed + uncertain, once, at the first init of a run (0.20.20), as the phone's CommsDb.failStalePosting does:
+ *  never sent again by itself; Retry or Delete is the owner's, with "may have been sent". */
+let interruptedChecked = false;
+function failInterrupted() {
+  for (const m of store.all()) if (m && !m.incoming && m.status === "posting" && !m.waitsince) store.setStatus(m.hashref, m.randomid, { status: "failed", uncertain: true });
 }
 /** A message that found no coin to spend waits as "posting" (`waitsince`) and is sent again on each new block (startLoop's
  *  tick), for WAIT_BLOCKS blocks; then it is failed: nothing was signed for it (0.20.17). The row is read again before each

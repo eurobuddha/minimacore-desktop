@@ -208,3 +208,47 @@ test("Retry of a message no longer there and Delete of one that did not fail are
   const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "mail.js"), "utf8");
   assert.ok(ui.includes('return typeof MainSaid !== "undefined" ? MainSaid.say(m) : m;'), "the panel's errText says them through MainSaid (toasts did already)");
 });
+
+// ---------------------------------------------------------------- 0.20.20: a quit while a waiting message's send is at the node
+/** main/mail.js and main/mail-store.js loaded afresh over the same userData: a new run of the app. */
+function freshRun(runner) {
+  const keys = [require.resolve("../main/mail"), require.resolve("../main/mail-store")], saved = keys.map(k => require.cache[k]);
+  for (const k of keys) delete require.cache[k];
+  const run = { store: require("../main/mail-store"), mail: require("../main/mail") };
+  keys.forEach((k, i) => { require.cache[k] = saved[i]; });
+  run.mail._setRunner(runner);
+  return run;
+}
+test("a waiting message whose send was at the node when the app stopped is never sent again: the next run makes it failed + uncertain", async () => {
+  await new Promise(r => setTimeout(r, 400));   // the suite's own store has written what it holds
+  const life = { tip: 9000, coins: [], sends: [], hang: false, release: null };
+  const runner = async (cmd) => {
+    if (cmd === "block") return { status: true, response: { block: life.tip } };
+    if (cmd === "getaddress") return { status: true, response: { miniaddress: "MxG0" + "A".repeat(56) } };
+    if (cmd.startsWith("coins relevant:true")) return { status: true, response: life.coins };
+    if (cmd.startsWith("checkaddress")) return { status: true, response: { simple: true } };
+    if (cmd === "balance") return { status: true, response: [{ tokenid: "0x00", confirmed: "4.25", unconfirmed: "0", sendable: "0" }] };
+    if (cmd.startsWith("send ")) { life.sends.push(cmd); if (life.hang) return new Promise(r => { life.release = r; }); return { status: true, response: { txpowid: "0xAB" } }; }
+    return { status: true, response: [] };
+  };
+  // the first run: no coin, so the message waits; then a coin, and the node takes the send but never answers
+  const one = freshRun(runner);
+  await one.mail.init();
+  const local = await one.mail.sendMessage(PEER, { message: "sent once", subject: "" });
+  assert.equal(one.store.getMessage(local.hashref, local.randomid).waitsince, 9000);
+  life.coins = COIN; life.hang = true; life.tip = 9001;
+  one.mail._sendWaiting(9001);
+  while (!life.release) await new Promise(r => setTimeout(r, 5));
+  await new Promise(r => setTimeout(r, 400));   // longer than the store's debounce: the app is quit now
+  const disk = JSON.parse(fs.readFileSync(path.join(DIR, "mail.json"), "utf8")).messages[local.hashref + "|" + local.randomid];
+  assert.equal(disk.status, "posting"); assert.equal(disk.waitsince, undefined, "on disk before the send left: no longer waiting");
+  // the next run, within the 20 blocks
+  life.hang = false; life.tip = 9002;
+  const two = freshRun(runner);
+  await two.mail.init();
+  await two.mail._sendWaiting(9002);
+  const row = two.store.getMessage(local.hashref, local.randomid);
+  assert.equal(life.sends.length, 1, "sent once, never twice");
+  assert.equal(row.status, "failed"); assert.equal(row.uncertain, true, "may have been sent: Retry or Delete is the owner's");
+  life.release({ status: true, response: { txpowid: "0xAB" } });
+});

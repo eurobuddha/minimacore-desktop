@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.20 · Mail: a waiting message is never sent twice across a restart
+
+Follow-up to 0.20.17, from its review. A message waiting for a coin could be sent twice: if the app was quit or crashed while its send was with the node, the next run within 20 blocks found it still marked as waiting and sent it again. A message is now written to disk as no longer waiting, at once, right before its send leaves this computer, and a message the last run left in the middle of sending is marked "May have been sent — check with the recipient before retrying" when the app starts, with Retry and Delete, and is never sent again by itself. This makes 0.20.17's "it is never sent twice" true. A message deleted or changed while it waited is not sent.
+
 ## 0.20.19 · Chat: a message too long for the node is refused with a clear reason, and its text kept
 
 A very long chat message (about 32,000 characters or more) was answered "bad request" by the node bundled with the app, which accepts a command of at most 65,536 bytes, and was kept as a failed message. The whole command is now checked before anything is kept or sent: a message over the limit is refused with "This message is too long to send. Shorten it and try again.", and its text is put back in the message box, so nothing typed is lost. The installer workflow builds and checks 0.20.19.

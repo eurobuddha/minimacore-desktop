@@ -37,15 +37,26 @@ function ensureLoaded() {
     try { fs.renameSync(filePath(), filePath() + ".corrupt-" + Date.now()); } catch (e2) { /* best effort */ }
   }
 }
+function writeNow() {
+  const dir = app.getPath("userData"); fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, "mail.json.tmp");
+  fs.writeFileSync(tmp, body());
+  fs.renameSync(tmp, filePath());
+}
+/** Write the store now, not after WRITE_DEBOUNCE_MS (0.20.20): main/mail.js calls it right before a send leaves, so the
+ *  row that says so is on disk first. Throws when it cannot be written (the caller then sends nothing). */
+function flush() {
+  ensureLoaded();
+  if (writeTimer) { clearTimeout(writeTimer); writeTimer = null; }
+  writeNow();
+  lastSaveError = "";
+}
 function persistSoon() {
   if (writeTimer) return;
   writeTimer = setTimeout(() => {
     writeTimer = null;
     try {
-      const dir = app.getPath("userData"); fs.mkdirSync(dir, { recursive: true });
-      const tmp = path.join(dir, "mail.json.tmp");
-      fs.writeFileSync(tmp, body());
-      fs.renameSync(tmp, filePath());
+      writeNow();
       lastSaveError = "";
     } catch (e) {   // retried next write
       const m = "[mail] mail.json could not be saved: " + ((e && e.message) || e);
@@ -161,6 +172,6 @@ function setAside() {
 }
 function exportAll() { ensureLoaded(); return { messages: mem.messages, contacts: mem.contacts, meta: mem.meta }; }
 
-module.exports = { setLog, addMessage, all, threads, archivedThreads, thread, deleteThread, setArchived, archivedSet,
+module.exports = { setLog, flush, addMessage, all, threads, archivedThreads, thread, deleteThread, setArchived, archivedSet,
   getMessage, markThreadRead, unreadCount, markConfirmed, setStatus, deleteFailed,
   contacts, addContact, renameContact, getContact, removeContact, metaGet, metaSet, clear, setAside, exportAll };
