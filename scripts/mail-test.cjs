@@ -474,7 +474,9 @@ test("a photo at the renderer's cap, sealed, fits main's cap and the Parlons Nod
 test("only a failed outgoing message can be deleted from the Outbox, and the button is wired", () => {
   const fs = require("fs"), path = require("path"), read = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
   const store = read("main/mail-store.js");
-  assert.match(store, /function deleteFailed\(hashref, randomid\) \{\s+const m = getMessage\(hashref, randomid\);\s+if \(!m \|\| m\.incoming \|\| m\.status !== "failed"\) return false;/);
+  assert.ok(store.includes('if (!m || m.incoming || m.status !== "failed" || m.type === "payment") return false;'), "only a failed outgoing message, never a payment row");
+  assert.match(read("main/mail.js"), /if \(!cur \|\| cur\.status !== "failed"\) throw new Error\("That message is no longer in the Outbox\."\);\s+store\.setStatus\(hashref, randomid, \{ status: "posting"/, "Retry re-checks the row after its awaits");
+  assert.ok(read("renderer/mail.js").includes(`(m.type === "payment" ? "" : '<button class="mm-retry mm-discard"`), "no Delete on a payment row");
   assert.match(read("main/main.js"), /"mcd:mailDiscard", \(_e, hashref, randomid\) => mail\.discardFailed\(hashref, randomid\)/);
   assert.match(read("main/preload.js"), /mailDiscard: \(hashref, randomid\) => ipcRenderer\.invoke\("mcd:mailDiscard", hashref, randomid\)/);
   const ui = read("renderer/mail.js");

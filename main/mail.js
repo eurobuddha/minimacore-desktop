@@ -194,6 +194,10 @@ async function retrySend(hashref, randomid) {
   const blob = await mc.seal(identity, m.topublickey, Buffer.from(toWire(wire), "utf8"));
   if (sealedTooBig(blob)) throw new Error("Message too large for one on-chain coin — shrink the image.");   // before anything is signed
   const block = await currentBlock();
+  // still there, and still failed: Delete (or a second Retry) may have run during the awaits above, and a message
+  // posted after its row was deleted would be on the chain with no local copy (0.20.12)
+  const cur = store.getMessage(hashref, randomid);
+  if (!cur || cur.status !== "failed") throw new Error("That message is no longer in the Outbox.");
   store.setStatus(hashref, randomid, { status: "posting", sentblock: block });
   emitter.emit("update");
   try { await sendBlob(blob); } catch (e) {

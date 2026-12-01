@@ -106,7 +106,9 @@ function getMessage(hashref, randomid) {
  *  draft. A posting, sent or confirmed message, and anything received, is refused (0.20.11). */
 function deleteFailed(hashref, randomid) {
   const m = getMessage(hashref, randomid);
-  if (!m || m.incoming || m.status !== "failed") return false;
+  // never a payment row (0.20.12): its money DID move (main/mail.js pay), only the receipt mail failed, and it can be the
+  // only local record of that spend
+  if (!m || m.incoming || m.status !== "failed" || m.type === "payment") return false;
   ensureLoaded(); delete mem.messages[keyOf(m)];
   persistSoon();
   return true;

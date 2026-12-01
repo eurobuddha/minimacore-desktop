@@ -237,7 +237,7 @@
       + (withRetry && st === "failed"
         ? '<button class="mm-retry" type="button" data-retry="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">'
           + g.micon("refresh") + "" + I18N.th("Retry") + "</button>"
-          + '<button class="mm-retry mm-discard" type="button" data-discard="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">' + I18N.th("Delete") + "</button>"
+          + (m.type === "payment" ? "" : '<button class="mm-retry mm-discard" type="button" data-discard="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">' + I18N.th("Delete") + "</button>")
         : "") + "</div>";
   }
   function statusRow(m, withRetry) {
