@@ -334,17 +334,24 @@ function stopLoop() {
 }
 
 // ---- sending --------------------------------------------------------------
+/** A chat command is one request to the Parlons Node, which refuses a body over 65 536 bytes (maxima node AdminRpc.MAX_BODY),
+ *  and a message travels as hex, two characters a byte: a text of about 32 000 bytes was answered "bad request" (0.18.362).
+ *  The sidecar would carry four times that (keets wire.js MAX_PAYLOAD); the request is the limit. */
+const MAX_COMMAND_BYTES = 65536;
+const TOO_LONG = "This message is too long to send. Shorten it and try again.";
 async function send(toPubkey, text) {
   const to = ("" + toPubkey).trim();
   if (!/^0x[0-9a-fA-F]{64}$/.test(to)) throw new Error("recipient must be a keets pubkey: 0x + 64 hex");
   const payload = schema.chatEncode(store.metaGet("myname") || "", text);
+  const cmd = "keets action:send to:" + to + " datahex:" + hexOf(payload);
+  if (Buffer.byteLength(cmd) > MAX_COMMAND_BYTES) throw new Error(TOO_LONG);   // before it is kept: the screen gives the text back
   const msgid = JSON.parse(payload).id;
   // write-before-send so a crash can't lose the message (mail.js lifecycle rule)
   store.addMessage({ msgid, pubkey: to, incoming: false, body: "" + text, name: "", ref: "",
     ts: Date.now(), via: "", read: true, status: "sending" });
   emitter.emit("update");
   try {
-    const r = await nodeCmd("keets action:send to:" + to + " datahex:" + hexOf(payload));
+    const r = await nodeCmd(cmd);
     store.setStatus(msgid, { via: r.delivered, status: r.delivered === "direct" ? "delivered" : "mailboxed" });
   } catch (e) {
     store.setStatus(msgid, { status: "failed", error: e.message });

@@ -306,3 +306,17 @@ test("the page's policy lets a voice note play: what Chat hands the player is a 
   assert.deepEqual(policy["default-src"], ["'none'"]);
   assert.ok(fs.readFileSync(path.join(__dirname, "..", "renderer", "chat.js"), "utf8").includes("player = new Audio(u);"), "the player is handed that URL");
 });
+
+// ---- 0.18.362: a chat command is one request to the Parlons Node (65 536 bytes, maxima node AdminRpc.MAX_BODY) ----
+test("a chat text too long for one node request is refused before it is kept or sent, and the screen gives it back; a long one that fits goes", async () => {
+  const PEER = "0x" + "F6".repeat(32), sent = [];
+  chat._setRunner(async (c) => { sent.push(c); return { status: true, response: { delivered: "mailbox" } }; });
+  await assert.rejects(chat.send(PEER, "x".repeat(40000)), /^Error: This message is too long to send\. Shorten it and try again\.$/);
+  await assert.rejects(chat.send(PEER, "中".repeat(11000)), /too long to send/, "counted in bytes: 3 a character here");
+  assert.deepEqual(sent, [], "nothing sent"); assert.equal(store.thread(PEER).length, 0, "nothing kept as failed");
+  const r = await chat.send(PEER, "x".repeat(32000));
+  assert.ok(r && r.status === "mailboxed"); assert.equal(sent.length, 1);
+  assert.ok(Buffer.byteLength(sent[0]) <= 65536, "the command is " + Buffer.byteLength(sent[0]) + " bytes");
+  const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "chat.js"), "utf8");
+  assert.ok(ui.includes('&& !inp.value) { inp.value = text; autosize(inp); }'), "the text goes back in the box");
+});

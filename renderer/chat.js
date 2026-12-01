@@ -421,7 +421,11 @@
     if (!text || !sel) return;
     inp.value = ""; autosize(inp);
     try { await D.api.chatSend(sel, text); }
-    catch (e) { D.toast("Not sent — " + (e.message || e), "err"); }
+    catch (e) {
+      // refused before it was kept (too long for one node request, 0.18.362): the text goes back in the box, nothing is lost
+      if (/This message is too long to send\./.test(String((e && e.message) || e)) && !inp.value) { inp.value = text; autosize(inp); }
+      D.toast("Not sent — " + (e.message || e), "err");
+    }
     await refreshThreads(); renderContacts(); await renderMsgs(true);
     inp.focus();
   }
