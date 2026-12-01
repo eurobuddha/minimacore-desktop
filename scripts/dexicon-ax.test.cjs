@@ -792,3 +792,49 @@ test("0.19.385: AtomiX's Activity rows name their own Minima-side token, whateve
   M.shared(true); for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
   assert.deepEqual(M.activityItems().map((x) => x.tag), ["ATOMIX · USDT ⇄ MxUSD", "ATOMIX · USDT ⇄ MINIMA", "ATOMIX · USDT ⇄ MINIMA"]);
 });
+
+// ---- 0.20.06 (AtomiX engine 0.1.88) ----
+test("YOUR OFFER: a market withdrawn with the user's own button says so and is never live, whatever the book shows", () => {
+  const book = { bids: [{ p: 0.985, cap: 100, mine: true }], asks: [] };
+  const o = AX.offerState({ cfg: { step: 1 }, state: { withdrawn: true }, userOff: true }, book, "MEXC");
+  assert.equal(o.live, false); assert.deepEqual(o.rows, []);
+  assert.equal(o.text, "Withdrawn by you: press Publish to bring it back. AtomiX does not publish it again by itself.");
+  assert.equal(AX.makerLive({ state: {}, userOff: true }, book), false); assert.equal(AX.makerLive({ state: {} }, book), true);
+});
+test("a Withdraw that went through says the market stays off until Publish", async () => {
+  const u = ui(true); await AX.Act.makerWithdraw({ axMakerWithdraw: async () => ({ ok: true }) }, u);
+  assert.equal(u.said[u.said.length - 1][0], "Market withdrawn: your offer leaves the book within about a block, and stays off until you press Publish. A take already in flight still settles.");
+});
+test("Not answered: when the taker's lock refunds to them by itself, about a block-time estimate or at the latest", () => {
+  const now = Date.UTC(2026, 11, 1, 12, 0), at = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  assert.equal(AX.notAnsweredLine({ refundMs: now + 3600000, latest: false }, now), "Not answered: the taker's lock refunds to them at about " + at(now + 3600000) + ".");
+  assert.equal(AX.notAnsweredLine({ refundMs: now + 60000, latest: true }, now), "Not answered: the taker's lock refunds to them at " + at(now + 60000) + " at the latest.");
+  assert.equal(AX.notAnsweredLine({ refundMs: now - 60000, latest: false }, now), "Not answered: the taker's lock refunded to them at about " + at(now - 60000) + ".");
+  assert.equal(AX.notAnsweredLine({ refundMs: now - 60000, latest: true }, now), "Not answered: the taker's lock refunded to them at " + at(now - 60000) + " at the latest.");
+});
+test("wallet send: provably not sent says NOT made; MAY have gone out keeps the warning; the same transfer again needs a second confirmation naming it", async () => {
+  let u = ui(true); await AX.Act.sendGo({ axSend: async () => ({ err: "Not sent, nothing went out: x", notSent: true }) }, u, "eth", ETH, TO, "1", "0.0004");
+  assert.equal(u.said[u.said.length - 1][0], "The send of 1 ETH was NOT made: Not sent, nothing went out: x");
+  const H = "0x" + "ab".repeat(32), calls = [];
+  const api = { axSend: async (...a) => { calls.push(a); return a.length > 3 ? { tx: TX } : { repeat: true, txHash: H, err: "Not sent: you sent this same transfer (1 ETH to " + TO + ") before and it MAY have gone out: Ethereum transaction " + H + "." }; } };
+  // the review is confirmed, the second confirmation (naming the earlier transaction) is closed
+  u = ui(true); u.confirm = async (title, text, ok) => { u.said.push(["confirm", title, ok, text]); return title !== "Send it AGAIN?"; };
+  assert.equal(await AX.Act.sendGo(api, u, "eth", ETH, TO, "1", "0.0004"), null, "closed: nothing more is sent");
+  assert.ok(u.said.find((x) => x[1] === "Send it AGAIN?")[3].endsWith("Earlier transaction:\n" + H), "the earlier transaction whole");
+  assert.deepEqual(calls, [["eth", TO, "1"]]);
+  assert.equal(u.said.filter((x) => x[0] === "confirm").map((x) => x[1]).pop(), "Send it AGAIN?");
+  u = ui(true); calls.length = 0; await AX.Act.sendGo(api, u, "eth", ETH, TO, "1", "0.0004");
+  assert.deepEqual(calls, [["eth", TO, "1"], ["eth", TO, "1", H]], "sent again only against that transaction, named in full");
+  assert.ok(u.said[u.said.length - 1][0].endsWith("Transaction " + TX));
+});
+test("Activity: a taker's lock my market did not answer is a row of the one list: the engine's reason, when it refunds, the hashlock whole", async () => {
+  const ctx = Object.assign({ console, setTimeout, setImmediate, Promise, DexCore: C, localStorage: { getItem: () => null, setItem() {} }, document: { getElementById: () => null, querySelectorAll: () => [] } }, require("./i18n-plain.cjs").globals());
+  ctx.window = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, "../renderer/dexicon-ax.js"), "utf8"), ctx);
+  const M = ctx.DexAx, h = "0x" + "8b".repeat(32), d = { hash: h, reason: "Not answered: this lock pays 20 USDT for 5000 MINIMA (0.004 each), above this maker's bids", firstAt: 4000, refundMs: Date.now() + 3600000, latest: false };
+  M.init({ api: { axStatus: async () => ({ ready: true, currency: "minima" }), axSwaps: async () => [], axDeclines: async () => [d], axMarketHistory: async () => ({}), axWallet: async () => null }, running: () => true, repaintStrip() {}, redraw() {} });
+  M.shared(true); for (let i = 0; i < 8; i++) await new Promise((r) => setImmediate(r));
+  const items = M.activityItems();
+  assert.deepEqual(items.map((x) => [x.key, x.ts, x.pending, x.tag]), [["axd:" + h, 4000, false, "ATOMIX · USDT ⇄ MINIMA"]]);
+  assert.ok(items[0].html.includes("Not answered: the taker&#39;s lock refunds to them at about ") && items[0].html.includes("above this maker&#39;s bids"), items[0].html);
+  assert.ok(items[0].html.includes('data-copy="' + h + '"') && items[0].html.includes(">" + h + "<"), "the hashlock whole, click to copy");
+});

@@ -6135,3 +6135,27 @@
   "This data folder was last used by {name} {was}. This copy is {mine}, which is older and can damage what the newer one wrote. The node was not started and nothing was changed. Open {name} {was} or newer. To go back to this older version on purpose, quit the app, delete the file {file} and open this copy again. This copy is at {exe}",
   "This data folder was last used by {name} {was}. This copy is {mine}, which is older and can damage what the newer one wrote. The node was not started and nothing was changed. Open {name} {was} or newer. To go back to this older version on purpose, quit the app, delete the file {file} and open this copy again."
 ] });
+// 0.20.06 (AtomiX engine 0.1.88): a market withdrawn by the user, takers' locks not answered, a wallet transfer sent again; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Withdrawn by you: press Publish to bring it back. AtomiX does not publish it again by itself.": "Снят вами: нажмите «Опубликовать», чтобы вернуть его. AtomiX сам его снова не опубликует.",
+  "Market withdrawn: your offer leaves the book within about a block, and stays off until you press Publish. A take already in flight still settles.": "Рынок снят: ваше предложение уйдёт из книги заявок примерно за один блок и останется снятым, пока вы не нажмёте «Опубликовать». Уже начатое исполнение всё равно будет рассчитано.",
+  "Not answered: the taker's lock refunds to them at about {time}.": "Без ответа: блокировка тейкера сама вернётся к нему примерно в {time}.",
+  "Not answered: the taker's lock refunds to them at {time} at the latest.": "Без ответа: блокировка тейкера сама вернётся к нему не позже {time}.",
+  "Not answered: the taker's lock refunded to them at about {time}.": "Без ответа: блокировка тейкера сама вернулась к нему примерно в {time}.",
+  "Not answered: the taker's lock refunded to them at {time} at the latest.": "Без ответа: блокировка тейкера сама вернулась к нему не позже {time}.",
+  "Send it AGAIN?": "Отправить ЕЩЁ РАЗ?",
+  "{err}\n\nEarlier transaction:\n{tx}": "{err}\n\nПредыдущая транзакция:\n{tx}",
+  "Send again": "Отправить ещё раз",
+  "The send of {amt} {sym} was NOT made: {err}": "Отправка {amt} {sym} НЕ выполнена: {err}"
+}, { review: [
+  "Withdrawn by you: press Publish to bring it back. AtomiX does not publish it again by itself.",
+  "Market withdrawn: your offer leaves the book within about a block, and stays off until you press Publish. A take already in flight still settles.",
+  "Not answered: the taker's lock refunds to them at about {time}.",
+  "Not answered: the taker's lock refunds to them at {time} at the latest.",
+  "Not answered: the taker's lock refunded to them at about {time}.",
+  "Not answered: the taker's lock refunded to them at {time} at the latest.",
+  "Send it AGAIN?",
+  "{err}\n\nEarlier transaction:\n{tx}",
+  "Send again",
+  "The send of {amt} {sym} was NOT made: {err}"
+] });

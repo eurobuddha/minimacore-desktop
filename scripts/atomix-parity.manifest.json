@@ -2,11 +2,11 @@
   "_comment": "Digests of the atomix files copied verbatim from the donor. Regenerate ONLY with `node scripts/vendored-manifest.cjs atomix --update` beside a deliberate re-copy. Desktop-only code belongs in main/atomix/loader.js or main/atomix.js.",
   "donor": {
     "root": "mds/atomix-mds",
-    "version": "0.1.82",
+    "version": "0.1.88",
     "branch": "security/2026-11-07",
-    "gitSha": "9de9f2e3cafb98cfd5226922c71a479de0231c5d"
+    "gitSha": "505d7ad5eb92a0749818a95d78be27967162ea46"
   },
-  "digest": "3509068c4767ea6f6dbe3909551432de2ce01687034184a3b680fcc6b2bc9d43",
+  "digest": "cb7a332283d09f4e9b585a329b928fafaa87d5108d0a766dc3ad435a4b4d3b32",
   "files": {
     "lib/rhino_shim.js": {
       "sha256": "3c836294a244afb5198002dcdce2c569eb166300553cb1ba60fb5b56209a487b",
@@ -81,28 +81,28 @@
       "bytes": 8157
     },
     "lib/ethrpc.js": {
-      "sha256": "83604c8f5a46d63f59d4cada7befa526f83f5dc07e61203c4ed4700d651d7f9f",
-      "bytes": 7245
+      "sha256": "49726a331deaa7217a97ca4d526e703e3448cdf5af82f03f0e269584533fdd0d",
+      "bytes": 8473
     },
     "lib/ethtx.js": {
-      "sha256": "65a9d6fdbe00b3ffa8c56fe80cd80431651cd940962a5ccd2c0b845a9d4f5b46",
-      "bytes": 10443
+      "sha256": "55c91a306098ac6f1e8bbf37792728928251398cd64d07cce4720ae6eaf04f09",
+      "bytes": 20877
     },
     "lib/ethops.js": {
       "sha256": "185c7ac1da259f20e49347cc71fd12fa99d2107c7c79ce3ba4af8b6468a2fe0b",
       "bytes": 7050
     },
     "lib/swapdb.js": {
-      "sha256": "51845a166dd8354a526a57c8af276c3ae6b8984041f7659c819c5763bfc350d7",
-      "bytes": 23349
+      "sha256": "633c37fce5dd3db52e3e291982c7cfc05fdabd4d0f7cd7e73253853957ab309a",
+      "bytes": 23758
     },
     "lib/htlc.js": {
       "sha256": "52a194cd855d4b29ed729c6e13fcfdec84b9eedf57269a661ec012a7981232cf",
       "bytes": 47008
     },
     "lib/order.js": {
-      "sha256": "00330e39417c8b047b228d0280ebd1be2dd6142f6cb9a5c0ea82f292601f386c",
-      "bytes": 13560
+      "sha256": "d14d5602dab7f65ccae937f8e8d76490cb42125009359028bf524b6325b88717",
+      "bytes": 16408
     },
     "lib/prng.js": {
       "sha256": "85d34716618c09824a62ab64a5083df1f96094cf6e8218630d1dcf429cd90d9c",
@@ -117,24 +117,24 @@
       "bytes": 8041
     },
     "lib/settle.js": {
-      "sha256": "8b61824893fc857e21e5964b7643392cbb30c56e47a9b82f6492b11caf3def56",
-      "bytes": 66041
+      "sha256": "844d1f835e5280055fa9fb6433bab98cfdfbb78719d8ccf0ea88ec3b5ec47f98",
+      "bytes": 66286
     },
     "lib/orderbook.js": {
-      "sha256": "a4acef5c07a2ad7712ed689a25a42db32eb176f5753a69bd13a9be768e807b5f",
-      "bytes": 9507
+      "sha256": "de642a4541c60c22e0a772617c6b879fc6714f4d06320a3107f00ff4ce7fa36c",
+      "bytes": 9658
     },
     "lib/peg.js": {
-      "sha256": "ffd498fb8f14212b5b8ed40af15eceba86dcbc98d3c4dbd2a5d9e9425234d201",
-      "bytes": 13838
+      "sha256": "5ef239f802e434461fd3b735b9a851b7bb2909118afd75a40dd0f005f3c16710",
+      "bytes": 14373
     },
     "lib/responder.js": {
-      "sha256": "f20c7d39c6d0e6137033c8fe18c9e4e4e39c4edf64df2caead5edc16a734e3f3",
-      "bytes": 43857
+      "sha256": "1482e94bd773468b605180c4d4342ad5706f0a78b487ea555089c8964d25f4b8",
+      "bytes": 68244
     },
     "lib/maker.js": {
-      "sha256": "b656c52b517d629d515a58060081d5d170afbf8acab2d5d2cdf31851e281ed48",
-      "bytes": 20415
+      "sha256": "e5a8740a6f42d66f922e1068dd67a8d8ae102ab3589785944ea64c7e7a87ab68",
+      "bytes": 33288
     },
     "lib/take.js": {
       "sha256": "14064549dcd4cc2041e15e10c0287954097b5384c0bdc3b194f9ce2a39e8524c",
@@ -161,8 +161,8 @@
       "bytes": 12294
     },
     "lib/wallet.js": {
-      "sha256": "2b32db01dad897ec7998e3896b44ce174dce49c2434b8a127230fb4e5c14eb79",
-      "bytes": 4230
+      "sha256": "303f6c9b19d0b87e0c0bfb1e83c00984bc75c2604303b0cc4794a03e79e42238",
+      "bytes": 5770
     },
     "lib/inspect.js": {
       "sha256": "3f1e5b0add8602c3f423e8e3871bfb082e498b5a3fa9803617b60b97d80bbf28",

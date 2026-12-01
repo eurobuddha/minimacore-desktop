@@ -620,14 +620,15 @@
         });
     }
 
-    /** The tx hash of my own Ethereum lock: EV_STARTED (initiator) or EV_CPSENT (responder) on an "ETH:" token.
+    /** The tx hash of my own Ethereum lock: EV_STARTED (initiator), EV_CPSENT (responder) or, 0.1.83, the newest
+     *  EV_CPTRY (a responder broadcast whose answer was lost) on an "ETH:" token.
      *  null if none was ever recorded (newContract threw, or the answer was lost). */
     function ethLockTx(hash, cb) {
         DB.getEvents(hash, function (e, evs) {
             if (e || !evs) return cb(null);
             for (var i = 0; i < evs.length; i++) {
                 var r = evs[i];
-                if ((r.event === DB.EV_STARTED || r.event === DB.EV_CPSENT) && r.token && String(r.token).indexOf('ETH') === 0
+                if ((r.event === DB.EV_STARTED || r.event === DB.EV_CPSENT || r.event === DB.EV_CPTRY) && r.token && String(r.token).indexOf('ETH') === 0
                     && /^0x[0-9a-f]{64}$/i.test(String(r.note || ''))) return cb(r.note);
             }
             cb(null);
@@ -705,7 +706,7 @@
             // ETH_BUSY (the cross-instance lock deferred us) provably did NOT broadcast → clear the retry stamp so
             // the NEXT poll retries promptly instead of waiting out ETH_RETRY_SECS. Confirmed on-chain, not here.
             ops().withdraw(cid, secret, function (e) {
-                if (e && e.busy) delete ethAttempt[key]; delete inflight[key];
+                if (e && (e.busy || e.gap)) delete ethAttempt[key]; delete inflight[key];   // 0.1.84: ETH_GAP signed nothing either
                 if (e && e.feeRefused) return feeRefused('withdraw', key, hash, e, next);
                 if (!e && sw) return markSecretOut(sw, hash, next);   // R3-1: only once it was really broadcast
                 next();
@@ -717,7 +718,7 @@
         if (!ethRetryDue(key) || inflight[key]) return next();
         inflight[key] = true; markEthAttempt(key);
         ops().refund(cid, function (e, tx) {
-            if (e && e.busy) delete ethAttempt[key];
+            if (e && (e.busy || e.gap)) delete ethAttempt[key];   // 0.1.84: ETH_GAP signed nothing either: retried on the next poll
             delete inflight[key];
             if (e && e.feeRefused) return feeRefused('refund', key, hash, e, next);
             if (e || !tx) return next();

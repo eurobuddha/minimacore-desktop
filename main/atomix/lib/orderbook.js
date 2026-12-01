@@ -22,6 +22,8 @@
         order.cid = me.publicId();
         order.ka = O.KEEPALIVE_SECS;   // 0.1.76: the cadence this maker promises; takers drop the order once it lapses
         order.asksNeedHtlc13 = !!AX.htlc.ETH_FIRST_PAUSED;   // review 7 Nov (HTLC v1.3): asks go out as bal.m13, v1.3 takers only
+        // 0.1.83: clean decimal prices, in place, so the order the maker keeps answering against IS the one signed here
+        O.cleanPrices(order);
         var msg = H.utf8(O.canonicalJson(order));
         var sig = S.signDetached(msg, me.signSk);
         var state = { '1': '0x' + H.to(me.signPk), '2': '0x' + H.to(sig), '99': '0x' + H.to(msg) };

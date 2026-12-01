@@ -157,6 +157,12 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   const HIDE_ASK = (maker) => I18N.t("This only removes the card from Swap and Activity. If any funds were locked on-chain they still refund by themselves at the timelock: hiding doesn't touch them. {maker}", { maker: (maker ? I18N.t("It stays in History with Check now and Unhide; your own lock returns by itself after its timelock.") : I18N.t("It stays in History, with Check now, Refund now and Unhide.")) });
   /** History (0.18.132): every finished swap AND every hidden one, finished or not. A hidden swap that still needs the
    *  app running or the user's attention is always reachable here, with Check now, Refund now and Unhide. */
+  /** 0.20.06 (engine 0.1.83+): a taker's lock my market did not answer (main: declines()): when it refunds to the taker by itself. */
+  function notAnsweredLine(d, now) {
+    const time = new Date(Number(d.refundMs)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), past = Number(d.refundMs) <= now;
+    return d.latest ? (past ? I18N.t("Not answered: the taker's lock refunded to them at {time} at the latest.", { time }) : I18N.t("Not answered: the taker's lock refunds to them at {time} at the latest.", { time }))
+      : (past ? I18N.t("Not answered: the taker's lock refunded to them at about {time}.", { time }) : I18N.t("Not answered: the taker's lock refunds to them at about {time}.", { time }));
+  }
   const historyList = (swaps, hidden) => (swaps || []).filter((x) => terminal(x) || hidden.has(x.hash)).sort((a, b) => (terminal(a) - terminal(b)) || (b.created - a.created));
   /** not finished: neither complete nor refunded (a swap in ERROR may still hold a lock; one that never locked holds nothing) */
   const unfinished = (swaps) => (swaps || []).filter((s) => s.status !== "COMPLETE" && s.status !== "REFUNDED" && s.neverLocked == null);
@@ -193,7 +199,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   function makerLive(mc, book) {
     if (!mc && !book) return null;
     const mine = book ? (book.bids || []).concat(book.asks || []).some((r) => r.mine) : false, st = (mc && mc.state) || {};
-    return mine && !st.withdrawn;
+    return mine && !st.withdrawn && !(mc && mc.userOff);
   }
 
   // ---- the maker's order editor (the panel's axWireMakerEditor; AtomiX editOrderDialog) ----
@@ -257,8 +263,9 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   function offerState(mc, book, src) {
     const c = (mc && mc.cfg) || {}, st = (mc && mc.state) || {}, man = (mc && mc.manual) || {}, rows = [];
     for (const [side, name] of [["asks", I18N.N_("ASK")], ["bids", I18N.N_("BID")]]) for (const r of (book && book[side]) || []) if (r.mine) rows.push(I18N.t(name) + "  " + fmtPx(r.p) + "   " + abbrev(r.cap));
-    const set = c.step > 0 || (man.bids || []).length > 0 || (man.asks || []).length > 0, live = rows.length > 0 && !st.withdrawn;
-    return { live, rows: live ? rows : [], text: !mc ? "…" : st.withdrawn ? I18N.t("Withdrawn: your offer is off the book, or leaving it within about a block.") : live ? I18N.t("Live{src} · kept on the book while this app and the node run.", { src: (c.pegEnable ? (" " + I18N.t("· pegged to {src}", { src: src })) : "") })
+    // 0.20.06 (engine 0.1.86): withdrawn with the user's own button: never live, whatever the book still shows, until Publish
+    const userOff = !!(mc && mc.userOff), set = c.step > 0 || (man.bids || []).length > 0 || (man.asks || []).length > 0, live = rows.length > 0 && !st.withdrawn && !userOff;
+    return { live, rows: live ? rows : [], text: !mc ? "…" : userOff ? I18N.t("Withdrawn by you: press Publish to bring it back. AtomiX does not publish it again by itself.") : st.withdrawn ? I18N.t("Withdrawn: your offer is off the book, or leaving it within about a block.") : live ? I18N.t("Live{src} · kept on the book while this app and the node run.", { src: (c.pegEnable ? (" " + I18N.t("· pegged to {src}", { src: src })) : "") })
       : set ? I18N.t("Saved, not on the book. Publish puts it there.") : I18N.t("Off — edit your order, then Publish."), ago: mc && mc.lastPublishMs ? mc.lastPublishMs : 0 };
   }
   /** An OTC deal's state in words (OtcTab.dealStatus). */
@@ -372,7 +379,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     },
     /** Save & publish: Enabled off withdraws (axMakerWithdraw); else axMakerSave(cfg, manual). form = makerForm(…). */
     async makerSave(api, ui, form) {
-      if (form.withdraw) { const r = await api.axMakerWithdraw().catch(fail); ui.say(r && r.err ? I18N.t("Your market was NOT withdrawn: {err}. It may still be on the book.", { err: mx(r.err) }) : I18N.t("Market withdrawn: your offer leaves the book within about a block. A take already in flight still settles."), r && r.err ? "error" : "note"); return r; }
+      if (form.withdraw) { const r = await api.axMakerWithdraw().catch(fail); ui.say(r && r.err ? I18N.t("Your market was NOT withdrawn: {err}. It may still be on the book.", { err: mx(r.err) }) : I18N.t("Market withdrawn: your offer leaves the book within about a block, and stays off until you press Publish. A take already in flight still settles."), r && r.err ? "error" : "note"); return r; }
       const r = await api.axMakerSave(form.cfg, form.manual).catch(fail);
       if (r && !r.err && r.live === false) { ui.say(mx(r.note), "error"); return r; }   // engine 0.1.75: every level under $5, nothing published
       ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your order was NOT saved and NOT published: {err}", { err: mx(r.err) }) : I18N.t("Your order was SAVED but is not on the book yet: {err}.{retry} To stop that, withdraw the market.", { err: mx(r.err), retry: RETRY })) : I18N.t("Your order was saved and sent to the book. Nothing is traded yet: it trades when someone takes a level.") + floorSaid(r), r && r.err ? "error" : "note");
@@ -381,7 +388,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     async makerWithdraw(api, ui) {
       if (!await ui.confirm(I18N.t("Withdraw your market?"), I18N.t("Your order is tombstoned so peers stop trading against it."), "Withdraw")) return null;
       const r = await api.axMakerWithdraw().catch(fail);
-      ui.say(r && r.err ? I18N.t("Your market was NOT withdrawn: {err}. It may still be on the book.", { err: mx(r.err) }) : I18N.t("Market withdrawn: your offer leaves the book within about a block. A take already in flight still settles."), r && r.err ? "error" : "note");
+      ui.say(r && r.err ? I18N.t("Your market was NOT withdrawn: {err}. It may still be on the book.", { err: mx(r.err) }) : I18N.t("Market withdrawn: your offer leaves the book within about a block, and stays off until you press Publish. A take already in flight still settles."), r && r.err ? "error" : "note");
       return r;
     },
     // ---- OTC: the panel's four calls. side is the LP's side: "SELL" = the LP sells (you buy), "BUY" = the LP buys (you sell) ----
@@ -430,8 +437,15 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     async sendGo(api, ui, asset, from, to, amt, fee) {
       const rv = sendReview(asset, from, to, amt, fee);
       if (!await ui.confirm(rv.title, rv.text, rv.ok)) return null;
-      const r = await api.axSend(asset, to, amt).catch(fail), sym = asset === "eth" ? "ETH" : "USDT";
-      if (r && r.err) ui.say(I18N.t("The send of {amt} {sym} was not confirmed as sent: {err}. Look at this address on an Ethereum explorer before sending again: a transaction may have gone out.", { amt: amt, sym: sym, err: mx(r.err) }), "error");
+      let r = await api.axSend(asset, to, amt).catch(fail);
+      const sym = asset === "eth" ? "ETH" : "USDT";
+      // 0.20.06: the same transfer after one that MAY have gone out: a second, explicit confirmation naming that transaction in full
+      if (r && r.repeat) {
+        if (!await ui.confirm(I18N.t("Send it AGAIN?"), I18N.t("{err}\n\nEarlier transaction:\n{tx}", { err: mx(r.err), tx: r.txHash || "" }), I18N.t("Send again"))) return null;
+        r = await api.axSend(asset, to, amt, r.txHash || "").catch(fail);
+      }
+      if (r && r.notSent) ui.say(I18N.t("The send of {amt} {sym} was NOT made: {err}", { amt: amt, sym: sym, err: mx(r.err) }), "error");   // provably nothing went out (engine 0.1.83+)
+      else if (r && r.err) ui.say(I18N.t("The send of {amt} {sym} was not confirmed as sent: {err}. Look at this address on an Ethereum explorer before sending again: a transaction may have gone out.", { amt: amt, sym: sym, err: mx(r.err) }), "error");
       else ui.say(I18N.t("Sent {amt} {sym}. It is final once Ethereum confirms it. Transaction {tx}", { amt: amt, sym: sym, tx: (r && r.tx) }), "note");
       return r;
     },
@@ -450,7 +464,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   /** One at a time (0.18.118): while fn runs, a second call does nothing. For the money actions that had no
    *  in-flight state of their own: a double click on Refund now or on a wallet action started it twice. */
   function oneAtATime() { let on = false; return async (fn) => { if (on) return; on = true; try { return await fn(); } finally { on = false; } }; }
-  const core = { oneAtATime, MXUSD, ccyName, ccyOf, mx, tok, fmtPx, abbrev, cut, ax6, cleanNum, coinAmount, slipOf, roleLabel, terminal, bestLine, review, takeResult, prelock, stages, swapItem, HIDE_ASK, launch, makerLive, historyList, unfinished, sweepLines, stoppedNote, RUNGS, clampLevels, ladderPrices, rungSize, lpPick, makerForm, ladderSummary, midLine, offerState, COIN_CAP, coinWarn, dealStatus, dealCanAct, termsProblem, CSV_COLS, csv, sendReview, haltCard, offline };
+  const core = { oneAtATime, MXUSD, ccyName, ccyOf, mx, tok, fmtPx, abbrev, cut, ax6, cleanNum, coinAmount, slipOf, roleLabel, terminal, bestLine, review, takeResult, prelock, stages, swapItem, HIDE_ASK, launch, makerLive, historyList, unfinished, sweepLines, stoppedNote, RUNGS, clampLevels, ladderPrices, rungSize, lpPick, makerForm, ladderSummary, midLine, offerState, notAnsweredLine, COIN_CAP, coinWarn, dealStatus, dealCanAct, termsProblem, CSV_COLS, csv, sendReview, haltCard, offline };
   if (typeof document === "undefined") return Object.assign({ Act }, core);
 
   // ======================================================================== the screens
@@ -495,17 +509,17 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     D.repaintStrip();
     if (!S.st.ready) return;
     if (!D.running()) { const sw = await api().axSwaps().catch(() => null); if (sw) S.swaps = sw; return; }   // the engine's own store: what is unfinished is known with the node off
-    const want = { swaps: () => api().axSwaps() };
+    const want = { swaps: () => api().axSwaps(), declines: () => api().axDeclines() };
     if (tab !== "shared") { want.book = () => api().axBook(); want.mc = () => api().axMakerCfg(); }   // a book scan is slow: only where a book is shown
     if (tab === "market" || tab === "shared") want.mh = () => api().axMarketHistory();
     if (tab === "otc") want.otc = () => api().axOtc();
-    const keys = Object.keys(want), got = await Promise.allSettled(keys.map((k) => want[k]()));
+    const keys = Object.keys(want), got = await Promise.allSettled(keys.map((k) => Promise.resolve().then(want[k])));   // one read that throws never stops the others (0.20.06)
     keys.forEach((k, i) => { if (got[i].status === "fulfilled") S[k] = got[i].value; });
     const ml = makerLive(S.mc, S.book); if (tab !== "shared" && ml != null) pref("dexicon_ax_market_live", ml || (S.otc && S.otc.myOffer && S.otc.myOffer.enable) ? "1" : "0");
     api().axWallet().then((w) => { if (w) { S.wallet = w; S.bals = w.bals; paint(); } }).catch(() => {});
   }
   function onUpdate() { if (S.upd || !D) return; S.upd = setTimeout(() => { S.upd = null; if (onShared() && D.where().shown) load("shared").then(paint, paint); else if (visible()) load(S.tab).then(paint, paint); else api().axStatus().then((s) => { if (s) { S.st = s; D.repaintStrip(); } }).catch(() => {}); }, 400); }
-  function reset() { Object.assign(S, { st: { ready: false }, book: null, swaps: null, bals: null, wallet: null, mc: null, mh: null, otc: null, typed: null, said: null, answers: {}, at: 0 }); const b = body(); if (b) { b.innerHTML = ""; delete b.dataset.tab; } }
+  function reset() { Object.assign(S, { st: { ready: false }, book: null, swaps: null, declines: null, bals: null, wallet: null, mc: null, mh: null, otc: null, typed: null, said: null, answers: {}, at: 0 }); const b = body(); if (b) { b.innerHTML = ""; delete b.dataset.tab; } }
 
   // ---- what stands above every screen of the room ----
   function banners() {
@@ -886,7 +900,11 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   const axSide = (x) => [tok(x.selltoken), tok(x.buytoken)].find((t) => t === "MINIMA" || t === "MxUSD") || ccy();
   function activityItems() {
     if (!up()) return [];
-    return (S.swaps || []).filter((x) => !S.hidden.has(x.hash)).map((x) => ({ kind: "atomix", key: "ax:" + x.hash, ts: Number(x.created) || 0, block: 0, pending: !terminal(x), tag: tr("ATOMIX · USDT ⇄ {c}", { c: esc(axSide(x)) }), html: swapCard(x, true) }));
+    const now = Date.now();
+    return (S.swaps || []).filter((x) => !S.hidden.has(x.hash)).map((x) => ({ kind: "atomix", key: "ax:" + x.hash, ts: Number(x.created) || 0, block: 0, pending: !terminal(x), tag: tr("ATOMIX · USDT ⇄ {c}", { c: esc(axSide(x)) }), html: swapCard(x, true) }))
+      // 0.20.06: a taker's lock my market did not answer: the engine's reason, when it refunds to the taker, the hashlock whole
+      .concat((S.declines || []).map((d) => ({ kind: "atomix", key: "axd:" + d.hash, ts: Number(d.firstAt) || 0, block: 0, pending: false, tag: tr("ATOMIX · USDT ⇄ {c}", { c: esc(ccy()) }),
+        html: `<div class="dx-card"><div class="ax-line">${esc(notAnsweredLine(d, now))}</div>${d.reason ? `<div class="ax-dim">${esc(mx(d.reason))}</div>` : ""}<div class="dx-addr" data-copy="${esc(d.hash)}" title="${th("Click to copy")}">${esc(d.hash)}</div></div>` })));
   }
   /** AtomiX's rows of History's ONE list (0.19.404; dexicon-ui.js mixes them by time with DexCore.activityMix): historyList, every
    *  finished swap and every hidden one (a hidden swap not finished is pending, and keeps Check now, Refund now and Unhide). */

@@ -1015,6 +1015,7 @@ ipcMain.handle("mcd:axQuote", (_e, sell, amount, slip) => atomix.quote(sell, amo
 ipcMain.handle("mcd:axSwapPreview", (_e, sell, amount, slip) => atomix.swapPreview(sell, amount, slip));
 ipcMain.handle("mcd:axSwap", (_e, quoteId) => atomix.swapExecute(quoteId));
 ipcMain.handle("mcd:axSwaps", () => atomix.swaps());
+ipcMain.handle("mcd:axDeclines", () => atomix.declines());   // 0.20.06: takers' locks this maker did not answer
 ipcMain.handle("mcd:axRefundNow", (_e, hash) => atomix.refundNow(hash));
 ipcMain.handle("mcd:axExportSwaps", () => atomix.exportSwaps());
 ipcMain.handle("mcd:axInspect", (_e, hash) => atomix.inspect(hash));
@@ -1023,7 +1024,8 @@ ipcMain.handle("mcd:axWallet", () => atomix.wallet());
 ipcMain.handle("mcd:axCoins", () => atomix.coins());
 ipcMain.handle("mcd:axSendMax", (_e, asset) => atomix.sendMax(asset));
 ipcMain.handle("mcd:axSendReview", (_e, asset, to, amt) => atomix.sendReview(asset, to, amt));
-ipcMain.handle("mcd:axSend", (_e, asset, to, amt) => atomix.sendExecute(asset, to, amt));
+// confirmRepeat (0.20.06): the hash of an earlier attempt of the SAME transfer that MAY have gone out, confirmed by the user
+ipcMain.handle("mcd:axSend", (_e, asset, to, amt, confirmRepeat) => atomix.sendExecute(asset, to, amt, typeof confirmRepeat === "string" ? confirmRepeat.slice(0, 70) : undefined));
 ipcMain.handle("mcd:axMakerCfg", () => atomix.makerCfg());
 ipcMain.handle("mcd:axMakerPreview", (_e, cfg, manual) => atomix.makerPreview(cfg, manual));
 ipcMain.handle("mcd:axMakerSave", (_e, cfg, manual) => atomix.makerSave(cfg, manual));
@@ -1100,7 +1102,7 @@ ipcMain.handle("mcd:ewAddToken", (_e, addr) => ethwallet.addToken(addr));
 ipcMain.handle("mcd:ewRemoveToken", (_e, addr) => ethwallet.removeToken(addr));
 ipcMain.handle("mcd:ewSendMax", (_e, asset) => ethwallet.sendMax(asset));
 ipcMain.handle("mcd:ewSendReview", (_e, asset, to, amt) => ethwallet.sendReview(asset, to, amt));
-ipcMain.handle("mcd:ewSend", (_e, asset, to, amt, tier) => ethwallet.sendExecute(asset, to, amt, tier));
+ipcMain.handle("mcd:ewSend", (_e, asset, to, amt, tier, confirmRepeat) => ethwallet.sendExecute(asset, to, amt, tier, typeof confirmRepeat === "string" ? confirmRepeat.slice(0, 70) : undefined));
 // The key leaves the main process only after the typed phrase and, on a Mac with Touch ID, the system's own prompt (0.19.108).
 ipcMain.handle("mcd:ewExportKey", (_e, typed) => ethwallet.exportKeyGated(typed, systemCheck));
 ipcMain.handle("mcd:ewSwaps", () => ethwallet.swapsInFlight());

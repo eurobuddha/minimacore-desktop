@@ -3947,8 +3947,13 @@ async function ewConfirmSend(b, cur, r) {
     buttons: [{ label: I18N.t("Cancel"), v: null }, { label: I18N.t("Send"), on: async (_root, close) => {
       if (sending) return; sending = true;
       toast(I18N.t("Broadcasting…"));
-      const s = await AppsAct.eth.send(api, cur.key, r.to, r.amt, tier);
+      let s = await AppsAct.eth.send(api, cur.key, r.to, r.amt, tier);
       close();
+      // 0.20.06: the same transfer after one that MAY have gone out: a second, explicit confirmation naming that transaction in full
+      if (s && s.repeat) {
+        if (!await showConfirm(I18N.t("Send it AGAIN?"), I18N.t("{err}\n\nEarlier transaction:\n{tx}", { err: MainSaid.say(s.err), tx: s.txHash || "" }), I18N.t("Send again"), true)) return;
+        s = await AppsAct.eth.send(api, cur.key, r.to, r.amt, tier, s.txHash || "");
+      }
       // uncertain = the broadcast may or may not have gone out: never said as sent, never as a clean failure
       if (s && s.uncertain) appDlg({ title: I18N.t("Not confirmed"), body: `<p>${esc(s.err)}</p><p>${th("Do not send it again until its outcome is checked.")}</p>`, buttons: [{ label: I18N.t("Close"), v: null }, { label: I18N.t("View address on Etherscan"), on: () => ewOpen(EW_ETHERSCAN + "address/" + b.address) }] });
       else if (!s || s.err) toast(I18N.t("Send failed: {err}", { err: ((s && s.err) || "no answer") }), "warn");

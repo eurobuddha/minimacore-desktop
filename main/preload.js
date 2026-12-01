@@ -249,6 +249,7 @@ contextBridge.exposeInMainWorld("mcd", {
   axSwapPreview: (sell, amount, slip) => ipcRenderer.invoke("mcd:axSwapPreview", sell, amount, slip),
   axSwap: (quoteId) => ipcRenderer.invoke("mcd:axSwap", quoteId),
   axSwaps: () => ipcRenderer.invoke("mcd:axSwaps"),
+  axDeclines: () => ipcRenderer.invoke("mcd:axDeclines"),
   axRefundNow: (hash) => ipcRenderer.invoke("mcd:axRefundNow", hash),
   axExportSwaps: () => ipcRenderer.invoke("mcd:axExportSwaps"),
   axInspect: (hash) => ipcRenderer.invoke("mcd:axInspect", hash),
@@ -257,7 +258,7 @@ contextBridge.exposeInMainWorld("mcd", {
   axCoins: () => ipcRenderer.invoke("mcd:axCoins"),
   axSendMax: (asset) => ipcRenderer.invoke("mcd:axSendMax", asset),
   axSendReview: (asset, to, amt) => ipcRenderer.invoke("mcd:axSendReview", asset, to, amt),
-  axSend: (asset, to, amt) => ipcRenderer.invoke("mcd:axSend", asset, to, amt),
+  axSend: (asset, to, amt, confirmRepeat) => ipcRenderer.invoke("mcd:axSend", asset, to, amt, confirmRepeat),
   axMakerCfg: () => ipcRenderer.invoke("mcd:axMakerCfg"),
   axMakerPreview: (cfg, manual) => ipcRenderer.invoke("mcd:axMakerPreview", cfg, manual),
   axMakerSave: (cfg, manual) => ipcRenderer.invoke("mcd:axMakerSave", cfg, manual),
@@ -280,7 +281,7 @@ contextBridge.exposeInMainWorld("mcd", {
   ewRemoveToken: (addr) => ipcRenderer.invoke("mcd:ewRemoveToken", addr),
   ewSendMax: (asset) => ipcRenderer.invoke("mcd:ewSendMax", asset),
   ewSendReview: (asset, to, amt) => ipcRenderer.invoke("mcd:ewSendReview", asset, to, amt),
-  ewSend: (asset, to, amt, tier) => ipcRenderer.invoke("mcd:ewSend", asset, to, amt, tier),
+  ewSend: (asset, to, amt, tier, confirmRepeat) => ipcRenderer.invoke("mcd:ewSend", asset, to, amt, tier, confirmRepeat),
   ewExportKey: (typed) => ipcRenderer.invoke("mcd:ewExportKey", typed),   // the typed phrase; the main process checks it and asks the system where it can
   ewSwaps: () => ipcRenderer.invoke("mcd:ewSwaps"),   // AtomiX swaps in flight on this same address: { known, swaps }
   ewSetRpc: (url) => ipcRenderer.invoke("mcd:ewSetRpc", url),

@@ -26,7 +26,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
       if (own && to && to.toLowerCase() === String(own).toLowerCase()) return Promise.resolve({ err: I18N.t("That's your own address") });
       return api.ewSendReview(asset, to, amt).then(function (r) { return r && !r.err ? Object.assign({}, r, { to: to, amt: amt }) : (r || { err: I18N.t("No answer") }); }, errOf);
     },
-    send: function (api, asset, to, amt, tier) { return api.ewSend(asset, to, amt, tier).catch(errOf); },
+    send: function (api, asset, to, amt, tier, confirmRepeat) { return (confirmRepeat == null ? api.ewSend(asset, to, amt, tier) : api.ewSend(asset, to, amt, tier, confirmRepeat)).catch(errOf); },   // confirmRepeat (0.20.06): a repeat confirmed against that transaction
     addToken: function (api, addr) { return api.ewAddToken(text(addr)).catch(errOf); },
     removeToken: function (api, addr) { return api.ewRemoveToken(addr).catch(function () {}); },
     setRpc: function (api, url) { return api.ewSetRpc(text(url)).catch(errOf); },

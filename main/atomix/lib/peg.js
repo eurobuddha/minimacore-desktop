@@ -111,9 +111,13 @@
         p.buy = 0; p.sell = 0;                                        // re-derived from the fresh levels
         O.sanitizePair(p);                                           // drops any bid a huge step pushed ≤ 0
         if (!p.asks.length && !p.bids.length) return { result: PEG_STALE };
-        appliedMid = m;
+        // 0.1.85 (third review of 0.1.84): appliedMid is NOT moved here. It is the mid of the order takers can trade, so
+        // only a confirmed publish moves it (commitApplied): a publish that failed after a move over JUMP_FRACTION used
+        // to clear pegOutdated while the old order still answered at the old price (also a host's ladder preview did).
         return { result: stale ? PEG_WIDE : PEG_APPLIED, mid: m, wide: stale };
     }
+    /** The order priced off `mid` is now the published one (maker, after a confirmed publish). */
+    function commitApplied(mid) { if (mid > 0) appliedMid = mid; }
 
     /**
      * Should the maker republish NOW (vs waiting the keep-alive interval)? cfg adds {reprice, lastMid, withdrawn,
@@ -199,7 +203,7 @@
         PEG_OFF: PEG_OFF, PEG_APPLIED: PEG_APPLIED, PEG_STALE: PEG_STALE, PEG_WIDE: PEG_WIDE,
         FRESH_MS: FRESH_MS, HARD_STALE_MS: HARD_STALE_MS, MAX_WIDEN: MAX_WIDEN,
         jumpPending: jumpPending, pegOutdated: pegOutdated, noUsablePrice: noUsablePrice, init: init, resetForSwitch: resetForSwitch, source: source, state: state, fresh: fresh, appliedMid: function () { return appliedMid; },
-        applyPeg: applyPeg, shouldReprice: shouldReprice, armSafe: armSafe, wideningFactor: wideningFactor, fetch: fetch,
+        applyPeg: applyPeg, commitApplied: commitApplied, shouldReprice: shouldReprice, armSafe: armSafe, wideningFactor: wideningFactor, fetch: fetch,
         _setNow: function (fn) { _now = fn; }, _setPrice: function (p, age) { price = p; goodAtMs = p > 0 ? (_now() - (age || 0)) : 0; },
         _reset: function () { resetForSwitch(); lastTryMs = 0; },
         _unpace: function () { lastTryMs = 0; }

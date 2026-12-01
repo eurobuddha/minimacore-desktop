@@ -1,7 +1,7 @@
 {
   "name": "minimacore-desktop",
   "productName": "minimaCore",
-  "version": "0.20.05",
+  "version": "0.20.06",
   "description": "Cross-platform (macOS/Windows/Linux) wrapper for the minimaCore node — runs the bundled minima.jar locally, with the native-styled self-custody wallet UI over the node's RPC.",
   "author": "eurobuddha",
   "license": "MIT",
@@ -26,7 +26,7 @@
     "test:apps": "node --test scripts/apps-money.test.cjs scripts/apps-screens.test.cjs scripts/shop-test.cjs scripts/shop-store-test.cjs scripts/shop-migrate-test.cjs scripts/keyuses-test.cjs scripts/explorer-test.cjs scripts/entropy-test.cjs scripts/futurecash-test.cjs scripts/source-wiring-test.cjs",
     "test:panels": "node --test scripts/panels-test.cjs",
     "test:keets": "node --test scripts/keets-test.cjs",
-    "test:atomix": "bash scripts/atomix-parity-check.sh && npm run test:atomix-manifest && node scripts/atomix-unit.js && node --test scripts/atomix-sweep-test.cjs",
+    "test:atomix": "bash scripts/atomix-parity-check.sh && npm run test:atomix-manifest && node scripts/atomix-unit.js && node --test scripts/atomix-sweep-test.cjs scripts/atomix-088-test.cjs",
     "test:ethwallet": "node scripts/ethwallet-unit.js && node --test scripts/makeravail-test.cjs",
     "test:termcomplete": "node scripts/termcomplete-test.js",
     "gate:atomix": "node scripts/atomix-boot-gate.js && node scripts/atomix-s2-gate.js",

@@ -6122,3 +6122,27 @@
   "This data folder was last used by {name} {was}. This copy is {mine}, which is older and can damage what the newer one wrote. The node was not started and nothing was changed. Open {name} {was} or newer. To go back to this older version on purpose, quit the app, delete the file {file} and open this copy again. This copy is at {exe}",
   "This data folder was last used by {name} {was}. This copy is {mine}, which is older and can damage what the newer one wrote. The node was not started and nothing was changed. Open {name} {was} or newer. To go back to this older version on purpose, quit the app, delete the file {file} and open this copy again."
 ] });
+// 0.20.06 (AtomiX engine 0.1.88): a market withdrawn by the user, takers' locks not answered, a wallet transfer sent again; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Withdrawn by you: press Publish to bring it back. AtomiX does not publish it again by itself.": "由您撤回：按“发布”即可恢复。AtomiX 不会自行再次发布。",
+  "Market withdrawn: your offer leaves the book within about a block, and stays off until you press Publish. A take already in flight still settles.": "市场已撤回：您的报价会在约一个区块内离开订单簿，并保持撤回，直到您按“发布”。已在进行中的吃单仍会结算。",
+  "Not answered: the taker's lock refunds to them at about {time}.": "未应答：吃单方的锁定将在约 {time} 自动退还给对方。",
+  "Not answered: the taker's lock refunds to them at {time} at the latest.": "未应答：吃单方的锁定最迟在 {time} 自动退还给对方。",
+  "Not answered: the taker's lock refunded to them at about {time}.": "未应答：吃单方的锁定已在约 {time} 自动退还给对方。",
+  "Not answered: the taker's lock refunded to them at {time} at the latest.": "未应答：吃单方的锁定最迟已在 {time} 自动退还给对方。",
+  "Send it AGAIN?": "再次发送？",
+  "{err}\n\nEarlier transaction:\n{tx}": "{err}\n\n之前的交易：\n{tx}",
+  "Send again": "再次发送",
+  "The send of {amt} {sym} was NOT made: {err}": "{amt} {sym} 未发送：{err}"
+}, { review: [
+  "Withdrawn by you: press Publish to bring it back. AtomiX does not publish it again by itself.",
+  "Market withdrawn: your offer leaves the book within about a block, and stays off until you press Publish. A take already in flight still settles.",
+  "Not answered: the taker's lock refunds to them at about {time}.",
+  "Not answered: the taker's lock refunds to them at {time} at the latest.",
+  "Not answered: the taker's lock refunded to them at about {time}.",
+  "Not answered: the taker's lock refunded to them at {time} at the latest.",
+  "Send it AGAIN?",
+  "{err}\n\nEarlier transaction:\n{tx}",
+  "Send again",
+  "The send of {amt} {sym} was NOT made: {err}"
+] });

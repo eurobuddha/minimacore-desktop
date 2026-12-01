@@ -29,6 +29,22 @@
     // exactly at `ka` left the next coin landing after the taker's 24-block window in ~10-16% of cycles (block-time
     // variance + poll lag + confirmation), so a healthy maker blinked out of every book. `ka` stays 900 on the wire.
     var REPUBLISH_EARLY_SECS = 300;
+    // 0.1.83 (incident 30 Nov 2026, the owner's own pegged maker): an older taker swept 4 x 5000 MINIMA into the bids of
+    // the order at block 2447553, locking at 2447554/56/58/60; the peg re-priced at 2447556 and 2447566, and the maker
+    // judged each lock against its CURRENT order only, so the two locks priced on the replaced top bids were never
+    // answered and sat until their refund. A maker now also honours a lock priced on one of its own orders that was
+    // REPLACED by another live order (never one it withdrew), when the lock's coin was created at most this many blocks
+    // after the replacing publish started (~10 min: a six-level sequential sweep from an older taker lands inside it).
+    var HONOUR_GRACE_BLOCKS = 12;
+    // 0.1.84 (owner: every lock a taker made in good faith on a just-replaced order is answered even when the maker is
+    // slow; live, the maker took 4 to 6 minutes per lock): a replaced order is KEPT this many blocks after its grace, so a
+    // SELL lock created inside the grace (its coin's created block is consensus data) can still be answered ~50 min later;
+    // the responder's timelock gate (CP_BLOCKS_CHECK) is then the only "too late" rule. A BUY lock is still judged at the
+    // tip (tip <= replacedAtBlock + HONOUR_GRACE_BLOCKS): its take-notice coin can be posted in advance of the price.
+    var HONOUR_KEEP_BLOCKS = 60;
+    // 0.1.83: every PUBLISHED level price is a clean decimal of at most PRICE_DP places (a pegged ladder computed
+    // 0.0029105999999999997 for 0.0029106, so a lock priced on one order missed the next by float noise).
+    var PRICE_DP = 10;
 
     function level(p, a) { return { p: Number(p), a: Number(a) }; }
     function pair(enable, buy, sell, min) {
@@ -128,6 +144,27 @@
     }
     function sanitize(o) { for (var sym in o.pairs) sanitizePair(o.pairs[sym]); return o; }
 
+    /** A price as the nearest decimal of at most PRICE_DP places (moves it by at most 5e-11); a price that would
+     *  round to 0, or is not a positive number, is left as it is. Prices only, never an amount. */
+    function cleanPrice(v) {
+        var n = Number(v);
+        if (!isFinite(n) || !(n > 0)) return v;
+        var r = Number(n.toFixed(PRICE_DP));
+        return r > 0 ? r : n;
+    }
+    /** Publish side only (orderbook.publish, the one place every order is signed): clean every level price and the
+     *  best-price scalars in place, so the signed JSON, a taker's quote and this maker's accept gate read the same
+     *  number. Never applied to an order read from the book: a taker must price exactly what its maker signed. */
+    function cleanPrices(o) {
+        function lv(l) { l.p = cleanPrice(l.p); }
+        for (var sym in o.pairs) {
+            var p = o.pairs[sym];
+            p.bids.forEach(lv); p.asks.forEach(lv);
+            p.buy = cleanPrice(p.buy); p.sell = cleanPrice(p.sell);
+        }
+        return o;
+    }
+
     /** Trim a pair's advertised ask ladder to its first k (best-price) tranches — a maker must never advertise
      *  a tranche its free balance can't back (native Order.trimAsks). If trimmed to nothing, ALSO clear the
      *  legacy best-ask scalar — else effectiveAsks would resurrect a synthetic single ask for the whole balance,
@@ -193,6 +230,7 @@
         FRESH_GRACE_BLOCKS: FRESH_GRACE_BLOCKS, LEGACY_FRESH_GRACE_BLOCKS: LEGACY_FRESH_GRACE_BLOCKS, BLOCK_SECS: BLOCK_SECS, keepAliveOf: keepAliveOf, freshBlocks: freshBlocks, isFresh: isFresh,
         effectiveBids: effectiveBids, effectiveAsks: effectiveAsks, hasLiquidity: hasLiquidity,
         sanitize: sanitize, sanitizePair: sanitizePair, trimAsks: trimAsks,
+        HONOUR_GRACE_BLOCKS: HONOUR_GRACE_BLOCKS, HONOUR_KEEP_BLOCKS: HONOUR_KEEP_BLOCKS, PRICE_DP: PRICE_DP, cleanPrice: cleanPrice, cleanPrices: cleanPrices,
         toJson: toJson, fromJson: fromJson, canonicalJson: canonicalJson
     };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

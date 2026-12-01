@@ -32,8 +32,8 @@ const sendMax     = (asset) => atomix.ethSendMax(asset);
 const sendReview  = (asset, to, amt) => atomix.ethSendReview(asset, to, amt);
 // A frozen Dexicon (Apps tab, main/freeze.js) holds the engine this wallet signs with: a send says so in its own words.
 let dexiconFrozen = () => false;
-const sendExecute = (asset, to, amt, tier) => (dexiconFrozen() ? Promise.reject(new Error("Dexicon is frozen, and this wallet sends through its Ethereum engine. Unfreeze Dexicon on the Apps tab, then send again. Nothing was sent."))
-  : atomix.ethSendExecute(asset, to, amt, tier));
+const sendExecute = (asset, to, amt, tier, confirmRepeat) => (dexiconFrozen() ? Promise.reject(new Error("Dexicon is frozen, and this wallet sends through its Ethereum engine. Unfreeze Dexicon on the Apps tab, then send again. Nothing was sent."))
+  : atomix.ethSendExecute(asset, to, amt, tier, confirmRepeat));   // confirmRepeat (0.20.06): see main/atomix.js walletSend
 const exportKey   = () => atomix.exportKey();
 
 /**
