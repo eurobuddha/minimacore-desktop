@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.25 · Mail: a command that never reached the node is a plain failure
+
+Follow-up to 0.20.14. Mail tells "may have been sent" from a plain failure by whether the command could have reached the node, but this app's node connection never said when it had not: a command refused before it was sent (one holding a ";", one too long for the node's command line), one the node turned away at the door (nothing listening, a wrong RPC password) and one still queued when its caller gave up are now marked as never sent, as minimaCore Desktop's are, so Mail calls them failed, not "May have been sent".
+
 ## 0.20.24 · Mail: no MINIMA at all is said at once; a waiting message can be cancelled
 
 Follow-up to 0.20.17. A wallet with no MINIMA at all showed "Waiting for a spendable coin…" for 20 blocks, where it used to say at once that there is not enough MINIMA. Mail now reads the balance when no coin is free: with no MINIMA at all, confirmed or on its way, the message fails at once with the old words; with MINIMA that is not free yet (young, in a send not yet in a block, or held by another part of the app), it waits as before. A waiting message now has a Cancel button: it becomes a plain failed message, never sent, which Retry can send or Delete can remove. A cancel can never race the message's own send.

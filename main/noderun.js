@@ -76,7 +76,7 @@ function createNodeRunner(raw, opts = {}) {
     waiting++;
     const job = tail.then(() => {
       waiting--;
-      if (signal && signal.aborted) throw Object.assign(new Error("not sent: `" + verb(c) + "` was still queued when its caller gave up"), { dropped: true });
+      if (signal && signal.aborted) throw Object.assign(new Error("not sent: `" + verb(c) + "` was still queued when its caller gave up"), { dropped: true, notSent: true });
       onSign(c); return call(c);
     });
     tail = job.then(() => {}, (e) => hold(call, c, e));

@@ -267,3 +267,21 @@ require("node:test").test("a megammr:true read is given 150 s; a plain read 30 s
   assert.equal(T("balance tokenid:0x00"), 30000);
   assert.equal(T("txnpost id:a"), 180000);
 });
+
+// 0.20.25: what never reached the node says so (e.notSent, as minimaCore Desktop's rpc.js): Mail reads it as a plain failure,
+// never "may have been sent" (main/mail.js neverReached)
+test('a command refused before the node, or at its door, carries notSent; a cut reply does not', async () => {
+  const refused = await rpcCall(1, 'test-only', 'send amount:1 address:0x00;quit').catch(e => e);
+  assert.equal(refused.notSent, true, 'refused here: ' + refused.message);
+  const closed = await new Promise(resolve => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
+  const door = await rpcCall(closed, 'test-only', 'status').catch(e => e);
+  assert.equal(door.code, 'ECONNREFUSED'); assert.equal(door.notSent, true, 'nothing listening');
+  await withServer(socket => socket.once('data', () => socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')), async port => {
+    const auth = await rpcCall(port, 'test-only', 'status').catch(e => e);
+    assert.equal(auth.notSent, true, 'turned away by the password check');
+  });
+  await withServer(socket => socket.once('data', () => socket.end('HTTP/1.1 200 OK\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n{"status":')), async port => {
+    const cut = await rpcCall(port, 'test-only', 'status').catch(e => e);
+    assert.notEqual(cut.notSent, true, 'a cut reply may have been run');
+  });
+});

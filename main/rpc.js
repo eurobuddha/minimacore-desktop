@@ -47,14 +47,18 @@ function timeoutFor(command) {   // the verb read as the node reads it, in every
   return READ_TIMEOUT_MS;
 }
 
+/** A command that never reached the node (0.20.25, as minimaCore Desktop's main/rpc.js): refused here, refused at the
+ *  connection (ECONNREFUSED) or by the node's password check. Every other failure (a timeout, a reset, a cut or unreadable
+ *  reply) may have been run: a write's outcome is unknown. Mail reads it (main/mail.js neverReached). */
+const notSent = (e) => { e.notSent = true; return e; };
 /** One HTTP round trip to the node, ungated. Only rpcCall below may call this. */
 function rawCall(port, secret, command) {
   return new Promise((resolve, reject) => {
-    if (/[;\r\n\u0000]/.test(String(command))) { reject(new Error(V.UNSAFE)); return; }   // the backstop under rpcRead too (0.19.418)
+    if (/[;\r\n\u0000]/.test(String(command))) { reject(notSent(new Error(V.UNSAFE))); return; }   // the backstop under rpcRead too (0.19.418)
     const auth = "Basic " + Buffer.from("minima:" + secret).toString("base64");
     const ascii = ASCII.test(command), path = "/" + encodeURIComponent(command);
     const usePost = ascii && command.length > GET_MAX;
-    if (!ascii && path.length > GET_NONASCII_MAX) { reject(new Error(TOO_LONG)); return; }   // no body whose length a node could misread (0.19.305)
+    if (!ascii && path.length > GET_NONASCII_MAX) { reject(notSent(new Error(TOO_LONG))); return; }   // no body whose length a node could misread (0.19.305)
     // The node's RPC handler reads a POST body ONLY via the Content-Length header (CMDHandler.java). Node's
     // http client would otherwise use chunked transfer-encoding — which the node ignores, reading an EMPTY body
     // and returning "[]" (zero commands run). So we MUST set Content-Length explicitly on POST, or every command
@@ -84,13 +88,13 @@ function rawCall(port, secret, command) {
       res.on("data", d => { body += d; });
       res.on("error", reject);
       res.on("end", () => {
-        if (res.statusCode === 401) { reject(new Error("RPC authentication failed")); return; }
+        if (res.statusCode === 401) { reject(notSent(new Error("RPC authentication failed"))); return; }
         try { resolve(JSON.parse(body)); }
         catch (e) { reject(new Error("bad RPC reply (HTTP " + res.statusCode + ", " + body.length + " characters, not JSON)")); }   // never the body (0.19.260, as released 0.18.211): a reply can carry a seed or a key
       });
     });
     req.on("timeout", () => { req.destroy(new Error("RPC timeout")); });
-    req.on("error", reject);
+    req.on("error", (e) => { if (e && e.code === "ECONNREFUSED") notSent(e); reject(e); });
     if (usePost) req.write(command);
     req.end();
   });
@@ -115,7 +119,7 @@ const lost = (e) => !(e && (e.code === "ECONNREFUSED" || /RPC authentication fai
  *  when it is really sent, not when it was queued. A coin another owner holds is refused there, before the node. */
 function rpcCall(port, secret, command, opts) {
   const unsafe = V.refuse(opts && opts.owner, command);   // 0.19.418: one command, from every caller (main/cmdverb.js refuse)
-  if (unsafe) return Promise.reject(new Error(unsafe));
+  if (unsafe) return Promise.reject(notSent(new Error(unsafe)));
   let r = runners.get(port);
   if (!r) { r = createNodeRunner(null, { lost, minHoldMs }); runners.set(port, r); }
   const raw = (c) => rawCall(port, secret, c);
