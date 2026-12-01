@@ -192,18 +192,28 @@ function failedPatch(e) { return e && e.uncertain ? { status: "failed", uncertai
 /** Post the blob of a row that is "posting". Answers "sent", or "waiting": a message with no coin to spend yet stays posting
  *  with `waitsince`, the block it began to wait, for sendWaiting (0.18.360). Any other failure marks the row failed and throws.
  *  wait: false for a payment's receipt, which is never sent later by itself. */
+/** Each attempt to post a row holds a fresh token (0.18.372), recorded for the row here and on the row itself; its claim must still
+ *  find it. A later attempt (a Retry after a Cancel), a Cancel, a Delete or a restore takes the row from an earlier attempt
+ *  that is still reading coins: that one then changes nothing and sends nothing, so one message is never posted twice. */
+const attempts = new Map();   // row key -> the token of the attempt that owns the row
+let attemptSeq = 0;
 async function postRow(hashref, randomid, blob, block, wait) {
-  const key = hashref + "|" + randomid;
+  const key = hashref + "|" + randomid, token = ++attemptSeq;
+  attempts.set(key, token);
+  store.setStatus(hashref, randomid, { attempt: token });
+  const mine = () => { const cur = store.getMessage(hashref, randomid); return !!cur && cur.attempt === token && attempts.get(key) === token; };
+  let added = false;   // this attempt put the row in inFlight: only it takes it out again
   const claim = () => {
     const cur = store.getMessage(hashref, randomid);
-    if (!cur || cur.status !== "posting") return false;
+    if (!mine() || cur.status !== "posting" || inFlight.has(key)) return false;
     store.setStatus(hashref, randomid, { status: "posting" });   // without waitsince
     store.flush();   // throws when it cannot be written: then nothing is sent
-    inFlight.add(key);   // deleteThread refuses its thread until the node has answered (0.18.368)
+    inFlight.add(key); added = true;   // deleteThread refuses its thread until the node has answered (0.20.26)
     return true;
   };
   try { await sendBlob(blob, wait, claim); } catch (e) {
     if (e.gone) throw e;   // nothing was sent, and the row is not this send's to change
+    if (!added && !mine()) throw Object.assign(new Error("That message is no longer in the Outbox."), { gone: true });   // another attempt owns it now
     if (e.noCoin) {
       const cur = store.getMessage(hashref, randomid);
       store.setStatus(hashref, randomid, { status: "posting", waitsince: (cur && cur.waitsince) || block || 1 });
@@ -213,7 +223,10 @@ async function postRow(hashref, randomid, blob, block, wait) {
     store.setStatus(hashref, randomid, failedPatch(e));
     emitter.emit("update");
     throw e;
-  } finally { inFlight.delete(key); }
+  } finally {
+    if (added) inFlight.delete(key);
+    if (attempts.get(key) === token) attempts.delete(key);
+  }
   store.setStatus(hashref, randomid, { status: "sent", sentblock: block });
   emitter.emit("update");
   return "sent";
@@ -771,6 +784,7 @@ function deleteThread(hashref) {
 function cancelWaiting(hashref, randomid) {
   const m = store.getMessage(String(hashref), String(randomid));
   if (!m || m.incoming || m.status !== "posting" || !m.waitsince) throw new Error("Only a message waiting for a coin can be cancelled.");
+  attempts.delete(m.hashref + "|" + m.randomid);   // an attempt still reading coins for it no longer owns it (0.18.372)
   store.setStatus(m.hashref, m.randomid, { status: "failed" });
   emitter.emit("update");
   return true;

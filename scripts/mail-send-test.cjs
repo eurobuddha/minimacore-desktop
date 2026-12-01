@@ -412,3 +412,81 @@ test("restore: every message is read and counted before the mail on this compute
   assert.ok(read > 0 && read < body.indexOf("store.clear();"), "checked before the store is cleared");
   assert.ok(body.indexOf("for (const m of list)") < body.indexOf("identityGen++"), "and before anything else changes");
 });
+
+// ---------------------------------------------------------------- 0.18.372: one attempt owns a row; Cancel, Retry and the block loop cannot both send it
+/** A node whose coin reads and sends wait until the test answers them, one by one. */
+function heldNode() {
+  const h = { reads: [], sends: [] };
+  h.runner = async (cmd) => {
+    if (cmd.startsWith("coins relevant:true")) return new Promise(res => h.reads.push(res));
+    if (cmd.startsWith("send ")) { node.sends.push(cmd); return new Promise(res => h.sends.push(res)); }
+    return RUNNER(cmd);
+  };
+  h.until = async (f) => { const end = Date.now() + 3000; while (!f()) { if (Date.now() > end) throw new Error("the node never saw what this step waits for"); await new Promise(r => setTimeout(r, 2)); } };
+  return h;
+}
+test("Cancel then Retry while the block loop reads coins for the same message: sent once, and the thread stays guarded while it is at the node", async () => {
+  node.send = "ok"; node.coins = []; node.sends.length = 0; node.tip = 13000;
+  const { row } = await send("the review's interleaving");
+  const h = heldNode(); mail._setRunner(h.runner);
+  try {
+    const pass = mail._sendWaiting(13001);
+    await h.until(() => h.reads.length === 1);              // the loop is reading coins for it
+    mail.cancelWaiting(row.hashref, row.randomid);           // the owner cancels ...
+    const retry = mail.retrySend(row.hashref, row.randomid); // ... and retries
+    await h.until(() => h.reads.length === 2);
+    h.reads[1]({ status: true, response: COIN });            // the Retry finds a coin and sends
+    await h.until(() => h.sends.length === 1);
+    h.reads[0]({ status: true, response: COIN });            // then the loop's read answers too
+    await pass;
+    assert.equal(node.sends.length, 1, "the loop no longer owns it: no second send");
+    assert.throws(() => mail.deleteThread(row.hashref), /being sent now/, "the loop's attempt did not take the Retry's send out of the guard");
+    h.sends[0]({ status: true, response: { txpowid: "0xAB" } }); await retry;
+    assert.equal(rowOf(row).status, "sent"); assert.equal(node.sends.length, 1);
+  } finally { mail._setRunner(RUNNER); }
+});
+
+test("Cancel, Retry (no coin: it waits), Cancel again, all while the loop reads coins: nothing is sent and the row stays cancelled", async () => {
+  node.coins = []; node.sends.length = 0; node.tip = 14000;
+  const { row } = await send("cancel twice");
+  const h = heldNode(); mail._setRunner(h.runner);
+  try {
+    const pass = mail._sendWaiting(14001);
+    await h.until(() => h.reads.length === 1);
+    mail.cancelWaiting(row.hashref, row.randomid);
+    const retry = mail.retrySend(row.hashref, row.randomid);
+    await h.until(() => h.reads.length === 2);
+    h.reads[1]({ status: true, response: [] }); await retry;   // no coin: the Retry waits
+    assert.equal(rowOf(row).status, "posting"); assert.ok(rowOf(row).waitsince > 0);
+    mail.cancelWaiting(row.hashref, row.randomid);
+    h.reads[0]({ status: true, response: COIN }); await pass;  // the loop's stale read now finds a coin
+    assert.deepEqual(node.sends, [], "nothing sent");
+    assert.equal(rowOf(row).status, "failed"); assert.equal(rowOf(row).waitsince, undefined, "a stale attempt does not make it wait again");
+  } finally { mail._setRunner(RUNNER); }
+});
+
+test("the loop sending one message while Retry sends another: each goes once, and each keeps its own thread guarded", async () => {
+  node.coins = []; node.sends.length = 0; node.tip = 15000;
+  const { row: x } = await send("waiting X");
+  node.send = "bad request"; node.coins = COIN;
+  const { row: y } = await send("refused Y");
+  assert.equal(rowOf(y).status, "failed");
+  node.send = "ok"; node.sends.length = 0;
+  const h = heldNode(); mail._setRunner(h.runner);
+  try {
+    const pass = mail._sendWaiting(15001);
+    await h.until(() => h.reads.length === 1);
+    const retry = mail.retrySend(y.hashref, y.randomid);
+    await h.until(() => h.reads.length === 2);
+    h.reads[0]({ status: true, response: COIN });             // X (the loop) sends first
+    await h.until(() => h.sends.length === 1);
+    h.reads[1]({ status: true, response: COIN });             // then Y (the Retry)
+    await h.until(() => h.sends.length === 2);
+    h.sends[1]({ status: true, response: { txpowid: "0xAB" } }); await retry;   // Y answered first
+    assert.equal(rowOf(y).status, "sent");
+    assert.throws(() => mail.deleteThread(x.hashref), /being sent now/, "Y's end does not take X out of the guard");
+    h.sends[0]({ status: true, response: { txpowid: "0xAB" } }); await pass;
+    assert.equal(node.sends.length, 2, "one each");
+    assert.equal(rowOf(x).status, "sent"); assert.equal(rowOf(y).status, "sent");
+  } finally { mail._setRunner(RUNNER); }
+});
