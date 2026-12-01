@@ -1,0 +1,108 @@
+/*
+ * mail-send-test.cjs — main/mail.js sending, run for real against a stand-in node (0.18.357+): what a row says after a
+ * send the node refused, one it never answered, and one that found no coin to spend. Electron's userData is a
+ * throw-away folder (the real main/mail-store.js writes there); the Keychain and the node manager are stood in for.
+ * Run: node --test scripts/mail-send-test.cjs
+ */
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs"), os = require("os"), path = require("path"), Module = require("module");
+
+const DIR = fs.mkdtempSync(path.join(os.tmpdir(), "mail-send-"));
+const SECRETS = {};
+const realLoad = Module._load;
+Module._load = function (request, parent) {
+  if (request === "electron") return { app: { getPath: () => DIR, getVersion: () => "test" } };
+  const from = (parent && parent.filename) || "";
+  if (/[\\/]main[\\/]mail\.js$/.test(from) && request === "./config") return { getSecret: (a) => SECRETS[a] || null, setSecret: (v, a) => { SECRETS[a] = v; }, deleteSecret: (a) => { delete SECRETS[a]; }, rpcSecret: () => "" };
+  if (/[\\/]main[\\/]mail\.js$/.test(from) && request === "./node-manager") return { rpcPort: () => 0, log() {} };
+  return realLoad.apply(this, arguments);
+};
+process.on("exit", () => { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch (e) {} });
+
+const mc = require("../main/mailcrypto");
+const store = require("../main/mail-store");
+const mail = require("../main/mail");
+
+const ADDR_OLD = "0x" + "22".repeat(32);
+/** A node: `send` answers as `node.send` says; the pin's coin read returns `node.coins`. */
+const node = { tip: 5000, coins: [{ amount: "4.25", address: ADDR_OLD, coinid: "0x01" }], send: "ok", sends: [] };
+mail._setRunner(async (cmd) => {
+  if (cmd === "block") return { status: true, response: { block: node.tip } };
+  if (cmd === "getaddress") return { status: true, response: { miniaddress: "MxG0" + "A".repeat(56) } };
+  if (cmd.startsWith("coins relevant:true")) return { status: true, response: node.coins };
+  if (cmd.startsWith("checkaddress")) return { status: true, response: { simple: true } };
+  if (cmd.startsWith("coins address:")) return { status: true, response: [] };
+  if (cmd.startsWith("send ")) {
+    node.sends.push(cmd);
+    if (node.send === "timeout") throw new Error("RPC timeout");
+    if (node.send === "refused-at-door") throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9005"), { code: "ECONNREFUSED" });
+    if (node.send === "bad request") return { status: false, error: "bad request" };
+    return { status: true, response: { txpowid: "0xAB" } };
+  }
+  return { status: true, response: {} };
+});
+
+let PEER = "";
+test.before(async () => {
+  await mc.ready();
+  const me = await mc.deriveIdentity("0x" + "11".repeat(32)), peer = await mc.deriveIdentity("0x" + "22".repeat(32));
+  SECRETS["mail-identity"] = mc.serializeIdentity(me);
+  PEER = peer.publicId;
+  await mail.init();
+});
+const rowOf = (r) => store.getMessage(r.hashref, r.randomid);
+/** Send, and return the stored row whatever the send threw (and what it threw). */
+async function send(text) {
+  const before = new Set(store.all().map(m => m.randomid));
+  let err = null; try { await mail.sendMessage(PEER, { message: text, subject: "" }); } catch (e) { err = e; }
+  const row = store.all().find(m => !before.has(m.randomid));
+  return { row, err };
+}
+
+// ---------------------------------------------------------------- 0.18.357: a send the node never answered is "may have been sent"
+test("a send the node never answered is failed AND uncertain; one it refused, or one that never reached it, is a plain failure", async () => {
+  node.send = "timeout";
+  let { row, err } = await send("no answer");
+  assert.equal(err && err.message, "The node did not answer in time, so this message may have been sent. Check with the recipient before retrying.");
+  assert.equal(row.status, "failed"); assert.equal(row.uncertain, true, "the node may have posted it");
+  assert.ok(mail.outbox().some(m => m.randomid === row.randomid && m.uncertain === true), "the Outbox row carries it");
+  node.send = "bad request";
+  ({ row, err } = await send("refused"));
+  assert.equal(err.message, "bad request"); assert.equal(row.status, "failed"); assert.equal(row.uncertain, undefined, "the node answered: a definite refusal");
+  node.send = "refused-at-door";
+  ({ row, err } = await send("never reached"));
+  assert.match(err.message, /ECONNREFUSED/); assert.equal(row.status, "failed"); assert.equal(row.uncertain, undefined, "nothing reached the node");
+});
+
+test("Retry of an uncertain row: posting clears the mark; a refusal of the retry is plain, a retry with no answer is uncertain again (as the phone's CommsDb)", async () => {
+  node.send = "timeout";
+  const { row } = await send("retry me");
+  assert.equal(rowOf(row).uncertain, true);
+  node.send = "bad request";
+  await assert.rejects(mail.retrySend(row.hashref, row.randomid), /bad request/);
+  assert.equal(rowOf(row).status, "failed"); assert.equal(rowOf(row).uncertain, undefined);
+  node.send = "timeout";
+  await assert.rejects(mail.retrySend(row.hashref, row.randomid), /may have been sent/);
+  assert.equal(rowOf(row).uncertain, true);
+  node.send = "ok"; node.sends.length = 0;
+  await mail.retrySend(row.hashref, row.randomid);
+  assert.equal(rowOf(row).status, "sent"); assert.equal(rowOf(row).uncertain, undefined, "a sent row is not uncertain");
+  assert.equal(node.sends.length, 1);
+  assert.ok(store.deleteFailed(row.hashref, row.randomid) === false, "a sent row is not deletable");
+});
+
+test("an uncertain row stays deletable, and the mark round-trips through a backup only when set, as the phone writes it", async () => {
+  node.send = "timeout";
+  const { row } = await send("delete me");
+  const file = await mail.exportBackup("passphrase1");
+  const plain = JSON.parse(require("../main/mailbackup").decrypt("passphrase1", file).toString("utf8"));
+  const byId = Object.fromEntries(plain.messages.map(m => [m.randomid, m]));
+  assert.equal(byId[row.randomid].uncertain, true);
+  for (const m of plain.messages) assert.equal("uncertain" in m, store.getMessage(m.hashref, m.randomid).uncertain === true, "absent unless set (the phone reads absent as false)");
+  await mail.importBackup("passphrase1", file);
+  assert.equal(store.getMessage(row.hashref, row.randomid).uncertain, true, "restored");
+  assert.equal(store.all().filter(m => m.uncertain).length, plain.messages.filter(m => m.uncertain).length);
+  assert.equal(mail.discardFailed(row.hashref, row.randomid), true, "Delete stays available");
+  assert.equal(store.getMessage(row.hashref, row.randomid), undefined);
+});

@@ -179,14 +179,14 @@
   function statusLine(m, withRetry) {
     var st = m.status || "sent", ic, cls, lbl;
     if (st === "posting") { ic = "ring"; cls = "mm-posting"; lbl = "Posting to chain…"; }
-    else if (st === "failed") { ic = "close"; cls = "mm-failed"; lbl = "Failed — didn't reach the chain"; }
+    else if (st === "failed") { ic = "close"; cls = "mm-failed"; lbl = m.uncertain ? "May have been sent — check with the recipient before retrying" : "Failed — didn't reach the chain"; }
     else if (st === "confirmed") { ic = "check"; cls = "mm-ok"; lbl = "Confirmed" + (m.sentblock ? " · block " + groupInt(m.sentblock) : ""); }
     else { ic = "chain"; cls = "mm-chain"; lbl = "On-chain" + (m.sentblock ? " · blk " + groupInt(m.sentblock) : "") + " — confirming"; }
     return '<div class="mm-stat ' + cls + '">' + g.micon(ic) + "<span>" + D.esc(lbl) + "</span>"
       + (withRetry && st === "failed"
         ? '<button class="mm-retry" type="button" data-retry="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">'
           + g.micon("refresh") + "Retry</button>"
-          + (m.type === "payment" ? "" : '<button class="mm-retry mm-discard" type="button" data-discard="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '">' + "Delete" + "</button>")
+          + (m.type === "payment" ? "" : '<button class="mm-retry mm-discard" type="button" data-discard="' + D.esc(m.hashref) + '" data-rid="' + D.esc(m.randomid) + '"' + (m.uncertain ? ' data-uncertain="1"' : "") + '>' + "Delete" + "</button>")
         : "") + "</div>";
   }
   function statusRow(m, withRetry) {
@@ -310,7 +310,7 @@
       var st = m.status || "sent";
       var ic = st === "posting" ? ["ring", "mm-a"] : st === "failed" ? ["close", "mm-r"]
         : st === "confirmed" ? ["check", "mm-g"] : ["chain", "mm-g"];
-      var lbl = st === "posting" ? "Posting to chain…" : st === "failed" ? "Failed — retry from Outbox"
+      var lbl = st === "posting" ? "Posting to chain…" : st === "failed" ? (m.uncertain ? "May have been sent — check with the recipient before retrying" : "Failed — retry from Outbox")
         : st === "confirmed" ? "Confirmed" : "On-chain" + (m.sentblock ? " · blk " + groupInt(m.sentblock) : "");
       foot += "<span>·</span>" + g.micon(ic[0], ic[1])
         + '<span class="mm-lbl' + (st === "posting" ? " mm-posting" : st === "failed" ? " mm-failed" : "") + '">' + D.esc(lbl) + "</span>";
@@ -381,7 +381,9 @@
     host.querySelectorAll("[data-discard]").forEach(function (b) {
       b.onclick = async function (e) {
         e.stopPropagation();
-        if (!await D.showConfirm("Delete this message?", "It never reached the chain. It is removed from this computer and cannot be undone.", "Delete", true)) return;
+        // a send the node never answered may be on the chain: say so, never "it never reached the chain" (0.18.357)
+        var body = b.dataset.uncertain ? "It may have been sent. It is removed from this computer and cannot be undone." : "It never reached the chain. It is removed from this computer and cannot be undone.";
+        if (!await D.showConfirm("Delete this message?", body, "Delete", true)) return;
         try { await D.api.mailDiscard(b.dataset.discard, b.dataset.rid); } catch (err) { D.toast(errText(err), "err"); }
         render();
       };

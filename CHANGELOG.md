@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.357] — Mail: a message the node never answered says it may have been sent
+
+A message whose send the node never answered (the 180-second write timeout, or a connection reset mid-send) was shown as "Failed — didn't reach the chain", though the node may have posted it. Such a message is now marked as uncertain, as the phone app marks it, and says "May have been sent — check with the recipient before retrying". Retry and Delete stay available (a retry reuses the message's id, so the recipient sees it once), and Delete no longer claims "It never reached the chain" for it. A message the node answered with a refusal, or one that never reached the node, keeps today's wording. The mark is kept in a Mail backup the way the phone writes it (only when set), so a restore on either side keeps it.
+
 ## [0.18.356] — Chat: a voice note plays
 
 An incoming voice note in Chat could not be played: the window's content policy (renderer/index.html) allowed no media at all, so the player refused the note's data: URL and said "Voice note not available yet". The policy now allows media from data: URLs and nothing wider (no blob:, no file, no network), the change Pandamonium Desktop made in 0.19.6.

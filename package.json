@@ -1,7 +1,7 @@
 {
   "name": "minimacore-desktop",
   "productName": "minimaCore",
-  "version": "0.18.356",
+  "version": "0.18.357",
   "description": "Cross-platform (macOS/Windows/Linux) wrapper for the minimaCore node — runs the bundled minima.jar locally, with the native-styled self-custody wallet UI over the node's RPC.",
   "author": "eurobuddha",
   "license": "MIT",
@@ -18,7 +18,7 @@
     "test:jars": "node --test scripts/assert-jars-test.cjs",
     "test:node-log": "node scripts/node-log-test.cjs",
     "test:loginitem": "node --test scripts/loginitem-test.cjs",
-    "test:mail": "node --test scripts/mail-test.cjs scripts/mail-peer-test.cjs",
+    "test:mail": "node --test scripts/mail-test.cjs scripts/mail-send-test.cjs scripts/mail-peer-test.cjs",
     "test:panels": "node --test scripts/panels-test.cjs",
     "test:keets": "node --test scripts/keets-test.cjs",
     "test:atomix": "bash scripts/atomix-parity-check.sh && node scripts/atomix-unit.js && node --test scripts/atomix-sweep-test.cjs scripts/atomix-088-test.cjs",

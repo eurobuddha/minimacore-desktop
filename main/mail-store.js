@@ -107,6 +107,9 @@ function deleteFailed(hashref, randomid) {
 function setStatus(hashref, randomid, patch) {
   const m = getMessage(hashref, randomid);
   if (!m) return false;
+  // `uncertain` (0.18.357): a failed send whose outcome is unknown, so it may have been posted. As the phone's CommsDb: any
+  // status change clears it, and only a patch that says so sets it.
+  if (patch && "status" in patch && !patch.uncertain) delete m.uncertain;
   Object.assign(m, patch);
   persistSoon();
   return true;
