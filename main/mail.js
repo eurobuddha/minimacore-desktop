@@ -115,8 +115,13 @@ function looksLikeMinimaAddress(a) {
   if (a.startsWith("0x")) { const h = a.slice(2); return h.length === 64 && /^[0-9A-Fa-f]+$/.test(h); }
   return false;
 }
+/** A display name is at most 64 characters (0.18.358) where it is set, restored and put on the wire: the photo budget
+ *  (renderer/mail.js IMG_B64_MAX, scripts/mail-test.cjs) counts on it, and a longer one made every photo fail with
+ *  "shrink the image". Counted in characters (code points), so a cut never splits one. */
+const NAME_MAX = 64;
+function capName(v) { return Array.from(String(v || "")).slice(0, NAME_MAX).join(""); }
 function toWire(m) {
-  const o = { from: m.from, fromname: m.fromname || "", to: m.to, subject: m.subject || "", message: m.message || "",
+  const o = { from: m.from, fromname: capName(m.fromname), to: m.to, subject: m.subject || "", message: m.message || "",
     randomid: m.randomid, date: m.date, type: m.type || "text", payaddr: m.payaddr || "" };
   if (m.type === "payment") { o.amount = m.amount; o.tokenid = m.tokenid; o.tokenname = m.tokenname; o.txpowid = m.txpowid; }
   if (m.type === "image") o.image = m.image || "";
@@ -162,7 +167,7 @@ async function sendMessage(toPublicId, base) {
   if (!mc.isValidPublicId(toPublicId)) throw new Error("Invalid recipient mail id.");
   const subject = String((base && base.subject) || "").slice(0, 200);
   const rid = randomId(), date = Date.now();
-  const wire = { from: identity.publicId, fromname: store.metaGet("myname") || "", to: toPublicId, subject,
+  const wire = { from: identity.publicId, fromname: capName(store.metaGet("myname")), to: toPublicId, subject,
     message: base.message || "", randomid: rid, date, type: base.type || "text", payaddr: mypayaddr,
     amount: base.amount, tokenid: base.tokenid, tokenname: base.tokenname, txpowid: base.txpowid, image: base.image };
   const blob = await mc.seal(identity, toPublicId, Buffer.from(toWire(wire), "utf8"));
@@ -609,7 +614,7 @@ async function renewAddresses() {
 function resolvePayaddr(peer) { return store.metaGet("pa:" + peer) || ""; }         // a peer's known receiving address (or "")
 function myReceivingAddress() { return store.metaGet("mypayaddr") || mypayaddr || ""; }
 function shareString() { const id = identity && identity.publicId; const pa = store.metaGet("mypayaddr") || mypayaddr; return pa ? id + "|" + pa : id; }
-function setName(name) { store.metaSet("myname", String(name || "")); emitter.emit("update"); }
+function setName(name) { store.metaSet("myname", capName(name)); emitter.emit("update"); }
 // A thread belongs to the CURRENT identity iff I'm one of its two parties (a thread's key pins both, so the last
 // message's from/to is definitive). This hides threads orphaned by an identity change — e.g. a seed restore gives a
 // new mail identity, and the old conversation, keyed with the previous publicId, would otherwise linger as a duplicate.
@@ -720,7 +725,7 @@ async function importBackup(passphrase, json) {
   if (ownOff) store.metaSet("mail-address-off:" + restored.publicId, true);
   else if (existingJob) updatePublication(restored.publicId, existingJob);
   ensureOwnPublication(sodium);
-  if (root.name != null) store.metaSet("myname", String(root.name));
+  if (root.name != null) store.metaSet("myname", capName(root.name));
   for (const c of (root.contacts || [])) {
     if (!c || !c.key || !mc.isValidPublicId(String(c.key))) continue;   // don't import garbage contact keys
     store.addContact(String(c.key), String(c.name || ""));

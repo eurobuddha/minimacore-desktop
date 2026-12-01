@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.358] — Mail: the display name is at most 64 characters
+
+Mail accepted a display name of any length, and sends it with every message, so a very long name made every photo fail with the misleading "shrink the image". The name is now cut to 64 characters where it is set, where a backup restores it, and where it goes on the wire (a name saved earlier is cut when it is sent). 64 characters is what the photo size limit allows for.
+
 ## [0.18.357] — Mail: a message the node never answered says it may have been sent
 
 A message whose send the node never answered (the 180-second write timeout, or a connection reset mid-send) was shown as "Failed — didn't reach the chain", though the node may have posted it. Such a message is now marked as uncertain, as the phone app marks it, and says "May have been sent — check with the recipient before retrying". Retry and Delete stay available (a retry reuses the message's id, so the recipient sees it once), and Delete no longer claims "It never reached the chain" for it. A message the node answered with a refusal, or one that never reached the node, keeps today's wording. The mark is kept in a Mail backup the way the phone writes it (only when set), so a restore on either side keeps it.
