@@ -320,6 +320,7 @@ ipcMain.handle("mcd:mailThreadWith", (_e, peer, subject) => mail.threadWith(peer
 ipcMain.handle("mcd:mailSend", (_e, to, base) => mail.sendMessage(to, base || {}));
 ipcMain.handle("mcd:mailRetry", (_e, hashref, randomid) => mail.retrySend(hashref, randomid));
 ipcMain.handle("mcd:mailDiscard", (_e, hashref, randomid) => mail.discardFailed(hashref, randomid));
+ipcMain.handle("mcd:mailCancelWait", (_e, hashref, randomid) => mail.cancelWaiting(hashref, randomid));
 ipcMain.handle("mcd:mailOutbox", () => mail.outbox());
 ipcMain.handle("mcd:mailSent", () => mail.sent());
 ipcMain.handle("mcd:mailStatus", () => mail.status());

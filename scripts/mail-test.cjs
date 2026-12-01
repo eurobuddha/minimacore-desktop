@@ -479,7 +479,9 @@ test("a message waiting for a spendable coin says so, with no Retry or Delete (t
   const o = await outboxOf([{ ...base, randomid: "r-wait", waitsince: 6000 }, { ...base, randomid: "r-post" }]);
   assert.ok(o.html.includes("Waiting for a spendable coin…"), "the waiting row's line");
   assert.ok(o.html.includes("Posting to chain…"), "a row being posted keeps its line");
-  assert.ok(!o.html.includes("data-retry=") && !o.html.includes("data-discard="), "nothing to press while it waits");
+  assert.ok(!o.html.includes("data-retry=") && !o.html.includes("data-discard="), "no Retry or Delete while it waits");
+  assert.equal(o.html.split('data-cancel="h8"').length - 1, 1, "only the waiting row can be cancelled (0.18.367)");
+  assert.ok(require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8").includes("await D.api.mailCancelWait(b.dataset.cancel, b.dataset.rid);"), "the button asks main");
   const src = require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8");
   assert.ok(src.includes('st === "posting" ? (m.waitsince ? "Waiting for a spendable coin…" : "Posting to chain…")'), "the bubble's footer too");
 });

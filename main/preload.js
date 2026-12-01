@@ -84,6 +84,7 @@ contextBridge.exposeInMainWorld("mcd", {
   mailSend: (to, base) => ipcRenderer.invoke("mcd:mailSend", to, base),
   mailRetry: (hashref, randomid) => ipcRenderer.invoke("mcd:mailRetry", hashref, randomid),
   mailDiscard: (hashref, randomid) => ipcRenderer.invoke("mcd:mailDiscard", hashref, randomid),
+  mailCancelWait: (hashref, randomid) => ipcRenderer.invoke("mcd:mailCancelWait", hashref, randomid),
   mailOutbox: () => ipcRenderer.invoke("mcd:mailOutbox"),
   mailSent: () => ipcRenderer.invoke("mcd:mailSent"),
   mailStatus: () => ipcRenderer.invoke("mcd:mailStatus"),
