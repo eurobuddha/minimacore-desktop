@@ -106,3 +106,20 @@ test("an uncertain row stays deletable, and the mark round-trips through a backu
   assert.equal(mail.discardFailed(row.hashref, row.randomid), true, "Delete stays available");
   assert.equal(store.getMessage(row.hashref, row.randomid), undefined);
 });
+
+// ---------------------------------------------------------------- 0.20.15: the display name is at most 64 characters
+test("a display name is cut to 64 characters where it is set, restored and put on the wire, never inside a character", async () => {
+  const long = "\u{1F600}".repeat(70);   // 140 UTF-16 units
+  mail.setName(long);
+  assert.equal(mail.myIdentity().name, "\u{1F600}".repeat(64), "set: 64 characters, no half of one");
+  store.metaSet("myname", "n".repeat(300));   // a name saved before 0.20.15
+  node.send = "ok"; node.sends.length = 0;
+  await mail.sendMessage(PEER, { message: "hi", subject: "" });
+  const peer = await mc.deriveIdentity("0x" + "22".repeat(32));
+  const blob = /"99":"0x([0-9a-f]+)"/.exec(node.sends[0])[1], opened = await mc.open(peer, blob);
+  assert.equal(JSON.parse(Buffer.from(opened.plaintext).toString("utf8")).fromname, "n".repeat(64), "on the wire");
+  const file = await mail.exportBackup("passphrase1"), backup = require("../main/mailbackup");
+  const root = JSON.parse(backup.decrypt("passphrase1", file).toString("utf8")); root.name = "r".repeat(500);
+  await mail.importBackup("passphrase1", backup.encrypt("passphrase1", Buffer.from(JSON.stringify(root), "utf8")));
+  assert.equal(mail.myIdentity().name, "r".repeat(64), "restored");
+});

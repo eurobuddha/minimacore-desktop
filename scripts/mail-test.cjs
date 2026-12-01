@@ -457,7 +457,8 @@ test("a photo at the renderer's cap, sealed, fits main's cap and the Parlons Nod
   assert.ok(m, "the renderer names its cap");
   const a = await mc.deriveIdentity("0x" + "11".repeat(32)), b = await mc.deriveIdentity("0x" + "22".repeat(32));
   // the longest subject the composer keeps (200 characters), at 3 bytes each, and a long name
-  const wire = JSON.stringify({ from: a.publicId, fromname: "n".repeat(64), to: b.publicId, subject: "\u4e2d".repeat(200), message: "",
+  // and the longest name main lets through (main/mail.js NAME_MAX, 0.20.15): 64 characters, at 4 bytes each
+  const wire = JSON.stringify({ from: a.publicId, fromname: "\u{1F600}".repeat(64), to: b.publicId, subject: "\u4e2d".repeat(200), message: "",
     randomid: "0".repeat(64), date: Date.now(), type: "image", payaddr: "Mx" + "A".repeat(64), image: "A".repeat(Number(m[1])) });
   const blob = await mc.seal(a, b.publicId, Buffer.from(wire, "utf8"));
   assert.equal(L.sealedTooBig(blob), false, "sealed " + blob.length / 2 + " bytes");
