@@ -528,3 +528,19 @@ test("a payment row the last run left posting: only its receipt is in doubt, and
   assert.ok(!/ amount:1 /.test(node.sends[0]), "never the payment again");
   run.store.flush();
 });
+
+// ---------------------------------------------------------------- the coin guard's refusal is a definite failure (review of 0.20.25)
+test("a send the coin guard (main/reserve.js) refuses is a plain failure, never 'may have been sent'", async () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "main", "reserve.js"), "utf8");
+  // the guard answers a refusal as a reply, status:false, in front of the node: it never throws one
+  assert.ok(src.includes('const refusal = (verb, why) => ({ command: verb, status: false, pending: false, error: why, reserved: true });'));
+  assert.ok(/if \(v\.refuse\) \{[^\n]*return refusal\("send", v\.refuse\); \}/.test(src), "a send it will not let through is answered with that reply");
+  const why = "Not sent: the address this send takes its coins from holds coin 0x01, held for an AtomiX swap. Nothing was signed.";
+  mail._setRunner(async (cmd) => (cmd.startsWith("send ") ? (node.sends.push(cmd), { command: "send", status: false, pending: false, error: why, reserved: true }) : RUNNER(cmd)));
+  try {
+    node.coins = COIN; node.sends.length = 0;
+    const { row, err } = await send("held coin");
+    assert.equal(err && err.message, why, "the guard's own words");
+    assert.equal(row.status, "failed"); assert.equal(row.uncertain, undefined, "a definite refusal: today's wording, Delete says it never reached the chain");
+  } finally { mail._setRunner(RUNNER); }
+});
