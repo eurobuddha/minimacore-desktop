@@ -1331,6 +1331,12 @@ function showProgress(title, message) {
     <div class="modal__title">${esc(title)}</div><div class="spin">${esc(message || "")}</div></div></div>`);
   return { close: () => { const o = el("progOv"); if (o) o.remove(); } };
 }
+/** A wallet send that MAY have gone out ({ err, uncertain, txHash }): never a toast that is gone in seconds. The engine's words (the hash
+ *  whole in them), held until closed; when the hash is known, the OK button copies it in full. */
+async function showUncertainSend(s) {
+  const tx = (s && s.txHash) || "";
+  if (await showConfirm("Not confirmed", s.err + "\n\nDo not send it again until its outcome is checked." + (tx ? "\n\nTransaction:\n" + tx : ""), tx ? "Copy the transaction hash" : "OK") && tx) copy(tx);
+}
 function showPayResult(ok, message, txid, ambiguous) {
   const title = ambiguous ? "⚠ Payment status unknown" : (ok ? "✓ Payment sent" : "Payment failed");
   document.body.insertAdjacentHTML("beforeend", `<div class="overlay" id="prOv"><div class="modal">
@@ -2538,7 +2544,7 @@ initLogs();
 // actions, the ETH send review → confirm → send and every guard moved across verbatim.
 AtomixPanel.init({
   api, esc, el, toast, copy, TOK,
-  showConfirm, showPrompt, relTime, idHtml,
+  showConfirm, showPrompt, relTime, idHtml, uncertainSend: showUncertainSend,
   running: () => running,
   activeView: () => activeView,
   exportKey: () => ewExportKey()   // the one gated way to the ETH key (0.18.152)
@@ -2688,7 +2694,8 @@ function ewConfirmSend(asset, sym, to, amt, fees, capped) {
       s = await api.ewSend(asset, to, amt, tier, wei, s.txHash || "").catch(e => ({ err: String(e.message || e) }));
     }
     // uncertain = MAY have gone out (the engine's words, the transaction hash in full); notSent = provably nothing went out
-    if (s && s.uncertain) toast(s.err, "warn");
+    // 0.18.349: one that MAY have gone out is a dialog that stays until closed, its transaction hash whole and one click to copy (as Pandamonium)
+    if (s && s.uncertain) await showUncertainSend(s);
     else if (s && s.err) toast(s.err, "warn");
     else toast("✓ Broadcast — tx " + TOK.shortId(s.tx), "ok", (s && s.tx) || null);
     if (activeView === "ethwallet") renderEthWallet();

@@ -7,6 +7,13 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.349] — AtomiX: review follow-ups of 0.18.348
+
+- A wallet send (ETH Wallet or AtomiX) that MAY have gone out is now a dialog that stays until you close it, with the transaction hash in full and one click to copy it, instead of a toast that vanished in about three seconds.
+- When Ethereum is still resolving an earlier transaction, a new transfer is no longer remembered as "may have gone out" under that other transaction's hash (so it is not refused later as a repeat of something it never sent). An earlier record of the same transfer is kept.
+- A taker's lock AtomiX is still trying to answer is listed as "Not answered yet", without the "refunds to them at about HH:MM" headline; its reason is still shown.
+- Withdraw is written to disk at once, so a crash right after pressing it cannot bring the market back.
+
 ## [0.18.348] — AtomiX: locks priced on a just-replaced order are answered; a market you withdraw stays withdrawn
 
 - AtomiX engine 0.1.88 (parity with atomix-mds 505d7ad5eb92a0749818a95d78be27967162ea46; engine 0.1.83 to 0.1.88).

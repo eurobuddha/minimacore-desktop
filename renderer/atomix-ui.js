@@ -24,7 +24,7 @@
   "use strict";
 
   // ---- injected dependencies (renderer/app.js owns these) ----
-  var api, esc, el, toast, copy, TOK, showConfirm, showPrompt, relTime, idHtml;
+  var api, esc, el, toast, copy, TOK, showConfirm, showPrompt, relTime, idHtml, uncertainSend;
   var running = function () { return false; };
   var exportKey = function () {};   // ETH Wallet's gated export dialog (renderer/app.js ewExportKey)
   var activeView = function () { return ""; };
@@ -727,11 +727,12 @@
   // taker's lock refunds to them by itself (nothing of mine was locked). The hashlock whole, click to copy.
   function axDeclineRows(ds, now) {
     const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    // 0.18.349: a lock the engine is still retrying (d.retrying) is "Not answered yet": no refund headline, its reason says the rest
     return (ds || []).map(d => `<div class="ax-row"><div class="ax-rowmid">
-        <div class="ax-l1">Not answered: the taker's lock ${d.refundMs > now ? "refunds" : "refunded"} to them at about ${esc(hhmm(d.refundMs))}${d.latest ? " at the latest" : ""}</div>
+        <div class="ax-l1">${d.retrying ? "Not answered yet" : `Not answered: the taker's lock ${d.refundMs > now ? "refunds" : "refunded"} to them at about ${esc(hhmm(d.refundMs))}${d.latest ? " at the latest" : ""}`}</div>
         ${d.reason ? `<div class="ax-l2">${esc(d.reason)}</div>` : ""}
         <div class="ax-l2">Hashlock <span class="mono" data-axcopy="${esc(d.hash)}" style="cursor:copy;word-break:break-all" title="Click to copy">${esc(d.hash)}</span></div>
-      </div><span class="ax-st">not answered</span></div>`).join("");
+      </div><span class="ax-st">${d.retrying ? "not answered yet" : "not answered"}</span></div>`).join("");
   }
   // Swap-status block for a swap I started (engine 0.1.39 / native 0.1.84 — live 2026-10-26 a taker saw "waiting"
   // for two hours while the maker silently declined): steps done, the maker's deadline, its latest notice, when
@@ -900,7 +901,8 @@
         if (!await showConfirm("Send it AGAIN?", s.err + "\n\nEarlier transaction:\n" + (s.txHash || "(its hash was not available)"), "Send again", true)) return;
         s = await api.axSend(asset, to, amt, r.wei, s.txHash || "").catch(e => ({ err: String(e.message || e) }));
       }
-      toast(s && s.err ? s.err : "✓ Sent — tx " + s.tx, s && s.err ? "warn" : "ok", (s && !s.err && s.tx) || null);   // the hash whole (0.18.323)
+      if (s && s.uncertain) await uncertainSend(s);   // 0.18.349: MAY have gone out: held until closed, the hash whole and copyable
+      else toast(s && s.err ? s.err : "✓ Sent — tx " + s.tx, s && s.err ? "warn" : "ok", (s && !s.err && s.tx) || null);   // the hash whole (0.18.323)
       if (activeView() === "atomix" && axView === "wallet") renderAxWallet();
     };
   }
@@ -954,7 +956,7 @@
   g.AtomixPanel = {
     init: function (d) {
       api = d.api; esc = d.esc; el = d.el; toast = d.toast; copy = d.copy; TOK = d.TOK;
-      showConfirm = d.showConfirm; showPrompt = d.showPrompt; relTime = d.relTime; idHtml = d.idHtml;
+      showConfirm = d.showConfirm; showPrompt = d.showPrompt; relTime = d.relTime; idHtml = d.idHtml; uncertainSend = d.uncertainSend;
       running = d.running; activeView = d.activeView; exportKey = d.exportKey;
     },
     render: renderAtomix,

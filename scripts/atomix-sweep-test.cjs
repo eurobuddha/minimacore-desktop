@@ -214,3 +214,30 @@ test("a replaced wallet: the old engine's shim reaches neither the node nor the 
   const fresh = await new Promise((r) => atomix._buildMds().cmd("balance", r));
   assert.equal(fresh.status, true, "the new engine's shim works");
 });
+
+test("screen (0.18.349): a lock the engine is still retrying is headed Not answered yet, with no refund headline; its reason stays", () => {
+  const P = panel(), h = "0x" + "9c".repeat(32), now = Date.now();
+  const html = P._declineRows([{ hash: h, reason: "Not answered yet: the USDT counter-leg was not sent (x). Nothing went out; it is retried", refundMs: now + 3600000, latest: false, retrying: true }], now);
+  assert.ok(html.includes(">Not answered yet</div>") && html.includes(">not answered yet<"), html);
+  assert.ok(!html.includes("refunds to them") && !html.includes("refunded to them"), "no refund headline for a lock still being answered");
+  assert.ok(html.includes("Nothing went out; it is retried") && html.includes('data-axcopy="' + h + '"'));
+});
+
+test("screen (0.18.349): a wallet send that MAY have gone out is a dialog held until closed, the hash whole, one click copies it all", async () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "renderer", "app.js"), "utf8"), i = app.indexOf("async function showUncertainSend(");
+  const src = app.slice(i, app.indexOf("\n}\n", i) + 3), tx = "0x" + "5e".repeat(32), shown = [], copied = [];
+  for (const [answer, s, wantCopy] of [[true, { err: "The transfer MAY have gone out: Look up tx " + tx, uncertain: true, txHash: tx }, [tx]], [false, { err: "x", uncertain: true, txHash: tx }, []],
+    [true, { err: "Nothing new was sent, but an earlier attempt of a transfer MAY have gone out.", uncertain: true, txHash: "" }, []]]) {
+    copied.length = 0;
+    const box = { showConfirm: async (t, m, ok) => { shown.push([t, m, ok]); return answer; }, copy: (v) => copied.push(v) };
+    vm.runInContext(src + "\nthis.run = showUncertainSend;", vm.createContext(box));
+    await box.run(s);
+    assert.deepEqual(copied, wantCopy);
+  }
+  assert.equal(shown[0][0], "Not confirmed"); assert.ok(shown[0][1].includes("\n\nTransaction:\n" + tx) && shown[0][2] === "Copy the transaction hash");
+  assert.equal(shown[2][2], "OK", "no hash: nothing to copy");
+  // both Send buttons use it, never a toast that is gone in seconds
+  assert.ok(app.includes("if (s && s.uncertain) await showUncertainSend(s);") && app.includes("uncertainSend: showUncertainSend,"));
+  const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "atomix-ui.js"), "utf8");
+  assert.ok(ui.includes("if (s && s.uncertain) await uncertainSend(s);") && ui.includes("uncertainSend = d.uncertainSend;"));
+});
