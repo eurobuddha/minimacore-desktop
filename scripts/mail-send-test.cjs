@@ -507,3 +507,15 @@ test("a payment row the last run left posting: only its receipt is in doubt, and
   assert.ok(!/ amount:1 /.test(node.sends[0]), "never the payment again");
   run.store.flush();
 });
+
+// ---------------------------------------------------------------- 0.18.374: flush reaches the disk itself, not only the OS
+test("flush forces the file to the disk before the rename, and the rename after it (fsync), so a power loss cannot bring back waitsince", (t) => {
+  const seen = [], fds = new Map();
+  const open0 = fs.openSync, sync0 = fs.fsyncSync, rename0 = fs.renameSync;
+  t.mock.method(fs, "openSync", (p, ...a) => { const fd = open0.call(fs, p, ...a); fds.set(fd, String(p)); return fd; });
+  t.mock.method(fs, "fsyncSync", (fd) => { seen.push("fsync " + path.basename(fds.get(fd) || "?")); return sync0.call(fs, fd); });
+  t.mock.method(fs, "renameSync", (a, b) => { seen.push("rename " + path.basename(String(a))); return rename0.call(fs, a, b); });
+  store.metaSet("flush-probe", Date.now());
+  store.flush();
+  assert.deepEqual(seen, ["fsync mail.json.tmp", "rename mail.json.tmp", "fsync " + path.basename(DIR)], seen.join(" | "));
+});
