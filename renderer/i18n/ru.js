@@ -6207,3 +6207,9 @@
   "That message is no longer in the Outbox.",
   "Only a message that failed to send can be deleted."
 ] });
+// 0.20.19: a chat message too long for one node request; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "This message is too long to send. Shorten it and try again.": "Это сообщение слишком длинное для отправки. Сократите его и попробуйте снова."
+}, { review: [
+  "This message is too long to send. Shorten it and try again."
+] });

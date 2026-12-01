@@ -445,7 +445,12 @@
     if (!text || !sel) return;
     inp.value = ""; autosize(inp);
     try { await D.api.chatSend(sel, text); }
-    catch (e) { showFailure(I18N.t("Send failed: {e}", { e: errText(e) })); }
+    catch (e) {
+      // refused before it was kept (too long for one node request, 0.20.19): the text goes back in the box, nothing is lost
+      const raw = ("" + ((e && e.message) || e || "")).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+      if (typeof MainSaid !== "undefined" && MainSaid.has(raw, "CHAT_TOO_LONG") && !inp.value) { inp.value = text; autosize(inp); }
+      showFailure(I18N.t("Send failed: {e}", { e: errText(e) }));
+    }
     await refreshThreads(); renderContacts(); await renderMsgs(true);
     inp.focus();
   }

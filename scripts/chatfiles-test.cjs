@@ -863,3 +863,18 @@ test("0.19.444: receipts for a mailbox full of messages go out one at a time (0.
   receipt("a"); receipt("b"); const last = receipt("c");
   return (async () => { for (let i = 0; i < 3; i++) { for (let k = 0; k < 6; k++) await new Promise((r) => setImmediate(r)); assert.equal(inFlight, 1); rel[i](); } await last; assert.equal(most, 1); })();
 });
+
+// 0.20.19: a chat command is one request to the Parlons Node (65 536 bytes, maxima node AdminRpc.MAX_BODY)
+test("0.20.19: a chat text too long for one node request is refused before it is kept or sent, and the screen gives it back; a long one that fits goes", async () => {
+  const chat = loadChat(), store = require("../main/chat-store");
+  const PEER = "0x" + "F6".repeat(32), sent = [];
+  chat._setRunner(async (c) => { sent.push(c); return { status: true, response: { delivered: "mailbox" } }; });
+  await assert.rejects(chat.send(PEER, "x".repeat(40000)), /^Error: This message is too long to send\. Shorten it and try again\.$/);
+  await assert.rejects(chat.send(PEER, "中".repeat(11000)), /too long to send/, "counted in bytes: 3 a character here");
+  assert.deepEqual(sent, [], "nothing sent"); assert.equal(store.thread(PEER).length, 0, "nothing kept as failed");
+  const r = await chat.send(PEER, "x".repeat(32000));
+  assert.ok(r && r.status === "mailboxed"); assert.equal(sent.length, 1);
+  assert.ok(Buffer.byteLength(sent[0]) <= 65536, "the command is " + Buffer.byteLength(sent[0]) + " bytes");
+  const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "chat.js"), "utf8");
+  assert.ok(ui.includes('MainSaid.has(raw, "CHAT_TOO_LONG") && !inp.value) { inp.value = text; autosize(inp); }'), "the text goes back in the box");
+});
