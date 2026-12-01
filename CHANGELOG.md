@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.11 · Mail: a failed message can be deleted from the Outbox
+
+A message that failed to send stayed in the Outbox for good: it could only be retried, and one that can never be sent (a photo too large for a coin) could not be removed. Each failed message now has a Delete button beside Retry. It asks first, and it only removes a message that never reached the chain; a message that is posting, sent or confirmed cannot be deleted this way.
+
 ## 0.20.10 · Mail: a photo fits the node's request limit, and always shrinks to fit
 
 A photo sent from Mail failed with "Failed — didn't reach the chain". The node bundled with the app accepts a command of at most 65,536 bytes, and a photo shrunk to the phone's size made a longer one, so the node refused it before anything was signed. Mail now shrinks every photo to fit that limit, and always succeeds in doing so: it tries the largest picture first, then smaller ones (the search Atelier uses), and encodes as WebP, which keeps more detail per byte. Photos are therefore smaller than the phone sends. Receiving is unchanged: a phone's larger photo still arrives. Retry now refuses an oversized message before sending it, with a clear reason.

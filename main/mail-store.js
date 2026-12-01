@@ -102,6 +102,15 @@ function getMessage(hashref, randomid) {
   ensureLoaded();
   return mem.messages[hashref + "|" + randomid];
 }
+/** Remove ONE message, and only an outgoing one that FAILED: it never reached the chain, so nothing is lost but the
+ *  draft. A posting, sent or confirmed message, and anything received, is refused (0.20.11). */
+function deleteFailed(hashref, randomid) {
+  const m = getMessage(hashref, randomid);
+  if (!m || m.incoming || m.status !== "failed") return false;
+  ensureLoaded(); delete mem.messages[keyOf(m)];
+  persistSoon();
+  return true;
+}
 /** Patch one message in place, found by its thread + dedup id. The send lifecycle needs this: a message is
  *  written as `posting` BEFORE the coin is broadcast (so the Outbox shows it and a crash can't lose it), then
  *  promoted to `sent` or demoted to `failed` by the same call site. */
@@ -146,5 +155,5 @@ function setAside() {
 function exportAll() { ensureLoaded(); return { messages: mem.messages, contacts: mem.contacts, meta: mem.meta }; }
 
 module.exports = { setLog, addMessage, all, threads, archivedThreads, thread, deleteThread, setArchived, archivedSet,
-  getMessage, markThreadRead, unreadCount, markConfirmed, setStatus,
+  getMessage, markThreadRead, unreadCount, markConfirmed, setStatus, deleteFailed,
   contacts, addContact, renameContact, getContact, removeContact, metaGet, metaSet, clear, setAside, exportAll };

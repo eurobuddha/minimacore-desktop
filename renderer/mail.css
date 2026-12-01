@@ -132,6 +132,7 @@
 .mailapp .mm-stat.mm-failed, .mailapp .mm-stat.mm-failed .mm-ic { color: var(--mm-red); }
 .mailapp .mm-stat.mm-chain .mm-ic, .mailapp .mm-stat.mm-ok .mm-ic { color: var(--mm-green); }
 .mailapp .mm-retry { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--mm-accent); color: var(--mm-accent); background: none; border-radius: 11px; padding: 2px 9px; font-size: 10.5px; font-weight: 700; cursor: pointer; }
+.mailapp .mm-retry.mm-discard { margin-left: 6px; border-color: currentColor; color: inherit; }
 .mailapp .mm-retry .mm-ic { width: 11px; height: 11px; }
 
 /* ---- thread ---- */

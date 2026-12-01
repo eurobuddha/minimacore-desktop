@@ -6169,3 +6169,11 @@
   "Your order was SAVED but is not on the book yet: {err}. Your market is still withdrawn: press Publish again.",
   "Not answered yet"
 ] });
+// 0.20.11: delete a failed message from the Outbox; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Delete this message?": "Видалити це повідомлення?",
+  "It never reached the chain. It is removed from this computer and cannot be undone.": "Воно не потрапило в блокчейн. Його буде видалено з цього комп’ютера, і це неможливо скасувати."
+}, { review: [
+  "Delete this message?",
+  "It never reached the chain. It is removed from this computer and cannot be undone."
+] });

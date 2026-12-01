@@ -750,6 +750,11 @@ function renameContact(peer, name) {
 }
 function removeContact(peer) { if (peer !== identity?.publicId && publications()[peer]) updatePublication(peer, null); store.removeContact(peer); emitter.emit("update"); return true; }
 function deleteThread(hashref) { store.deleteThread(hashref); emitter.emit("update"); return true; }
+/** Delete one FAILED outgoing message from the Outbox (0.20.11): one that can never be sent (too large for a coin) sat there for good. */
+function discardFailed(hashref, randomid) {
+  if (!store.deleteFailed(String(hashref), String(randomid))) throw new Error("Only a message that failed to send can be deleted.");
+  emitter.emit("update"); return true;
+}
 function archivedThreads() { return store.archivedThreads().filter(mineThread).map(threadSummary); }
 function setArchived(hashref, on) { store.setArchived(hashref, !!on); emitter.emit("update"); return true; }
 
@@ -816,7 +821,7 @@ async function importBackup(passphrase, json) {
 }
 
 module.exports = { emitter, init, invalidateIdentity, startLoop, stopLoop, scan,
-  startBackfill, backfillStatus, status, outbox, sent, retrySend,
+  startBackfill, backfillStatus, status, outbox, sent, retrySend, discardFailed,
   sendMessage, pay, requestPayaddr, resolvePayaddr, myReceivingAddress, looksLikeMinimaAddress,
   myIdentity, shareString, resolveRecipient, resolveDetail, confirmRecipient, publishNoticeDue, answerPublishNotice, setPublication, checkOwnBeacon, setTheme, payOptions, _payOptionsFrom: payOptionsFrom, MXUSD, setName, threads, thread, readMessage, threadWith, contacts, addContact,
   renameContact, removeContact, deleteThread, archivedThreads, setArchived, exportBackup, importBackup,
