@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.08 · Mail: sending a photo works again
+
+Attaching a photo in Mail always failed with "Could not read that image.", for every picture, whatever its format. Mail loaded the picked file through a temporary blob address, which the window's own content policy refuses. It is now read as inline data, which the policy allows. The policy itself is unchanged.
+
 ## 0.20.07 · AtomiX: what a failed Publish says, a lock still being answered, and Withdraw saved at once
 
 If a Publish or Save fails while your market is still withdrawn, AtomiX now says so ("Your market is still withdrawn: press Publish again.") instead of saying it would publish the order again by itself, which it never does for a market you withdrew. A taker's lock AtomiX is still trying to answer is listed as "Not answered yet", without the "refunds to them at about HH:MM" headline; its reason is still shown. Withdraw is written to disk at once, so a crash right after pressing it cannot bring the market back. When Ethereum is still resolving an earlier transaction, a new transfer is no longer remembered as "may have gone out" under that other transaction's hash; an earlier record of the same transfer is kept.
