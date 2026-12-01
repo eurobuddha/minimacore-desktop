@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.373] — Mail: an unconfirmed payment receipt says the payment was sent
+
+Follow-up to 0.18.363. A payment's receipt message that the last run left in the middle of sending (or that the node never answered) read "May have been sent — check with the recipient before retrying", as if the payment itself were in doubt. Such a row now says "Payment sent — only its receipt message may not have been posted. Retry sends the receipt." Retry sends only the receipt message, never the payment again, and a payment row still has no Delete.
+
 ## [0.18.372] — Mail: Cancel then Retry can never post a message twice
 
 Follow-up to 0.18.367. Pressing Cancel and then Retry on a waiting message, at the moment the app's own block check was looking for a coin for it, could post the message twice. Each attempt to send a message now owns it alone: a Cancel, a Retry, a Delete or a restore takes it from an earlier attempt that is still looking for a coin, and that attempt then sends nothing and changes nothing. An attempt that ends no longer reopens the conversation for deletion while another attempt's send is with the node.

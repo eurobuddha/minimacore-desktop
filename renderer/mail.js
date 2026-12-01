@@ -179,7 +179,7 @@
   function statusLine(m, withRetry) {
     var st = m.status || "sent", ic, cls, lbl;
     if (st === "posting") { ic = "ring"; cls = "mm-posting"; lbl = m.waitsince ? "Waiting for a spendable coin…" : "Posting to chain…"; }   // waitsince: main/mail.js sendWaiting
-    else if (st === "failed") { ic = "close"; cls = "mm-failed"; lbl = m.uncertain ? "May have been sent — check with the recipient before retrying" : "Failed — didn't reach the chain"; }
+    else if (st === "failed") { ic = "close"; cls = "mm-failed"; lbl = m.uncertain ? (m.type === "payment" ? "Payment sent — only its receipt message may not have been posted. Retry sends the receipt." : "May have been sent — check with the recipient before retrying") : "Failed — didn't reach the chain"; }
     else if (st === "confirmed") { ic = "check"; cls = "mm-ok"; lbl = "Confirmed" + (m.sentblock ? " · block " + groupInt(m.sentblock) : ""); }
     else { ic = "chain"; cls = "mm-chain"; lbl = "On-chain" + (m.sentblock ? " · blk " + groupInt(m.sentblock) : "") + " — confirming"; }
     return '<div class="mm-stat ' + cls + '">' + g.micon(ic) + "<span>" + D.esc(lbl) + "</span>"
@@ -313,7 +313,7 @@
       var st = m.status || "sent";
       var ic = st === "posting" ? ["ring", "mm-a"] : st === "failed" ? ["close", "mm-r"]
         : st === "confirmed" ? ["check", "mm-g"] : ["chain", "mm-g"];
-      var lbl = st === "posting" ? (m.waitsince ? "Waiting for a spendable coin…" : "Posting to chain…") : st === "failed" ? (m.uncertain ? "May have been sent — check with the recipient before retrying" : "Failed — retry from Outbox")
+      var lbl = st === "posting" ? (m.waitsince ? "Waiting for a spendable coin…" : "Posting to chain…") : st === "failed" ? (m.uncertain ? (m.type === "payment" ? "Payment sent — only its receipt message may not have been posted. Retry sends the receipt." : "May have been sent — check with the recipient before retrying") : "Failed — retry from Outbox")
         : st === "confirmed" ? "Confirmed" : "On-chain" + (m.sentblock ? " · blk " + groupInt(m.sentblock) : "");
       foot += "<span>·</span>" + g.micon(ic[0], ic[1])
         + '<span class="mm-lbl' + (st === "posting" ? " mm-posting" : st === "failed" ? " mm-failed" : "") + '">' + D.esc(lbl) + "</span>";
