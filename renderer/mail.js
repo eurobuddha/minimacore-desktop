@@ -878,7 +878,7 @@
   }
   async function doRestore() {
     var pass = await D.showPrompt("Restore from a backup", "", "Backup passphrase",
-      { password: true, ok: "Restore", message: "This replaces the identity, contacts and messages on this computer." });
+      { password: true, ok: "Restore", message: "This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed." });   // a restore replaces, it does not merge (main/mail.js importBackup)
     if (pass == null) return;
     try { await D.api.mailImportBackup(pass); D.toast("Restored ✓", "ok"); booted = false; render(); }
     catch (e) { D.toast(errText(e), "err"); }

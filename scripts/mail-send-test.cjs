@@ -262,3 +262,35 @@ test("a coin read the node refused, or an address check with no answer, sends th
     assert.equal((await pinSend(async (c) => (c.startsWith("coins ") ? { status: true, response: [] } : { status: true }), cmd, { minCoinage: 4 })).failed, undefined, "an empty list is no coin, not a failure");
   } finally { mail._setRunner(RUNNER); node.coins = base.coins; }
 });
+
+// ---------------------------------------------------------------- 0.18.366: a backup's messages are checked like received ones
+test("restore: each message is bounded like a received one, a wrong thread key or a bad key drops it, posting becomes may-have-been-sent, waitsince is never taken", async () => {
+  const backup = require("../main/mailbackup"), me = JSON.parse(SECRETS["mail-identity"]);
+  const ME = me.publicId, tk = (a, b, s) => mail.threadKey(a, b, s);
+  const row = (rid, extra) => Object.assign({ hashref: tk(ME, PEER, "Subj"), fromname: "Me", from: ME, to: PEER, subject: "Subj", message: "m", randomid: rid,
+    incoming: false, read: true, date: 1700000000000, status: "sent", type: "text" }, extra);
+  const file = { identity: { boxPk: me.boxPk, boxSk: me.boxSk, signPk: me.signPk, signSk: me.signSk }, name: "Me", contacts: [], messages: [
+    row("ok"),
+    row("posting", { status: "posting", waitsince: 9999 }),
+    row("waiting-forged", { status: "posting", waitsince: 1 }),
+    row("wrong-thread", { hashref: tk(ME, PEER, "Other") }),
+    row("bad-key", { to: "0x1234" }),
+    row("deep", { message: { a: [1, 2] }, fromname: ["x"], type: { t: 1 } }),
+    row("long", { message: "x".repeat(10000000) }),
+    row("", {}),
+    row("odd-status", { status: "delivered!" }),
+    "not an object", null
+  ] };
+  await mail.importBackup("passphrase1", backup.encrypt("passphrase1", Buffer.from(JSON.stringify(file), "utf8")));
+  const got = Object.fromEntries(store.all().map(m => [m.randomid, m]));
+  assert.deepEqual(Object.keys(got).sort(), ["deep", "long", "odd-status", "ok", "posting", "waiting-forged"], "the malformed rows are dropped");
+  assert.equal(got.posting.status, "failed"); assert.equal(got.posting.uncertain, true, "a posting row's outcome is unknown");
+  assert.equal(got.posting.waitsince, undefined); assert.equal(got["waiting-forged"].waitsince, undefined, "never taken from a file");
+  assert.equal(typeof got.deep.message, "string"); assert.equal(typeof got.deep.fromname, "string"); assert.equal(typeof got.deep.type, "string");
+  assert.ok(got.long.message.length < 10000000, "bounded like a received message");
+  assert.equal(got["odd-status"].status, "");
+  assert.equal(got.ok.status, "sent"); assert.equal(got.ok.subject, "Subj");
+  await mail._sendWaiting(node.tip + 1);
+  const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "mail.js"), "utf8");
+  assert.ok(ui.includes("This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed."), "the restore question says it replaces, newer messages included");
+});
