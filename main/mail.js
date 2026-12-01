@@ -131,10 +131,12 @@ function toWire(m) {
 async function currentBlock() { try { const b = await nodeCmd("block"); return parseInt((b && b.response && (b.response.block != null ? b.response.block : b.response)), 10) || 0; } catch (e) { return 0; } }
 
 // ---- send ----
-/** One coin carries 49 000 BYTES of sealed blob, as the phone has it (apks/mail MainActivity.sendImage, blob.length()/2).
- *  The blob is hex, so that is 98 000 characters. Until 0.20.09 this counted characters: half the phone's room, and a
- *  quarter of what the renderer's photo cap assumed, so nearly every photo was refused here. */
-const MAX_SEALED_BYTES = 49000;
+/** The sealed blob may be 32 000 BYTES (64 000 hex characters). The chain and the phone take 49 000 (apks/mail
+ *  MainActivity.sendImage), but the Parlons Node's command endpoint refuses a request body over 65 536 bytes
+ *  (maxima node AdminRpc.MAX_BODY), and the whole `send` (this blob as hex, plus its address and pin) must fit in
+ *  one. A photo sealed to 80 000 characters was answered "bad request" and shown as "didn't reach the chain"
+ *  (0.20.10). Receiving is not limited here: a phone's larger photo still arrives. */
+const MAX_SEALED_BYTES = 32000;
 function sealedTooBig(blobHex) { return String(blobHex).length / 2 > MAX_SEALED_BYTES; }
 async function sendBlob(blobHex) {
   const cmd = `send amount:${MSG_AMOUNT} address:${CHAINMAIL} tokenid:0x00 state:${JSON.stringify({ "99": "0x" + blobHex })}`;
@@ -190,6 +192,7 @@ async function retrySend(hashref, randomid) {
     subject: m.subject || "", message: m.message || "", randomid: m.randomid, date: m.date, type: m.type || "text",
     payaddr: mypayaddr, amount: m.amount, tokenid: m.tokenid, tokenname: m.tokenname, txpowid: m.txpowid, image: m.image };
   const blob = await mc.seal(identity, m.topublickey, Buffer.from(toWire(wire), "utf8"));
+  if (sealedTooBig(blob)) throw new Error("Message too large for one on-chain coin — shrink the image.");   // before anything is signed
   const block = await currentBlock();
   store.setStatus(hashref, randomid, { status: "posting", sentblock: block });
   emitter.emit("update");
