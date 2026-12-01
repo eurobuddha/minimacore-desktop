@@ -592,7 +592,7 @@
     inp.onkeydown = function (e) { if (e.key === "Enter") sendReply(); };
     inp.dataset.peer = peer; inp.dataset.subject = subject; inp.value = draft;
     inp.focus();
-    D.el("mmFile").onchange = function (e) { if (e.target.files[0]) sendImage(e.target.files[0]); };
+    D.el("mmFile").onchange = function (e) { var file = e.target.files[0]; e.target.value = ""; if (file) sendImage(file); };   // emptied, so the same photo can be picked again (0.18.361)
   }
   async function sendReply() {
     var inp = D.el("mmReply"); if (!inp) return;
@@ -700,7 +700,7 @@
       if (v) { useRaw(String(v).trim()); }
     };
     D.el("mmPhoto").onclick = function () { D.el("mmFile").click(); };
-    D.el("mmFile").onchange = function (e) { if (resolved && e.target.files[0]) composeImage(e.target.files[0], resolved); };
+    D.el("mmFile").onchange = function (e) { var file = e.target.files[0]; e.target.value = ""; if (resolved && file) composeImage(file, resolved); };   // emptied, so the same photo can be picked again (0.18.361)
     D.el("mmFunds").onclick = async function () {
       if (resolved) await sendFunds(resolved);
     };
@@ -743,9 +743,15 @@
       img.onload = function () {
         try {
           if (!img.width || !img.height) return unreadable();
+          // A canvas already encoded at a quality is never encoded again (0.18.361): every side at or above the picture's longest
+          // edge draws it whole, so those rungs gave the same bytes, which had not fitted. The result is the same for every picture.
+          var tried = {};
           var encode = function (side, q) {
             var k = Math.min(1, side / Math.max(img.width, img.height));
-            var cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
+            var w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k)), key = w + "x" + h + "@" + q;
+            if (tried[key]) return "";
+            tried[key] = true;
+            var cv = document.createElement("canvas"); cv.width = w; cv.height = h;
             var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);   // white, not black, under a transparent PNG
             cx.drawImage(img, 0, 0, cv.width, cv.height);
             var u = cv.toDataURL("image/webp", q);
@@ -902,5 +908,5 @@
     catch (e) { return 0; }
   }
 
-  g.MailPanel = { init: init, render: render, reset: reset, onUpdate: onUpdate, badge: badge };
+  g.MailPanel = { init: init, render: render, reset: reset, onUpdate: onUpdate, badge: badge, _compressImage: function (file) { return compressImage(file); } };
 })(window);

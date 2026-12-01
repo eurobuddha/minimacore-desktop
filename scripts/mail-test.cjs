@@ -483,3 +483,46 @@ test("a message waiting for a spendable coin says so, with no Retry or Delete (t
   const src = require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8");
   assert.ok(src.includes('st === "posting" ? (m.waitsince ? "Waiting for a spendable coin…" : "Posting to chain…")'), "the bubble's footer too");
 });
+
+// ---------------------------------------------------------------- the photo picker and the photo ladder (0.18.361)
+test("picking a photo empties the file input, so the same photo can be picked again", async () => {
+  const P = panel(), dom = fakeDom(), host = dom.get("mailBody");
+  const row = { dataset: { peer: PEER, hashref: "t-photo" } };
+  host.querySelectorAll = selector => selector === "[data-peer]" ? [row] : [];
+  const msg = { frompublickey: PEER, topublickey: ME, incoming: true, subject: "", message: "hi", type: "text", date: 1 };
+  P.MailPanel.init(deps(dom, baseApi({ mailThreads: async () => [{ hashref: "t-photo", last: msg, other: PEER }], mailThread: async () => [msg] })));
+  await P.MailPanel.render();
+  await row.onclick({ target: { closest: () => null } });
+  const target = { files: [{ name: "a.png" }], value: "C:\\fakepath\\a.png" };
+  dom.get("mmFile").onchange({ target });
+  assert.equal(target.value, "", "the thread's picker is emptied after a pick");
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8");
+  assert.equal((src.match(/D\.el\("mmFile"\)\.onchange = [^\n]*e\.target\.value = "";/g) || []).length, 2, "and the composer's");
+});
+
+test("the photo ladder never encodes the same canvas twice, and picks exactly what the whole ladder picked", async () => {
+  const P = panel(), src = require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8");
+  const SIDES = JSON.parse(/IMG_SIDES = (\[[^\]]*\])/.exec(src)[1]), QS = JSON.parse(/IMG_QUALITIES = (\[[^\]]*\])/.exec(src)[1]), MAX = Number(/IMG_B64_MAX = (\d+)/.exec(src)[1]);
+  let mult = 0.2, dims = [1, 1], calls = [];
+  const size = (w, h, q) => Math.round(w * h * q * mult);   // a stand-in encoder: a larger canvas or a higher quality is longer
+  P.document = { createElement: () => { const cv = { width: 0, height: 0, getContext: () => ({ fillRect() {}, drawImage() {} }),
+    toDataURL: (type, q) => { calls.push(cv.width + "x" + cv.height + "@" + q); return "data:image/webp;base64," + "A".repeat(size(cv.width, cv.height, q)); } }; return cv; } };
+  P.FileReader = function () { const r = this; r.readAsDataURL = () => setTimeout(() => { r.result = "data:image/png;base64,AA=="; r.onload(); }); };
+  P.Image = function () { const i = this; Object.defineProperty(i, "src", { set() { i.width = dims[0]; i.height = dims[1]; setTimeout(() => i.onload()); } }); };
+  // the ladder as it was before the skip (0.18.352): every rung at every quality, then the halving sides
+  const whole = (w0, h0) => {
+    const enc = (side, q) => { const k = Math.min(1, side / Math.max(w0, h0)); return size(Math.max(1, Math.round(w0 * k)), Math.max(1, Math.round(h0 * k)), q); };
+    for (const s of SIDES) for (const q of QS) { const n = enc(s, q); if (n && n <= MAX) return n; }
+    for (let s = 128; s >= 16; s /= 2) { const n = enc(s, 0.4); if (n && n <= MAX) return n; }
+    return null;
+  };
+  for (const [d, m] of [[[64, 48], 0.2], [[500, 300], 0.2], [[500, 300], 3], [[1080, 1080], 0.2], [[4000, 3000], 0.2], [[3000, 20], 0.2], [[2000, 2000], 5], [[100, 100], 5], [[2000, 2000], 1000], [[1, 1], 0.2]]) {
+    dims = d; mult = m; calls = [];
+    let got; try { got = (await P.MailPanel._compressImage({})).length; } catch (e) { got = null; }
+    assert.equal(got, whole(d[0], d[1]), "the same picture as the whole ladder: " + d + " x" + m);
+    assert.equal(new Set(calls).size, calls.length, "no canvas encoded twice: " + d + " x" + m);
+  }
+  dims = [500, 300]; mult = 3; calls = [];
+  await P.MailPanel._compressImage({}).catch(() => {});
+  assert.ok(calls.filter(c => c.startsWith("500x300@")).length === QS.length, "a picture smaller than four rungs is encoded whole once per quality, not four times");
+});
