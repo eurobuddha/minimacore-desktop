@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.32 · Mail: the write before a send reaches the disk itself
+
+Follow-up to 0.20.20. The write Mail makes right before a message leaves this computer now reaches the disk itself before the send goes, not only the system's write cache: the file is synced, then renamed into place, then its folder is synced where the system allows it (not on Windows). A power cut just after a send can then not bring back a message still marked as waiting, which the next start could have sent again. The installer workflow builds and checks 0.20.32.
+
 ## 0.20.31 · Mail: an unconfirmed payment receipt says the payment was sent
 
 Follow-up to 0.20.20. A payment's receipt message that the last run left in the middle of sending (or that the node never answered) read "May have been sent — check with the recipient before retrying", as if the payment itself were in doubt. Such a row now says "Payment sent — only its receipt message may not have been posted. Retry sends the receipt." Retry sends only the receipt message, never the payment again, and a payment row still has no Delete.

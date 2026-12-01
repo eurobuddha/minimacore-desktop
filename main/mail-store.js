@@ -37,18 +37,22 @@ function ensureLoaded() {
     try { fs.renameSync(filePath(), filePath() + ".corrupt-" + Date.now()); } catch (e2) { /* best effort */ }
   }
 }
-function writeNow() {
+/** sync (0.20.32): the file's bytes, and then its new name, are forced to the disk before this returns (fsync), so a power loss
+ *  right after a send cannot bring back what was written before it (main/mail.js postRow's claim). */
+function writeNow(sync) {
   const dir = app.getPath("userData"); fs.mkdirSync(dir, { recursive: true });
   const tmp = path.join(dir, "mail.json.tmp");
-  fs.writeFileSync(tmp, body());
+  if (!sync) fs.writeFileSync(tmp, body());
+  else { const fd = fs.openSync(tmp, "w"); try { fs.writeFileSync(fd, body()); fs.fsyncSync(fd); } finally { fs.closeSync(fd); } }
   fs.renameSync(tmp, filePath());
+  if (sync) try { const d = fs.openSync(dir, "r"); try { fs.fsyncSync(d); } finally { fs.closeSync(d); } } catch (e) { /* Windows cannot open a folder to sync it */ }
 }
 /** Write the store now, not after WRITE_DEBOUNCE_MS (0.20.20): main/mail.js calls it right before a send leaves, so the
  *  row that says so is on disk first. Throws when it cannot be written (the caller then sends nothing). */
 function flush() {
   ensureLoaded();
   if (writeTimer) { clearTimeout(writeTimer); writeTimer = null; }
-  writeNow();
+  writeNow(true);
   lastSaveError = "";
 }
 function persistSoon() {
