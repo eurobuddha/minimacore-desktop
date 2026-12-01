@@ -239,7 +239,7 @@ async function pollOnce() {
           try {
             const ga = await nodeCmd("getaddress");
             const payload = schema.chatEncodeTyped("", "", { state: "payaddr", addr: ga.miniaddress });
-            await nodeCmd("keets action:send to:" + msg.from + " datahex:" + hexOf(payload));
+            await nodeCmd(sendCommand(msg.from, payload));
           } catch (e) { /* node busy — they can re-request */ }
         }
         continue;
@@ -283,7 +283,7 @@ async function pollOnce() {
         else if (c.auto && m.name && c.name !== m.name) store.addContact(msg.from, m.name, undefined, true);
         // tell the sender we stored it: their single tick becomes a double tick
         const rcpt = JSON.stringify(Object.assign(JSON.parse(schema.chatEncodeTyped("", "", { state: "delivered" })), { ref: msgid }));
-        receipt("keets action:send to:" + msg.from + " datahex:" + hexOf(rcpt));
+        receipt(sendCommand(msg.from, rcpt));
         fresh++;
         lastName = m.name || (store.getContact(msg.from) || {}).name || msg.from;
         lastPreview = m.state === "image" ? "📷 Photo"
@@ -332,12 +332,18 @@ function stopLoop() {
  *  The sidecar would carry four times that (keets wire.js MAX_PAYLOAD); the request is the limit. */
 const MAX_COMMAND_BYTES = 65536;
 const TOO_LONG = "This message is too long to send. Shorten it and try again.";
+/** Every keets send is built here (0.20.27), so none can be longer than one node request: a voice note's, a file's or a payment's
+ *  message too, not only a typed one (send). Throws before anything is kept or sent. */
+function sendCommand(to, payload) {
+  const cmd = "keets action:send to:" + to + " datahex:" + hexOf(payload);
+  if (Buffer.byteLength(cmd) > MAX_COMMAND_BYTES) throw new Error(TOO_LONG);
+  return cmd;
+}
 async function send(toPubkey, text) {
   const to = ("" + toPubkey).trim();
   if (!/^0x[0-9a-fA-F]{64}$/.test(to)) throw new Error("recipient must be a keets pubkey: 0x + 64 hex");
   const payload = schema.chatEncode(store.metaGet("myname") || "", text);
-  const cmd = "keets action:send to:" + to + " datahex:" + hexOf(payload);
-  if (Buffer.byteLength(cmd) > MAX_COMMAND_BYTES) throw new Error(TOO_LONG);   // before it is kept: the screen gives the text back
+  const cmd = sendCommand(to, payload);   // before it is kept: the screen gives the text back
   const msgid = JSON.parse(payload).id;
   // write-before-send so a crash can't lose the message (mail.js lifecycle rule)
   store.addMessage({ msgid, pubkey: to, incoming: false, body: "" + text, name: "", ref: "",
@@ -482,7 +488,7 @@ async function sendVoice(to, bytes, mime, secs, waveHex) {
 function payAddrOf(pubkey) { return store.metaGet("payaddr:" + pubkey) || ""; }
 async function requestPayAddr(to) {
   const payload = schema.chatEncodeTyped("", "", { state: "payaddr-req" });
-  await nodeCmd("keets action:send to:" + to + " datahex:" + hexOf(payload));
+  await nodeCmd(sendCommand(to, payload));
 }
 // The currencies a chat payment can carry. MxUSD is the Minima dollar-pegged token; the wire
 // (tok/tokname) and every renderer already carried it, only the send path hard-coded Minima.
@@ -517,12 +523,13 @@ async function sendPayment(to, amount, token) {
 
 /** Shared write-before-send for typed messages. */
 async function sendTyped(to, payload, fields) {
+  const cmd = sendCommand(to, payload);   // before it is kept (0.20.27)
   const msgid = JSON.parse(payload).id;
   store.addMessage(Object.assign({ msgid, pubkey: to, incoming: false, name: "", ref: "",
     ts: Date.now(), via: "", read: true, status: "sending" }, fields));
   emitter.emit("update");
   try {
-    const r = await nodeCmd("keets action:send to:" + to + " datahex:" + hexOf(payload));
+    const r = await nodeCmd(cmd);
     store.setStatus(msgid, { via: r.delivered, status: r.delivered === "direct" ? "delivered" : "mailboxed" });
   } catch (e) {
     store.setStatus(msgid, { status: "failed", error: e.message });
@@ -557,7 +564,7 @@ function thread(pubkey) {
   if (latestIn && store.metaGet("receipt:" + pubkey) !== latestIn.msgid) {
     store.metaSet("receipt:" + pubkey, latestIn.msgid);
     const payload = JSON.stringify(Object.assign(JSON.parse(schema.chatEncodeTyped("", "", { state: "read" })), { ref: latestIn.msgid }));
-    receipt("keets action:send to:" + pubkey + " datahex:" + hexOf(payload));
+    receipt(sendCommand(pubkey, payload));
   }
   return msgs;
 }

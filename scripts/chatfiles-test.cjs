@@ -854,7 +854,7 @@ test("0.19.444: a photo already on disk never waits behind fetches; only the PEE
 
 test("0.19.444: receipts for a mailbox full of messages go out one at a time (0.19.443: all at once, each dialling an offline sender)", () => {
   const src = fs.readFileSync(path.join(__dirname, "..", "main", "chat.js"), "utf8");
-  assert.equal((src.match(/\breceipt\("keets action:send to:"/g) || []).length, 2, "the delivered and the read receipt");
+  assert.equal((src.match(/\breceipt\(sendCommand\(/g) || []).length, 2, "the delivered and the read receipt (built by sendCommand since 0.20.27)");
   assert.ok(!/nodeCmd\("keets action:send to:" \+ (msg\.from|pubkey) \+ " datahex:" \+ hexOf\((rcpt|payload)\)\)\.catch/.test(src), "no receipt is fired without waiting any more");
   // and the queue itself: three receipts, never two at the node
   let inFlight = 0, most = 0; const rel = [];
@@ -877,4 +877,21 @@ test("0.20.19: a chat text too long for one node request is refused before it is
   assert.ok(Buffer.byteLength(sent[0]) <= 65536, "the command is " + Buffer.byteLength(sent[0]) + " bytes");
   const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "chat.js"), "utf8");
   assert.ok(ui.includes('MainSaid.has(raw, "CHAT_TOO_LONG") && !inp.value) { inp.value = text; autosize(inp); }'), "the text goes back in the box");
+});
+
+// 0.20.27: every keets send is held to one node request, not only a typed one (sendTyped: photos, voice notes, payment messages)
+test("0.20.27: a photo message whose send would be longer than one node request is refused before it is kept or sent; every keets send is built in one place", async () => {
+  const chat = loadChat(), store = require("../main/chat-store");
+  const PEER = "0x" + "A7".repeat(32), sent = [];
+  chat._setRunner(async (c) => { sent.push(c); return c.startsWith("keets action:publish") ? { status: true, response: { url: "keets://" + "ab".repeat(32) + "/chat/img-1.jpg" } } : { status: true, response: { delivered: "mailbox" } }; });
+  const name = store.metaGet("myname");
+  store.metaSet("myname", "n".repeat(40000));   // a name stored by anything, as long as it is
+  try {
+    await assert.rejects(chat.sendImageFile(PEER, "/tmp/photo.jpg"), /^Error: This message is too long to send\. Shorten it and try again\.$/);
+    assert.equal(sent.filter(c => c.startsWith("keets action:send")).length, 0, "nothing sent"); assert.equal(store.thread(PEER).length, 0, "nothing kept");
+  } finally { store.metaSet("myname", name || ""); }
+  const r = await chat.sendImageFile(PEER, "/tmp/photo.jpg");
+  assert.ok(r); assert.equal(sent.filter(c => c.startsWith("keets action:send")).length, 1, "an ordinary one goes");
+  const src = fs.readFileSync(path.join(__dirname, "..", "main", "chat.js"), "utf8");
+  assert.equal((src.match(/"keets action:send to:"/g) || []).length, 1, "one builder: sendCommand");
 });
