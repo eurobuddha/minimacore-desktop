@@ -127,3 +127,28 @@ test("buyer: once the vendor moved the order to PAID or on, the warning, 'not se
   db.orders = { "ORD-B": { ref: "ORD-B", role: "buy", status: "PENDING", currency: "USDT", tokenid: MXUSD, amount: "5", vendorAddress: VENDOR } }; db.meta = { "ambiguous:ORD-B": true };
   assert.equal(shop.orderDetail("ORD-B").ambiguous, true, "a pending order still says it may have gone through");
 });
+
+// ---- 0.20.13: a miniMall message fits one request to the Parlons Node (65 536 bytes, maxima node AdminRpc.MAX_BODY) ----
+test("an order note or a reply too long for one node request is refused before anything is kept or sent; the longest one allowed fits", async () => {
+  const SC = require("../main/shopcrypto.js"), seal0 = SC.seal, st = require("../main/shop-store.js"), chats = [];
+  let size = 0; SC.seal = async () => "ab".repeat(size);   // a sealed blob of `size` bytes
+  st.addChat = (c) => { chats.push(c); };
+  shop._setRunner(async (c) => { sent.push(c); if (c === "getaddress") return { status: true, response: { miniaddress: "MxG0ME" } }; if (c.startsWith("coins ")) return { status: true, response: [] }; return { status: true, response: { txpowid: "0xT" } }; });
+  const sends = () => sent.filter(c => c.startsWith("send "));
+  try {
+    size = 32001; sent.length = 0; db.orders = {}; db.meta = {};
+    await assert.rejects(shop.placeOrder(cfg({}), [], "12.500000", "", "x", "n".repeat(40000)), /^Error: This message is too long to send on-chain\. Shorten it and try again\.$/);
+    assert.deepEqual(sends(), [], "no order message and no payment"); assert.deepEqual(db.orders, {}, "and no order kept");
+    db.orders["ORD-R"] = { ref: "ORD-R", role: "buy", counterparty: VID };
+    await assert.rejects(shop.reply("ORD-R", "r".repeat(40000)), /too long to send on-chain/);
+    assert.deepEqual(sends(), []); assert.deepEqual(chats, [], "a refused reply is not kept as if it went");
+    size = 32000; sent.length = 0; db.orders = {};
+    const r = await shop.placeOrder(cfg({}), [], "12.500000", "", "x", "");
+    assert.equal(r.payError, null);
+    const order = sends().find(c => c.includes("address:" + shop.MINIMERCH));
+    assert.ok(order && order.includes('"99":"0x' + "ab".repeat(32000) + '"'), "the order went, at the cap");
+    // the command as the node receives it, with the longest pin main/sendpin.js can append (an 80-character Mx address)
+    const longest = order + " fromaddress:" + "Mx" + "A".repeat(78);
+    assert.ok(Buffer.byteLength(longest) <= 65536, "the command is " + Buffer.byteLength(longest) + " bytes");
+  } finally { SC.seal = seal0; delete st.addChat; }
+});

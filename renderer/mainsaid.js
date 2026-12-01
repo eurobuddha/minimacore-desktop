@@ -321,7 +321,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     // ---- miniMall (main/shop.js: pinned by sha256, its exact English) ----
     ["SHOP_SEED", I18N.N_("Couldn't read the node seed (is the wallet unlocked?).")],
     ["SHOP_RECIPIENT", I18N.N_("Invalid recipient shop id.")],
-    ["SHOP_TOO_LARGE", I18N.N_("Message too large for one coin (shrink any image).")],
+    ["SHOP_TOO_LARGE", I18N.N_("This message is too long to send on-chain. Shorten it and try again.")],   // 0.20.13: the cap is one node request
     ["SHOP_VENDOR_ADDRESS_BAD", I18N.N_("Invalid vendor address.")],
     ["SHOP_TOKEN_BAD", I18N.N_("Invalid token.")],
     ["SHOP_AMOUNT_BAD", I18N.N_("Invalid amount.")],

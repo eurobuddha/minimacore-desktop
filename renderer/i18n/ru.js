@@ -6177,3 +6177,9 @@
   "Delete this message?",
   "It never reached the chain. It is removed from this computer and cannot be undone."
 ] });
+// 0.20.13: a miniMall message too long for one node request; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "This message is too long to send on-chain. Shorten it and try again.": "Это сообщение слишком длинное для отправки в блокчейн. Сократите его и попробуйте снова."
+}, { review: [
+  "This message is too long to send on-chain. Shorten it and try again."
+] });
