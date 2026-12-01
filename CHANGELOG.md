@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.356] — Chat: a voice note plays
+
+An incoming voice note in Chat could not be played: the window's content policy (renderer/index.html) allowed no media at all, so the player refused the note's data: URL and said "Voice note not available yet". The policy now allows media from data: URLs and nothing wider (no blob:, no file, no network), the change Pandamonium Desktop made in 0.19.6.
+
 ## [0.18.355] — miniMall: a long note or reply is refused with a clear reason, not "bad request"
 
 A long order note or a long reply in miniMall was answered "bad request" by the node bundled with the app, which accepts a command of at most 65,536 bytes; miniMall allowed a sealed message of 90,000 characters. A message is now held to the same limit as Mail (32,000 bytes sealed), so the whole command always fits one request. A message over it is refused with "This message is too long to send on-chain. Shorten it and try again.", before anything is sent and before the order or the reply is kept on this computer.

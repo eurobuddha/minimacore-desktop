@@ -291,3 +291,18 @@ test("a full delivery queue and a pay-address request let the inbox finish while
   assert.ok(sent.includes("payaddr"));
   assert.equal(sent.filter(kind => kind === "delivered").length, 128);
 });
+
+// ---- 0.18.356 (as Pandamonium Desktop 0.19.6, 54ee275): a voice note can play ----
+test("the page's policy lets a voice note play: what Chat hands the player is a data: URL, and media-src allows exactly that", async () => {
+  chat._setRunner(async (cmd) => { const f = (cmd.match(/ file:"([^"]+)"$/) || [])[1]; if (f) fs.writeFileSync(f, Buffer.from("OggS-not-really")); return { status: true, response: {} }; });
+  const url = await chat.fetchMedia("keets://" + "ab".repeat(32) + "/chat/vn-1.ogg?hash=" + "cd".repeat(32), true);
+  assert.match(url, /^data:audio\/ogg;base64,/);
+  const html = fs.readFileSync(path.join(__dirname, "..", "renderer", "index.html"), "utf8");
+  const csp = /http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html)[1];
+  const policy = Object.fromEntries(csp.split(";").map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([k, ...v]) => [k, v]));
+  const allowed = (dir, u) => (policy[dir] || policy["default-src"]).includes(new URL(u).protocol);
+  assert.ok(allowed("media-src", url), "the player's URL is allowed (with no media-src, default-src 'none' blocked it)");
+  assert.deepEqual(policy["media-src"], ["data:"], "and nothing wider: no blob:, no file, no network");
+  assert.deepEqual(policy["default-src"], ["'none'"]);
+  assert.ok(fs.readFileSync(path.join(__dirname, "..", "renderer", "chat.js"), "utf8").includes("player = new Audio(u);"), "the player is handed that URL");
+});
