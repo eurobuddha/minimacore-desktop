@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.30 · Mail: Cancel then Retry can never post a message twice
+
+Follow-up to 0.20.24. Pressing Cancel and then Retry on a waiting message, at the moment the app's own block check was looking for a coin for it, could post the message twice. Each attempt to send a message now owns it alone: a Cancel, a Retry, a Delete or a restore takes it from an earlier attempt that is still looking for a coin, and that attempt then sends nothing and changes nothing. An attempt that ends no longer reopens the conversation for deletion while another attempt's send is with the node.
+
 ## 0.20.29 · Mail: a backup with no subjects restores every message, and the restore says how many
 
 Follow-up to 0.20.23. Restoring a Mail backup made by an earlier desktop version, which wrote no subjects, left out every message in a conversation that had a subject, after the mail on this computer had already been cleared, and said nothing. A message with no subject in the backup now keeps its own conversation, as every restore did before 0.20.23; a message with a subject must still match it. Every message of the backup is now read and checked before anything on this computer is changed, and the restore says how many messages it restored and how many it left out because they could not be read. A phone backup whose subject is empty (null) restores too.
