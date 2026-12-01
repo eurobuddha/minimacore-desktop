@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.16 · Mail: a backup keeps message subjects, both ways
+
+A Mail backup made on the desktop left out every message's subject, and restoring one (from the desktop or the phone) dropped the subjects the file carried, so a backup moved between the desktop and the phone lost them and a later reply went into a different thread (the thread key includes the subject). The desktop now writes and reads "subject" exactly as the phone app does; a backup without it (an older one) still restores, with no subject. A leftover line in the restore that set an undeclared variable now resets the history sweep for the restored identity, as a wallet restore does.
+
 ## 0.20.15 · Mail: the display name is at most 64 characters
 
 Mail accepted a display name of any length, and sends it with every message, so a very long name made every photo fail with the misleading "shrink the image". The name is now cut to 64 characters where it is set, where a backup restores it, and where it goes on the wire (a name saved earlier is cut when it is sent). 64 characters is what the photo size limit allows for.

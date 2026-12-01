@@ -32,6 +32,46 @@ test("backup round-trips, in the container layout Android reads", () => {
   assert.equal(backup.decrypt("correct horse battery", JSON.stringify(o)).toString("utf8"), plain, "round-trip");
 });
 
+// What goes inside the container (0.20.16): each message's subject, as the phone writes and reads it (apks/mail
+// MainActivity.doExport o.put("subject", …) / doImport o.optString("subject", "")). The thread key hashes it, so a restore
+// without it put every later reply in another thread.
+test("the backup keeps each message's subject both ways, and a backup without subjects (an older one) still restores", async (t) => {
+  const config = require("../main/config"), store = require("../main/mail-store"), keys = require("../main/mailcrypto");
+  const me = await keys.deriveIdentity("mail-backup-subject-fixture"), peer = "0x" + "ab".repeat(64);
+  let secret = keys.serializeIdentity(me);
+  t.mock.method(config, "getSecret", () => secret); t.mock.method(config, "setSecret", (v) => { secret = v; });
+  const meta = new Map(), rows = new Map(), people = new Map();
+  t.mock.method(store, "metaGet", k => meta.get(k)); t.mock.method(store, "metaSet", (k, v) => meta.set(k, v));
+  t.mock.method(store, "all", () => [...rows.values()]); t.mock.method(store, "contacts", () => [...people.values()]);
+  t.mock.method(store, "thread", h => [...rows.values()].filter(m => m.hashref === h)); t.mock.method(store, "markThreadRead", () => false);
+  t.mock.method(store, "addMessage", m => { const k = m.hashref + "|" + m.randomid; if (rows.has(k)) return false; rows.set(k, m); return true; });
+  t.mock.method(store, "addContact", (id, name) => people.set(id, { publicId: id, username: name }));
+  t.mock.method(store, "clear", () => { rows.clear(); people.clear(); meta.clear(); });
+  const file = require.resolve("../main/mail"), original = require.cache[file];
+  t.after(() => { require.cache[file] = original; });
+  delete require.cache[file];
+  const M = require(file);
+  M._setRunner(async () => ({ status: true, response: {} }));
+  await M.init();
+  const row = (subject, rid, extra) => Object.assign({ hashref: M.threadKey(me.publicId, peer, subject), fromname: "Me", frompublickey: me.publicId, topublickey: peer,
+    subject, message: "m-" + rid, randomid: rid, incoming: false, read: true, date: 1700000000000, status: "confirmed", type: "text" }, extra);
+  store.addMessage(row("Pool payment", "r1")); store.addMessage(row("", "r2"));
+  // desktop -> phone: every message carries "subject"
+  const plain = JSON.parse(backup.decrypt("passphrase1", await M.exportBackup("passphrase1")).toString("utf8"));
+  assert.deepEqual(plain.messages.map(m => [m.randomid, m.subject]).sort(), [["r1", "Pool payment"], ["r2", ""]]);
+  // phone -> desktop: the phone's own shape (doExport), plus a message from a backup that has no subject field at all
+  const id = JSON.parse(keys.serializeIdentity(me));
+  const phone = { identity: { boxPk: id.boxPk, boxSk: id.boxSk, signPk: id.signPk, signSk: id.signSk }, name: "Me", contacts: [{ name: "Peer", key: peer }],
+    messages: [
+      { hashref: M.threadKey(me.publicId, peer, "Invoice 7"), fromname: "Peer", from: peer, to: me.publicId, subject: "Invoice 7", message: "pay me", randomid: "p1", incoming: true, read: false, date: 1700000000001, status: "received", type: "text" },
+      { hashref: M.threadKey(me.publicId, peer, ""), fromname: "Peer", from: peer, to: me.publicId, message: "old", randomid: "p2", incoming: true, read: true, date: 1700000000002, status: "received", type: "text" }
+    ] };
+  await M.importBackup("passphrase1", backup.encrypt("passphrase1", Buffer.from(JSON.stringify(phone), "utf8")));
+  const got = Object.fromEntries(store.all().map(m => [m.randomid, m.subject]));
+  assert.deepEqual(got, { p1: "Invoice 7", p2: "" }, "the subject restored; none in the file is the empty subject");
+  assert.deepEqual(M.threadWith(peer, "Invoice 7").map(m => m.randomid), ["p1"], "a reply on that subject lands in the restored thread");
+});
+
 test("a wrong passphrase fails closed, never with partial plaintext", () => {
   const blob = backup.encrypt("right", "secret payload");
   assert.throws(() => backup.decrypt("wrong", blob));
