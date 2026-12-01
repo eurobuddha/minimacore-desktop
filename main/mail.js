@@ -903,10 +903,17 @@ async function exportBackup(passphrase) {
  *  fields are the backup's: incoming, read, a known status, a block. A message that was posting has an unknown outcome:
  *  failed + uncertain, for Retry or Delete. `waitsince` is never taken from a file. */
 const BACKUP_STATUS = new Set(["received", "posting", "sent", "confirmed", "failed", ""]);
+/** The thread key a backup row may keep (0.20.29). With a subject (the phone, and this app since it wrote one), it must be the key
+ *  its own parties and subject give. With none (every desktop backup before the subject was written, or a phone's JSON null),
+ *  the subject is unknown and the row keeps its own key, as every restore did before: any 64 lowercase hex digits. */
+function threadOk(m, row) {
+  if (m.subject == null) { if (typeof m.hashref !== "string" || !/^[0-9a-f]{64}$/.test(m.hashref)) return false; row.hashref = m.hashref; row.subject = ""; return true; }
+  return m.hashref === row.hashref;
+}
 function importRow(m) {
   if (!m || typeof m !== "object" || !mc.isValidPublicId(m.from) || !mc.isValidPublicId(m.to)) return null;
   const row = localOf(m);
-  if (!row.randomid || m.hashref !== row.hashref) return null;
+  if (!row.randomid || !threadOk(m, row)) return null;
   row.incoming = m.incoming === true; row.read = m.read === true;
   row.status = BACKUP_STATUS.has(m.status) ? m.status : "";
   row.sentblock = Number.isSafeInteger(m.sentblock) && m.sentblock > 0 ? m.sentblock : 0;
@@ -924,6 +931,9 @@ async function importBackup(passphrase, json) {
   if (!mc.isValidPublicId(publicId)) throw new Error("Backup identity is invalid.");
   const restored = mc.loadIdentity(JSON.stringify({ publicId, boxPk: kd.boxPk, boxSk: kd.boxSk, signPk: kd.signPk, signSk: kd.signSk }));
   if (!mc.keypairConsistent(restored)) throw new Error("Backup identity keys are inconsistent (corrupt file).");
+  // Every message is read and checked here too, before anything is changed (0.20.29): what cannot be read is counted and said.
+  const list = Array.isArray(root.messages) ? root.messages : [], rows = [];
+  for (const m of list) { const row = importRow(m); if (row) rows.push(row); }
   // Everything above validates BEFORE any mutation — a wrong-passphrase / corrupt file can't leave a half-swapped state.
   identityGen++;
   identity = restored;
@@ -944,11 +954,12 @@ async function importBackup(passphrase, json) {
     store.addContact(String(c.key), String(c.name || ""));
     if (c.payaddr && looksLikeMinimaAddress(String(c.payaddr))) store.metaSet("pa:" + String(c.key), String(c.payaddr));
   }
-  for (const m of (Array.isArray(root.messages) ? root.messages : [])) { const row = importRow(m); if (row) store.addMessage(row); }
+  let restoredCount = 0;
+  for (const row of rows) if (store.addMessage(row)) restoredCount++;
   try { const g = await nodeCmd("getaddress"); const gr = (g && g.response) || {}; mypayaddr = gr.miniaddress || gr.address || ""; if (mypayaddr) store.metaSet("mypayaddr", mypayaddr); } catch (e) {}
   emitter.emit("update");
   scan().catch(() => {});
-  return myIdentity();
+  return Object.assign(myIdentity(), { restored: restoredCount, skipped: list.length - rows.length });   // said on the screen (0.20.29)
 }
 
 module.exports = { emitter, init, invalidateIdentity, startLoop, stopLoop, scan,

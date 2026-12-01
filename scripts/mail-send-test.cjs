@@ -399,3 +399,37 @@ test("a display name over 64 characters already in the store is cut to 64 when t
   assert.equal(run.store.metaGet("myname"), "\u{1F600}".repeat(64), "the stored one too");
   run.store.flush();
 });
+
+// ---------------------------------------------------------------- 0.20.29: a backup with no subjects restores every message, and says how many
+test("restore: a desktop backup with no subject field keeps its subject threads; a phone's null subject too; the count of restored and left-out messages comes back", async () => {
+  const backup = require("../main/mailbackup"), me = JSON.parse(SECRETS["mail-identity"]), ME = me.publicId;
+  const ident = { boxPk: me.boxPk, boxSk: me.boxSk, signPk: me.signPk, signSk: me.signSk };
+  const restore = async (messages) => mail.importBackup("passphrase1", backup.encrypt("passphrase1", Buffer.from(JSON.stringify({ identity: ident, name: "Me", contacts: [], messages }), "utf8")));
+  const row = (rid, subject, extra) => Object.assign({ hashref: mail.threadKey(ME, PEER, subject), fromname: "Me", from: ME, to: PEER, subject, message: "m-" + rid, randomid: rid,
+    incoming: false, read: true, date: 1700000000000, status: "sent", type: "text" }, extra);
+  const noSubject = (r) => { const o = Object.assign({}, r); delete o.subject; return o; };
+  // the review's case: a backup as every desktop build before the subject was written made it
+  let out = await restore([noSubject(row("plain", "")), noSubject(row("named-1", "Invoice 7")), noSubject(row("named-2", "Invoice 7"))]);
+  assert.deepEqual([out.restored, out.skipped], [3, 0]);
+  const got = Object.fromEntries(store.all().map(m => [m.randomid, m]));
+  assert.equal(got["named-1"].hashref, mail.threadKey(ME, PEER, "Invoice 7"), "its own thread key kept"); assert.equal(got["named-1"].subject, "");
+  assert.equal(store.thread(got["named-1"].hashref).length, 2, "the subject thread is whole");
+  // a phone backup: subject written, and JSON null on an older row
+  out = await restore([row("phone-1", "Rent"), Object.assign(row("phone-2", "Rent"), { subject: null })]);
+  assert.deepEqual([out.restored, out.skipped], [2, 0]);
+  // mixed: what cannot be read is left out and counted; a row with a subject still has to match it; a key that is not hex is unreadable
+  out = await restore([row("good", "A"), noSubject(row("old", "B")), Object.assign(row("lies", "A"), { subject: "B" }), Object.assign(noSubject(row("bad-key", "")), { hashref: "not-hex" }),
+    Object.assign(noSubject(row("upper", "")), { hashref: mail.threadKey(ME, PEER, "").toUpperCase() }), "junk", null]);
+  assert.deepEqual([out.restored, out.skipped], [2, 5]);
+  assert.deepEqual(store.all().map(m => m.randomid).sort(), ["good", "old"]);
+  const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "mail.js"), "utf8");
+  assert.ok(/Left out as unreadable: /.test(ui) && /Messages restored: /.test(ui), "the screen says both numbers");
+});
+
+test("restore: every message is read and counted before the mail on this computer is replaced", () => {
+  const src = fs.readFileSync(path.join(__dirname, "..", "main", "mail.js"), "utf8"), i = src.indexOf("async function importBackup(");
+  const body = src.slice(i, src.indexOf("\n}\n", i));
+  const read = body.indexOf("for (const m of list) { const row = importRow(m); if (row) rows.push(row); }");
+  assert.ok(read > 0 && read < body.indexOf("store.clear();"), "checked before the store is cleared");
+  assert.ok(body.indexOf("for (const m of list)") < body.indexOf("identityGen++"), "and before anything else changes");
+});

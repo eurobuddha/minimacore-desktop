@@ -6231,3 +6231,13 @@
 }, { review: [
   "A message in this conversation is being sent now. Delete it once the node has answered."
 ] });
+// 0.20.29: a Mail restore says how many messages it restored and how many it left out; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Restored": "Восстановлено",
+  "Messages restored: {restored}.": "Восстановлено сообщений: {restored}.",
+  "Messages restored: {restored}. Left out as unreadable: {skipped}.": "Восстановлено сообщений: {restored}. Пропущено как нечитаемые: {skipped}."
+}, { review: [
+  "Restored",
+  "Messages restored: {restored}.",
+  "Messages restored: {restored}. Left out as unreadable: {skipped}."
+] });

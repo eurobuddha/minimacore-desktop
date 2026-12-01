@@ -1114,7 +1114,15 @@
     var pass = await D.showPrompt(I18N.t("Restore from a backup"), "", I18N.t("Backup passphrase"),
       { password: true, ok: I18N.t("Restore"), message: I18N.t("This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed.") });   // a restore replaces, it does not merge (main/mail.js importBackup)
     if (pass == null) return;
-    try { await D.api.mailImportBackup(pass); D.toast(I18N.t("Restored ✓"), "ok"); booted = false; render(); }
+    try {
+      var r = await D.api.mailImportBackup(pass);
+      if (r && r.canceled) return;
+      // how many came back, and how many could not be read and were left out (0.20.29): a restore replaces, so a count of 0 is news
+      var id = (r && r.identity) || {}, n = Number(id.restored) || 0, left = Number(id.skipped) || 0;
+      if (left) await D.showConfirm(I18N.t("Restored"), I18N.t("Messages restored: {restored}. Left out as unreadable: {skipped}.", { restored: n, skipped: left }), I18N.t("OK"));
+      else D.toast(I18N.t("Messages restored: {restored}.", { restored: n }), "ok");
+      booted = false; render();
+    }
     catch (e) { D.toast(errText(e), "err"); }
   }
   function showAbout() {

@@ -6218,3 +6218,13 @@
 }, { review: [
   "A message in this conversation is being sent now. Delete it once the node has answered."
 ] });
+// 0.20.29: a Mail restore says how many messages it restored and how many it left out; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Restored": "已恢复",
+  "Messages restored: {restored}.": "已恢复的邮件：{restored}。",
+  "Messages restored: {restored}. Left out as unreadable: {skipped}.": "已恢复的邮件：{restored}。因无法读取而未恢复：{skipped}。"
+}, { review: [
+  "Restored",
+  "Messages restored: {restored}.",
+  "Messages restored: {restored}. Left out as unreadable: {skipped}."
+] });
