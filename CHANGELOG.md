@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.23 · Mail: a backup's messages are checked like received ones; the restore question says it replaces
+
+A Mail backup is a file that can come from anywhere, and its messages were stored as they came. Each message in it is now checked and bounded exactly as a received message is: both Mail keys must be real keys, its thread key must be the one its own sender, recipient and subject give, and every field is cut to the same length as a received message's; a message that fails is left out. A message that was being posted when the backup was made is restored as "May have been sent", with Retry and Delete, since its outcome is unknown, and a message is never restored as waiting for a coin. A restore replaces the mail on this computer rather than merging it, and the question before it now says so: "This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed."
+
 ## 0.20.22 · Mail: "May have been sent" stays through a retry until the message is sent
 
 Follow-up to 0.20.14. A message marked "May have been sent" lost that mark as soon as Retry began, so a retry the node then refused read "Failed — didn't reach the chain", and Delete said "It never reached the chain", which is not known of the first attempt. The mark now stays until the message is sent or confirmed. A message that was ever marked this way is never held back to wait for a coin. This deliberately differs from the phone app for now, which clears the mark on any change; the phone is to follow.

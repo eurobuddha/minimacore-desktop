@@ -6213,3 +6213,9 @@
 }, { review: [
   "This message is too long to send. Shorten it and try again."
 ] });
+// 0.20.23: a Mail restore replaces, newer messages included; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed.": "Особу, контакти й пошту на цьому комп’ютері буде замінено вмістом резервної копії. Повідомлення, новіші за резервну копію, буде видалено."
+}, { review: [
+  "This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed."
+] });

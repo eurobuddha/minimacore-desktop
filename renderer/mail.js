@@ -1101,7 +1101,7 @@
   }
   async function doRestore() {
     var pass = await D.showPrompt(I18N.t("Restore from a backup"), "", I18N.t("Backup passphrase"),
-      { password: true, ok: I18N.t("Restore"), message: I18N.t("This replaces the identity, contacts and messages on this computer.") });
+      { password: true, ok: I18N.t("Restore"), message: I18N.t("This replaces the identity, contacts and mail on this computer with the backup's. Messages newer than the backup will be removed.") });   // a restore replaces, it does not merge (main/mail.js importBackup)
     if (pass == null) return;
     try { await D.api.mailImportBackup(pass); D.toast(I18N.t("Restored ✓"), "ok"); booted = false; render(); }
     catch (e) { D.toast(errText(e), "err"); }

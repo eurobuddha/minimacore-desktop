@@ -862,6 +862,22 @@ async function exportBackup(passphrase) {
   };
   return backup.encrypt(passphrase, Buffer.from(JSON.stringify(root), "utf8"));   // → container JSON string
 }
+/** One message of a backup as it may be stored, or null to drop it (0.20.23). A backup is a file from anywhere: every field
+ *  is bounded exactly as a received message's (localOf), both keys must be Mail keys, and its thread key must be the one its
+ *  own parties and subject give (the subject is read as the phone reads it, optString("subject", ""): none = ""). Its outcome
+ *  fields are the backup's: incoming, read, a known status, a block. A message that was posting has an unknown outcome:
+ *  failed + uncertain, for Retry or Delete. `waitsince` is never taken from a file. */
+const BACKUP_STATUS = new Set(["received", "posting", "sent", "confirmed", "failed", ""]);
+function importRow(m) {
+  if (!m || typeof m !== "object" || !mc.isValidPublicId(m.from) || !mc.isValidPublicId(m.to)) return null;
+  const row = localOf(m);
+  if (!row.randomid || m.hashref !== row.hashref) return null;
+  row.incoming = m.incoming === true; row.read = m.read === true;
+  row.status = BACKUP_STATUS.has(m.status) ? m.status : "";
+  row.sentblock = Number.isSafeInteger(m.sentblock) && m.sentblock > 0 ? m.sentblock : 0;
+  if (row.status === "posting" || (row.status === "failed" && m.uncertain === true)) { row.status = "failed"; row.uncertain = true; }
+  return row;
+}
 async function importBackup(passphrase, json) {
   if (/[^\x20-\x7E]/.test(String(passphrase))) throw new Error("Use an ASCII passphrase — a non-ASCII one won't match a backup made on another device.");
   const sodium = await mc.ready();
@@ -893,15 +909,7 @@ async function importBackup(passphrase, json) {
     store.addContact(String(c.key), String(c.name || ""));
     if (c.payaddr && looksLikeMinimaAddress(String(c.payaddr))) store.metaSet("pa:" + String(c.key), String(c.payaddr));
   }
-  for (const m of (root.messages || [])) {
-    if (!m || !m.hashref || !m.randomid) continue;
-    store.addMessage({ hashref: m.hashref, fromname: m.fromname || "", frompublickey: m.from || "", topublickey: m.to || "",
-      // as the phone reads it (o.optString("subject", "")): a backup made before 0.20.16, or by an older phone, has none
-      subject: m.subject == null ? "" : String(m.subject), message: m.message || "", randomid: m.randomid, incoming: !!m.incoming, read: !!m.read,
-      date: parseInt(m.date, 10) || Date.now(), status: m.status || "", sentblock: m.sentblock || 0,
-      type: m.type || "text", amount: m.amount, tokenid: m.tokenid, tokenname: m.tokenname, txpowid: m.txpowid,
-      image: m.image, payaddr: m.payaddr || "", ...(m.uncertain === true && m.status === "failed" ? { uncertain: true } : {}) });
-  }
+  for (const m of (Array.isArray(root.messages) ? root.messages : [])) { const row = importRow(m); if (row) store.addMessage(row); }
   try { const g = await nodeCmd("getaddress"); const gr = (g && g.response) || {}; mypayaddr = gr.miniaddress || gr.address || ""; if (mypayaddr) store.metaSet("mypayaddr", mypayaddr); } catch (e) {}
   emitter.emit("update");
   scan().catch(() => {});
