@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.355] — miniMall: a long note or reply is refused with a clear reason, not "bad request"
+
+A long order note or a long reply in miniMall was answered "bad request" by the node bundled with the app, which accepts a command of at most 65,536 bytes; miniMall allowed a sealed message of 90,000 characters. A message is now held to the same limit as Mail (32,000 bytes sealed), so the whole command always fits one request. A message over it is refused with "This message is too long to send on-chain. Shorten it and try again.", before anything is sent and before the order or the reply is kept on this computer.
+
 ## [0.18.354] — Mail: a payment receipt cannot be deleted, and Retry checks the Outbox again
 
 Two follow-ups from the review of the Outbox Delete button. A failed payment receipt cannot be deleted: the payment itself was sent, and that row can be the only record of it on this computer. Retry now checks the message is still in the Outbox, and still failed, at the moment it posts; pressing Retry and then Delete could otherwise put a message on the chain with no copy left here.

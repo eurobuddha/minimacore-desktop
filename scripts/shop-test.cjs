@@ -170,6 +170,34 @@ test("main: placeOrder refuses a mismatched shop before anything is sent, and pa
   for (const total of ["0", "0.000000", "-1", "1e3", "abc"]) await assert.rejects(shop.placeOrder(shopOf({ vendorPublicId: vendor.publicId }), [], total, "", "home", ""), /Invalid amount/, total);
 });
 
+// ---- 0.18.355: a miniMall message fits one request to the Parlons Node (65 536 bytes, maxima node AdminRpc.MAX_BODY) ----
+test("main: an order note or a reply too long for one node request is refused before anything is kept or sent; a long one that fits goes in one request", async () => {
+  const vendor = await sc.deriveIdentity("vendor seed for the test");
+  const cmds = [];
+  shop._setRunner(async (c) => {
+    cmds.push(c);
+    if (c.startsWith("vault")) return { status: true, response: { phrase: "buyer seed for the test" } };
+    if (c.startsWith("getaddress")) return { status: true, response: { miniaddress: "MxG0" + "B".repeat(56) } };
+    if (c.startsWith("coins")) return { status: true, response: [] };
+    return { status: true, response: { txpowid: "0x01" } };
+  });
+  const cfg = shopOf({ vendorPublicId: vendor.publicId }), sends = () => cmds.filter(c => c.startsWith("send "));
+  const before = store.orders().length;
+  await assert.rejects(shop.placeOrder(cfg, [{ product: "Tea", quantity: 1 }], "1.5", "", "home", "n".repeat(20000)), /^Error: This message is too long to send on-chain\. Shorten it and try again\.$/);
+  assert.deepEqual(sends(), [], "no order message and no payment"); assert.equal(store.orders().length, before, "and no order kept");
+  const r = await shop.placeOrder(cfg, [{ product: "Tea", quantity: 1 }], "1.5", "", "home", "n".repeat(14000));
+  assert.equal(r.payError, null);
+  const order = sends().find(c => c.includes("address:" + shop.MINIMERCH));
+  assert.ok(order, "a long note that fits goes");
+  // the command as the node receives it, with the longest pin main/sendpin.js can append (an 80-character Mx address), and
+  // the largest blob allowed (64 000 hex characters) in place of this one
+  const blob = /"99":"0x([0-9a-f]+)"/.exec(order)[1], longest = order.replace(blob, "a".repeat(64000)) + " fromaddress:" + "Mx" + "A".repeat(78);
+  assert.ok(Buffer.byteLength(order) <= 65536 && Buffer.byteLength(longest) <= 65536, "the largest command is " + Buffer.byteLength(longest) + " bytes");
+  cmds.length = 0;
+  await assert.rejects(shop.reply(r.ref, "r".repeat(20000)), /too long to send on-chain/);
+  assert.deepEqual(sends(), []); assert.deepEqual(store.chat(r.ref), [], "a refused reply is not kept as if it went");
+});
+
 test("screen: Pay asks first, with the amount sent, the token id and the vendor's address whole, and pays nothing on Back", async () => {
   const app = fs.readFileSync(path.join(__dirname, "..", "renderer", "app.js"), "utf8");
   const i = app.indexOf("\nasync function shopDoPay()"), src = app.slice(i, app.indexOf("\n}\n", i) + 3);

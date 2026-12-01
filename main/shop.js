@@ -207,15 +207,25 @@ function toWire(m) {
 function parseWire(buf) { try { return JSON.parse(Buffer.from(buf).toString("utf8")); } catch (e) { return null; } }
 
 // ---- send a sealed message to a peer via the MINIMERCH channel ----
-async function sendMerchMessage(toPublicId, msg) {
+/** The sealed blob may be 32 000 BYTES (64 000 hex characters), as Mail's (main/mail.js MAX_SEALED_BYTES): the Parlons
+ *  Node's command endpoint refuses a request body over 65 536 bytes (maxima node AdminRpc.MAX_BODY), and the whole `send`
+ *  (this blob as hex, plus its address and pin) must fit in one. Until 0.18.355 this allowed 90 000 characters, so a long
+ *  order note or reply was answered "bad request". It is checked when the message is sealed, before anything is kept. */
+const MAX_SEALED_BYTES = 32000;
+const TOO_LONG = "This message is too long to send on-chain. Shorten it and try again.";
+async function sealMerch(toPublicId, msg) {
   if (!sc.isValidPublicId(toPublicId)) throw new Error("Invalid recipient shop id.");
   const blob = await sc.seal(identity, toPublicId, toWire(msg));
-  if (blob.length > 90000) throw new Error("Message too large for one coin (shrink any image).");
+  if (String(blob).length / 2 > MAX_SEALED_BYTES) throw new Error(TOO_LONG);
+  return blob;
+}
+async function postMerch(blob) {
   const cmd = `send amount:${MSG_AMOUNT} address:${MINIMERCH} tokenid:0x00 state:${JSON.stringify({ "99": "0x" + blob })}`;
   const r = await nodeCmd(await pinMinimaSend(nodeCmd, cmd));
   if (!r || (r.status !== true && r.pending !== true)) throw new Error((r && r.error) || "message send failed");
   return r;
 }
+async function sendMerchMessage(toPublicId, msg) { return postMerch(await sealMerch(toPublicId, msg)); }
 /** Ref-stamped value payment to the vendor's own address (NOT the MINIMERCH channel). Mirrors mail.pay() safety:
  *  STRICT-validate amount + tokenid so nothing can be injected into the space-tokenised `send` (last-wins parser
  *  redirect class), node-verify the address before funds move, and flag an ambiguous (timed-out) send so a retry
@@ -254,6 +264,7 @@ async function placeOrder(shopCfg, items, total, shipping, delivery, note) {
   const msg = { type: T.ORDER, ref, randomid: randomId(), from: identity.publicId, to: shopCfg.vendorPublicId,
     date: Date.now(), shopId: shopCfg.shopId, shopName: shopCfg.shopName, items, amount: String(total),
     currency: shopCfg.currency, tokenid, shipping: shipping || "", delivery: delivery || "", buyerPayaddr: vendorAddress, message: note || "", nonce: secret };
+  const blob = await sealMerch(shopCfg.vendorPublicId, msg);   // a note too long for one node request is refused here, before the order is kept (0.18.355)
   // local order first (role=buy) so a failed payment still shows with a retry.
   // The vendor address goes in HERE, in the object upsertOrder persists — stashing it afterwards with
   // `store.order(ref).vendorAddress = …` only mutated the in-memory row and never flushed, so a crash before
@@ -263,7 +274,7 @@ async function placeOrder(shopCfg, items, total, shipping, delivery, note) {
     items, amount: String(total), currency: shopCfg.currency, tokenid, shipping: shipping || "", delivery: delivery || "",
     vendorAddress: shopCfg.vendorAddress, commit: proof,
     status: "PENDING", paid: false, date: msg.date, unread: false });
-  await sendMerchMessage(shopCfg.vendorPublicId, msg);
+  await postMerch(blob);
   let payTxpow = null, payError = null;
   // In flight, on disk, until the node answers (0.18.208): a quit or crash during the send leaves it set, and a retry is then
   // refused as "may already have been sent" instead of paying a second time.
@@ -320,8 +331,9 @@ async function reply(ref, text) {
   const o = store.order(ref); if (!o) throw new Error("Order not found.");
   const type = o.role === "sell" ? T.REPLY : T.BUYER_REPLY;
   const msg = { type, ref: o.wireRef || ref, randomid: randomId(), from: identity.publicId, to: o.counterparty, date: Date.now(), message: text };
+  const blob = await sealMerch(o.counterparty, msg);   // a reply too long for one node request is refused before it is kept (0.18.355)
   store.addChat({ ref, randomid: msg.randomid, from: identity.publicId, to: o.counterparty, incoming: false, message: text, date: msg.date });
-  await sendMerchMessage(o.counterparty, msg);
+  await postMerch(blob);
   emitter.emit("update");
   return { ok: true };
 }
