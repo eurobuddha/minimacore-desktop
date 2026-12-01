@@ -110,7 +110,12 @@ async function pinMinimaSend(runner, command, opts) {
  *  this pin may take (none old enough, or every one held by a send in flight). Mail waits for one (main/mail.js sendBlob). */
 async function pinSend(runner, command, opts) {
   const out = { command: String(command), pinned: false };
-  const watched = (cmd) => Promise.resolve().then(() => runner(cmd)).catch((e) => { if (/^coins /.test(cmd)) out.failed = (e && e.message) || String(e); throw e; });
+  // A coin read the node refused (status:false) or answered with no list, and an address check with no answer, are not
+  // "no coin" (0.18.364): `failed`, so the send goes as written, as before. The pin itself is unchanged.
+  const watched = (cmd) => Promise.resolve().then(() => runner(cmd)).then((r) => {
+    if (/^coins /.test(cmd) && (!r || r.status === false || !Array.isArray(r.response))) out.failed = out.failed || "the coin read was refused: " + String((r && r.error) || "no list");
+    return r;
+  }, (e) => { out.failed = out.failed || (/^coins /.test(cmd) ? "" : "an address could not be checked: ") + ((e && e.message) || String(e)); throw e; });
   out.command = await pinMinimaSend(watched, command, opts);
   out.pinned = out.command !== String(command);
   return out;

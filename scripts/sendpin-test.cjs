@@ -89,5 +89,7 @@ test("pinSend: pinned; the node answered with no coin it may take; the coin read
   const dead = async (c) => { if (c.startsWith("coins ")) throw new Error("RPC timeout"); return { status: true }; };
   assert.deepEqual(await pinSend(dead, cmd, { minCoinage: 4 }), { command: cmd, pinned: false, failed: "RPC timeout" }, "a failed read: the send goes as written");
   const unsigned = async (c) => (c.startsWith("coins ") ? { status: true, response: [{ coinid: "0x01", amount: "5", address: A }] } : c.startsWith("checkaddress") ? (() => { throw new Error("slow"); })() : { status: true });
-  assert.deepEqual(await pinSend(unsigned, cmd), { command: cmd, pinned: false }, "a checkaddress that fails is the pin's own business, not a failed coin read (as Pandamonium's pinSend)");
+  assert.deepEqual(await pinSend(unsigned, cmd), { command: cmd, pinned: false, failed: "an address could not be checked: slow" }, "an address check with no answer is not 'not signable' (0.18.364)");
+  const refused = async (c) => (c.startsWith("coins ") ? { status: false, error: "busy" } : { status: true });
+  assert.deepEqual(await pinSend(refused, cmd), { command: cmd, pinned: false, failed: "the coin read was refused: busy" }, "a refused coin read is not 'no coin' (0.18.364)");
 });

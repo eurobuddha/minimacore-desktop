@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.364] — Mail: a refused coin read sends as before, never waits
+
+Follow-up to 0.18.360. When the node refused the coin read a send is pinned with (for example while it was busy), or an address check got no answer, that was taken as "no coin to spend yet", so a message waited 20 blocks and then failed. Such a read now counts as failed, and the message goes out as written, as it did before.
+
 ## [0.18.363] — Mail: a waiting message is never sent twice across a restart
 
 Follow-up to 0.18.360, from its review. A message waiting for a coin could be sent twice: if the app was quit or crashed while its send was with the node, the next run within 20 blocks found it still marked as waiting and sent it again. A message is now written to disk as no longer waiting, at once, right before its send leaves this computer, and a message the last run left in the middle of sending is marked "May have been sent — check with the recipient before retrying" when the app starts, with Retry and Delete, and is never sent again by itself. This makes 0.18.360's "it is never sent twice" true. A message deleted or changed while it waited is not sent.
