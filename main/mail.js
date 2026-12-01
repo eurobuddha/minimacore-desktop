@@ -142,10 +142,23 @@ async function sendBlob(blobHex) {
   const cmd = `send amount:${MSG_AMOUNT} address:${CHAINMAIL} tokenid:0x00 state:${JSON.stringify({ "99": "0x" + blobHex })}`;
   // shared-node fund-safety: pin the 1-nano send to a signable coin so the node can't grab anyone-can-spend
   // beacon dust (PandaPools etc.) as the input → KeyRow.getPrivateKey() null. See main/sendpin.js.
-  const r = await nodeCmd(await pinMinimaSend(nodeCmd, cmd, { minCoinage: MAIL_MIN_COINAGE }));
-  if (!r || (r.status !== true && r.pending !== true)) throw new Error((r && r.error) || "message send failed");
+  const pinned = await pinMinimaSend(nodeCmd, cmd, { minCoinage: MAIL_MIN_COINAGE });
+  let r;
+  try { r = await nodeCmd(pinned); }
+  catch (e) {
+    // No answer is not a refusal (0.20.14): the node may have posted it while the 180 s write timeout ran out or the socket
+    // reset, as pay() says of a payment. Marked uncertain, as the phone marks it (apks/mail CommsTransport.sendBlob). Only a
+    // request that never reached the node (refused at the connection, or by the password check) is a plain failure.
+    if (neverReached(e)) throw e;
+    throw Object.assign(new Error(MAYBE_SENT), { uncertain: true });
+  }
+  if (!r || (r.status !== true && r.pending !== true)) throw new Error((r && r.error) || "message send failed");   // the node answered: a definite refusal
   return r;
 }
+const MAYBE_SENT = "The node did not answer in time, so this message may have been sent. Check with the recipient before retrying.";
+function neverReached(e) { return !!e && (e.notSent === true || e.code === "ECONNREFUSED" || /RPC authentication failed/.test(String(e.message))); }
+/** The row of a send that threw: failed, and uncertain when the node may have taken it (main/mail-store.js setStatus). */
+function failedPatch(e) { return e && e.uncertain ? { status: "failed", uncertain: true } : { status: "failed" }; }
 /** Send a message. base = { message, subject?, type, image?, amount?, tokenid?, tokenname?, txpowid? }.
  *  SUBJECT is part of the thread key on both sides (threadKey hashes it), exactly as the APK does: an empty
  *  subject is one running thread per contact, a named one starts its own thread. It used to be hardcoded "",
@@ -172,7 +185,7 @@ async function sendMessage(toPublicId, base) {
   store.addMessage(local);
   emitter.emit("update");
   try { await sendBlob(blob); } catch (e) {
-    store.setStatus(local.hashref, rid, { status: "failed" });
+    store.setStatus(local.hashref, rid, failedPatch(e));
     local.status = "failed"; emitter.emit("update");
     throw e;
   }
@@ -201,7 +214,7 @@ async function retrySend(hashref, randomid) {
   store.setStatus(hashref, randomid, { status: "posting", sentblock: block });
   emitter.emit("update");
   try { await sendBlob(blob); } catch (e) {
-    store.setStatus(hashref, randomid, { status: "failed" });
+    store.setStatus(hashref, randomid, failedPatch(e));
     emitter.emit("update");
     throw e;
   }
@@ -778,7 +791,9 @@ async function exportBackup(passphrase) {
     messages: store.all().map(m => ({ hashref: m.hashref, fromname: m.fromname || "", from: m.frompublickey, to: m.topublickey,
       message: m.message || "", randomid: m.randomid, incoming: !!m.incoming, read: !!m.read, date: m.date, status: m.status || "",
       type: m.type || "text", amount: m.amount, tokenid: m.tokenid, tokenname: m.tokenname, txpowid: m.txpowid, image: m.image,
-      payaddr: m.payaddr || "", sentblock: m.sentblock || 0 })),
+      payaddr: m.payaddr || "", sentblock: m.sentblock || 0,
+      // only when set, as the phone writes it (apks/mail MainActivity.doExport; absent = false): it reads it back too (0.20.14)
+      ...(m.uncertain === true ? { uncertain: true } : {}) })),
   };
   return backup.encrypt(passphrase, Buffer.from(JSON.stringify(root), "utf8"));   // → container JSON string
 }
@@ -816,7 +831,7 @@ async function importBackup(passphrase, json) {
       subject: "", message: m.message || "", randomid: m.randomid, incoming: !!m.incoming, read: !!m.read,
       date: parseInt(m.date, 10) || Date.now(), status: m.status || "", sentblock: m.sentblock || 0,
       type: m.type || "text", amount: m.amount, tokenid: m.tokenid, tokenname: m.tokenname, txpowid: m.txpowid,
-      image: m.image, payaddr: m.payaddr || "" });
+      image: m.image, payaddr: m.payaddr || "", ...(m.uncertain === true && m.status === "failed" ? { uncertain: true } : {}) });
   }
   try { const g = await nodeCmd("getaddress"); const gr = (g && g.response) || {}; mypayaddr = gr.miniaddress || gr.address || ""; if (mypayaddr) store.metaSet("mypayaddr", mypayaddr); } catch (e) {}
   emitter.emit("update");

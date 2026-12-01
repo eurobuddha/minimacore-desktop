@@ -6183,3 +6183,13 @@
 }, { review: [
   "This message is too long to send on-chain. Shorten it and try again."
 ] });
+// 0.20.14: a message send the node never answered may have been sent; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The node did not answer in time, so this message may have been sent. Check with the recipient before retrying.": "Вузол не відповів вчасно, тому це повідомлення могло бути надіслане. Перш ніж повторювати, уточніть в одержувача.",
+  "May have been sent — check with the recipient before retrying": "Можливо, надіслано — уточніть в одержувача, перш ніж повторювати",
+  "It may have been sent. It is removed from this computer and cannot be undone.": "Можливо, його було надіслано. Його буде видалено з цього комп’ютера, і це неможливо скасувати."
+}, { review: [
+  "The node did not answer in time, so this message may have been sent. Check with the recipient before retrying.",
+  "May have been sent — check with the recipient before retrying",
+  "It may have been sent. It is removed from this computer and cannot be undone."
+] });

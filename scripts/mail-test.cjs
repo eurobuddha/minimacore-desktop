@@ -482,3 +482,32 @@ test("only a failed outgoing message can be deleted from the Outbox, and the but
   const ui = read("renderer/mail.js");
   assert.match(ui, /data-discard="/); assert.match(ui, /D\.api\.mailDiscard\(b\.dataset\.discard, b\.dataset\.rid\)/);
 });
+
+// ---------------------------------------------------------------- a send the node never answered (0.20.14)
+/** The panel on the Outbox, with the buttons its wiring looks for: { html, discard(button) → the confirm's [title, body] }. */
+async function outboxOf(rows) {
+  const P = panel(), dom = fakeDom(), host = dom.get("mailBody"), asked = [];
+  const nav = { dataset: { f: "outbox" } }, buttons = {};
+  host.querySelectorAll = (sel) => (sel === ".mm-nav" || sel === "#mmTabs button") ? [nav] : sel === "[data-discard]" ? Object.values(buttons) : [];
+  const d = deps(dom, baseApi({ mailOutbox: async () => rows, mailDiscard: async () => true }));
+  d.showConfirm = async (title, body) => { asked.push([title, body]); return false; };
+  P.MailPanel.init(d);
+  await P.MailPanel.render();
+  for (const m of rows) buttons[m.randomid] = { dataset: { discard: m.hashref, rid: m.randomid, uncertain: m.uncertain ? "1" : undefined } };
+  nav.onclick(); await new Promise(r => setTimeout(r, 20));
+  return { html: host.innerHTML, discard: async (rid) => { asked.length = 0; await buttons[rid].onclick({ stopPropagation() {} }); return asked[0]; } };
+}
+test("an uncertain row says it may have been sent, keeps Retry and Delete, and Delete never claims it never reached the chain", async () => {
+  const base = { hashref: "h7", topublickey: PEER, incoming: false, subject: "", message: "x", date: Date.now(), status: "failed", type: "text" };
+  const maybe = { ...base, randomid: "r-maybe", uncertain: true }, refused = { ...base, randomid: "r-refused" };
+  const o = await outboxOf([maybe, refused]);
+  assert.ok(o.html.includes("May have been sent — check with the recipient before retrying"), "the uncertain row's line");
+  assert.ok(o.html.includes("Failed — didn&#39;t reach the chain"), "a refused row keeps today's line");
+  assert.equal(o.html.split('data-retry="h7"').length - 1, 2, "Retry on both");
+  assert.ok(o.html.includes('data-rid="r-maybe" data-uncertain="1">'), "Delete knows the row is uncertain");
+  assert.deepEqual(await o.discard("r-maybe"), ["Delete this message?", "It may have been sent. It is removed from this computer and cannot be undone."]);
+  assert.deepEqual(await o.discard("r-refused"), ["Delete this message?", "It never reached the chain. It is removed from this computer and cannot be undone."]);
+  // and the thread's own line
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8");
+  assert.ok(src.includes('st === "failed" ? (m.uncertain ? I18N.t("May have been sent — check with the recipient before retrying") : I18N.t("Failed — retry from Outbox"))'), "the bubble's footer too");
+});

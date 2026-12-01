@@ -318,6 +318,8 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     ["EW_TYPE", I18N.N_("Type {exportphrase} exactly to continue.")],
     ["EW_CANCELLED", I18N.N_("Cancelled")],
 
+    // ---- Mail (main/mail.js, 0.20.14+) ----
+    ["MAIL_MAYBE_SENT", I18N.N_("The node did not answer in time, so this message may have been sent. Check with the recipient before retrying.")],
     // ---- miniMall (main/shop.js: pinned by sha256, its exact English) ----
     ["SHOP_SEED", I18N.N_("Couldn't read the node seed (is the wallet unlocked?).")],
     ["SHOP_RECIPIENT", I18N.N_("Invalid recipient shop id.")],
