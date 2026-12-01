@@ -84,7 +84,7 @@ function log(line) {
 // grabs that beacon dust → txnsign NPEs ("KeyRow.getPrivateKey() null") and the publish/withdraw fails. Fix:
 // pin these sends to the smallest SIMPLE (wallet-signable) MINIMA coin via `fromaddress:` so an unsignable coin
 // can never be selected. checkaddress → {simple:true} is the reliable signable test (beacon addrs return {}).
-const FUND_DURABLE_WRITE = /INSERT INTO `secrets`|UPDATE `swaps` SET `mycoinid`|INSERT INTO `events` \([^)]*\) VALUES \('[^']*','CPTXN_TRY'/i;   // see sql() — writes a refund or claim depends on, and (0.20.06) a counter-leg attempt that MAY be on chain
+const FUND_DURABLE_WRITE = /INSERT INTO `secrets`|UPDATE `swaps` SET `mycoinid`|INSERT INTO `events` \([^)]*\) VALUES \('[^']*','CPTXN_TRY'|MERGE INTO ax_kv \(k, v\) KEY\(k\) VALUES \('maker_off_/i;   // see sql() — writes a refund or claim depends on, (0.20.06) a counter-leg attempt that MAY be on chain, and (0.20.07) the user's Withdraw
 const AX_PUBLISH_SEND = /^send\s+.*\bamount:0\.000000001\b.*\btokenid:0x00\b.*\bstate:/;
 const AX_PUBLISH_AMOUNT = 0.000000001;
 // Coins younger than this are NOT SPENDABLE yet, and `fromaddress:` pinned to one makes the node answer
@@ -193,6 +193,8 @@ function buildMds() {
       //   CPTXN_TRY  — (0.20.06, engine 0.1.83) our USDT counter-leg broadcast with no clear answer: its nonce and tx hash. The
       //                engine resolves the row against the chain from it after a restart (the contract read back, or the nonce
       //                provably spent with no contract). Written only on an unknown outcome: rare.
+      //   maker_off_ — (0.20.07) the user's Withdraw (engine kv maker_off_<ccy>, mdsw.kvSet). Lost in the window, a restart reads the
+      //                market as live and the keep-alive publishes it again. Written only by the user's own buttons: rare.
       if (FUND_DURABLE_WRITE.test(String(query))) { try { sqlShim.flush(); } catch (e) {} }
     },
     net: {
@@ -731,6 +733,8 @@ async function swaps() {
  * (both first legs run 2 h, htlc.js TIMELOCK_BLOCKS / TIMELOCK_SECS) after it was first declined. Hashes whole.
  */
 const DECLINES_SHOWN = 10, DECLINES_DAY_MS = 86400000, TAKER_LOCK_MS = 7200 * 1000, MINIMA_BLOCK_MS = 50000;
+/** 0.20.07: the engine's reasons for a lock it is still trying to answer (responder.js: "Not answered yet: …", "… it retries.") */
+const DECLINE_RETRYING = /^Not answered yet|retries/;
 async function declines() {
   const A = AX(), norm = A.swapdb.norm, now = Date.now(), tip = Number(lastTip) || 0;
   const evs = await new Promise((res, rej) => A.mds.sql("SELECT `hash`,`txnhash`,`eventdate` FROM `events` WHERE `event`='BUY_DECLINED' AND `eventdate`>" + (now - DECLINES_DAY_MS)
@@ -745,6 +749,7 @@ async function declines() {
     const t = await p(cb => A.swapdb.tradeByHash(d.hash, cb)).catch(() => null);
     if (t && t.timelock > 0 && tip > 0) { d.refundMs = now + (t.timelock - tip) * MINIMA_BLOCK_MS; d.latest = false; }
     else { d.refundMs = d.firstAt + TAKER_LOCK_MS; d.latest = true; }
+    d.retrying = DECLINE_RETRYING.test(d.reason);   // still being retried: headed "Not answered yet", no refund headline
     out.push(d);
   }
   return jclone(out);
@@ -1352,6 +1357,9 @@ async function walletSend(intent, confirmRepeat, run) {
   if (!r.e) { UNCERTAIN_SENDS.delete(intent.key); return { tx: r.tx }; }
   const e = r.e, err = String(A.wallet.sendErrorText(e));
   if (e.notSent && !e.gap) return { err, notSent: true };
+  // 0.20.07: a gap (ETH_GAP: an earlier attempt at that nonce has no clear answer) is not THIS transfer's transaction: nothing is recorded
+  // for it under another one's hash; an earlier record of this transfer is kept (donor lib/app.js doSend)
+  if (e.gap) { if (prior) prior.at = Date.now(); return { err, uncertain: true, txHash: prior ? prior.txHash : "" }; }
   const txHash = String(e.txHash || (String(e.message || "").match(/0x[0-9a-fA-F]{64}/) || [""])[0]);
   UNCERTAIN_SENDS.set(intent.key, { txHash, at: Date.now() });
   log("wallet send " + intent.what + ": MAY have gone out, tx " + (txHash || "(no hash)") + ": " + String(e.message));

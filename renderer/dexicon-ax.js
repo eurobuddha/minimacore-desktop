@@ -159,6 +159,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
    *  app running or the user's attention is always reachable here, with Check now, Refund now and Unhide. */
   /** 0.20.06 (engine 0.1.83+): a taker's lock my market did not answer (main: declines()): when it refunds to the taker by itself. */
   function notAnsweredLine(d, now) {
+    if (d.retrying) return I18N.t("Not answered yet");   // 0.20.07: still being retried: no refund headline (its reason line says the rest)
     const time = new Date(Number(d.refundMs)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), past = Number(d.refundMs) <= now;
     return d.latest ? (past ? I18N.t("Not answered: the taker's lock refunded to them at {time} at the latest.", { time }) : I18N.t("Not answered: the taker's lock refunds to them at {time} at the latest.", { time }))
       : (past ? I18N.t("Not answered: the taker's lock refunded to them at about {time}.", { time }) : I18N.t("Not answered: the taker's lock refunds to them at about {time}.", { time }));
@@ -345,11 +346,16 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
 
   // ======================================================================== Act: the money actions, no DOM
   // ui = { confirm(title, text, okLabel) → Promise<bool>, say(text, kind) }. Every function here makes the SAME
-  // window.mcd calls, with the same arguments, behind the same guards, in the same order, as renderer/atomix-ui.js.
+  // window.mcd calls, with the same arguments, behind the same guards, in the same order, as renderer/atomix-ui.js (0.20.07: a failed
+  // Publish / Save also reads axMakerCfg, to say whether the market is still withdrawn).
   const fail = (e) => ({ err: String((e && e.message) || e) });
   const refused = (e) => /AtomiX is halted|AtomiX is stopped while the wallet/.test(String(e));   // the glue refused before anything was saved or sent
   const floorSaid = (r) => (r && r.note ? " " + mx(r.note) : "");   // the levels under $5 the engine left out, in its words
   const RETRY = " While it runs, AtomiX publishes the saved order again by itself: at the next reprice, or within 30 minutes.";
+  /** 0.20.07: after a failed Publish / Save, RETRY only when it is true: a market still withdrawn by the user (axMakerCfg().userOff;
+   *  the engine clears it only on a publish that went out) is never published again by itself. Unreadable = still withdrawn: RETRY
+   *  is not claimed, and pressing Publish again is harmless. */
+  const stillOff = (api) => Promise.resolve().then(() => api.axMakerCfg()).then((c) => !(c && c.userOff === false), () => true);
   const Act = {
     /** axQuote (freeze) → review → axSwap(the frozen quote's id). */
     async take(api, ui, sell, amt, slip, ccy) {
@@ -374,7 +380,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     async makerPublish(api, ui) {
       const r = await api.axMakerPublish().catch(fail);
       if (r && !r.err && r.live === false) { ui.say(mx(r.note), "error"); return r; }   // engine 0.1.75: every level under $5, nothing published
-      ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your market was NOT published: {err}", { err: mx(r.err) }) : I18N.t("Your market is NOT on the book yet: {err}. What was on the book before is unchanged.{retry}", { err: mx(r.err), retry: RETRY })) : I18N.t("Your market was sent to the book. Nothing is traded yet: it trades when someone takes a level, and this app answers by itself while it runs.") + floorSaid(r), r && r.err ? "error" : "note");
+      ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your market was NOT published: {err}", { err: mx(r.err) }) : I18N.t("Your market is NOT on the book yet: {err}. What was on the book before is unchanged.{retry}", { err: mx(r.err), retry: (await stillOff(api)) ? " " + I18N.t("Your market is still withdrawn: press Publish again.") : RETRY })) : I18N.t("Your market was sent to the book. Nothing is traded yet: it trades when someone takes a level, and this app answers by itself while it runs.") + floorSaid(r), r && r.err ? "error" : "note");
       return r;
     },
     /** Save & publish: Enabled off withdraws (axMakerWithdraw); else axMakerSave(cfg, manual). form = makerForm(…). */
@@ -382,7 +388,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
       if (form.withdraw) { const r = await api.axMakerWithdraw().catch(fail); ui.say(r && r.err ? I18N.t("Your market was NOT withdrawn: {err}. It may still be on the book.", { err: mx(r.err) }) : I18N.t("Market withdrawn: your offer leaves the book within about a block, and stays off until you press Publish. A take already in flight still settles."), r && r.err ? "error" : "note"); return r; }
       const r = await api.axMakerSave(form.cfg, form.manual).catch(fail);
       if (r && !r.err && r.live === false) { ui.say(mx(r.note), "error"); return r; }   // engine 0.1.75: every level under $5, nothing published
-      ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your order was NOT saved and NOT published: {err}", { err: mx(r.err) }) : I18N.t("Your order was SAVED but is not on the book yet: {err}.{retry} To stop that, withdraw the market.", { err: mx(r.err), retry: RETRY })) : I18N.t("Your order was saved and sent to the book. Nothing is traded yet: it trades when someone takes a level.") + floorSaid(r), r && r.err ? "error" : "note");
+      ui.say(r && r.err ? (refused(r.err) ? I18N.t("Your order was NOT saved and NOT published: {err}", { err: mx(r.err) }) : ((await stillOff(api)) ? I18N.t("Your order was SAVED but is not on the book yet: {err}. Your market is still withdrawn: press Publish again.", { err: mx(r.err) }) : I18N.t("Your order was SAVED but is not on the book yet: {err}.{retry} To stop that, withdraw the market.", { err: mx(r.err), retry: RETRY }))) : I18N.t("Your order was saved and sent to the book. Nothing is traded yet: it trades when someone takes a level.") + floorSaid(r), r && r.err ? "error" : "note");
       return r;
     },
     async makerWithdraw(api, ui) {

@@ -227,3 +227,44 @@ test("a counter-leg attempt that MAY be on chain (CPTXN_TRY) is flushed to disk 
   assert.ok(re.test(sqlOf("CPTXN_TRY")));
   for (const ev of ["CPTXN_SENT", "BUY_DECLINED", "HTLC_STARTED"]) assert.ok(!re.test(sqlOf(ev)), ev + " stays debounced");
 });
+
+// ---- 0.20.07: review of 0.20.06 ----
+test("0.20.07: a gap (ETH_GAP) is not recorded as this transfer under another transaction's hash; an earlier record of the transfer is kept", async () => {
+  const to = "0x" + "34".repeat(20);
+  atomix._uncertainSends.clear(); ETH.mode = "unknown";
+  const x = await atomix.ethSendExecute("eth", to, "0.03", "med");
+  assert.equal(x.uncertain, true); assert.match(x.txHash, /^0x[0-9a-f]{64}$/);
+  assert.equal(atomix._uncertainSends.size, 1);
+  // another transfer while that one is unresolved: the engine re-sends the earlier bytes, signs nothing new (ETH_GAP naming x)
+  const y = await atomix.ethSendExecute("eth", to, "0.04", "med");
+  assert.equal(y.uncertain, true); assert.match(y.err, /^Nothing new was sent, but an earlier attempt of a transfer MAY have gone out/);
+  assert.ok(y.err.includes(x.txHash), "the engine's words name the earlier transaction in full");
+  assert.equal(y.txHash, "", "never this transfer's hash: it signed nothing");
+  assert.equal(atomix._uncertainSends.size, 1, "nothing recorded for 0.04");
+  const y2 = await atomix.ethSendExecute("eth", to, "0.04", "med");
+  assert.notEqual(y2.repeat, true, "0.04 again is not refused as a repeat of a transfer that sent nothing");
+  // the earlier transfer, confirmed against its own hash: a gap again; its record is kept, with its own hash
+  const x2 = await atomix.ethSendExecute("eth", to, "0.03", "med", x.txHash);
+  assert.equal(x2.uncertain, true); assert.equal(x2.txHash, x.txHash);
+  assert.equal(atomix._uncertainSends.size, 1); assert.equal([...atomix._uncertainSends.values()][0].txHash, x.txHash);
+  ETH.mode = "ok"; atomix._uncertainSends.clear();
+});
+
+test("0.20.07: a lock the engine is still retrying is flagged retrying (headed Not answered yet); a declined one is not", async () => {
+  const h = (s) => "0x" + crypto.createHash("sha256").update(s).digest("hex");
+  const yet = h("retry-yet"), cons = h("retry-cons"), no = h("declined");
+  await call((cb) => A.swapdb.logEvent(yet, "BUY_DECLINED", "minima", "", "Not answered yet: the USDT counter-leg was not sent (x). Nothing went out; it is retried", () => cb()));
+  await call((cb) => A.swapdb.logEvent(cons, "BUY_DECLINED", "minima", "", "Maker wallet: too many coins — it consolidates automatically and retries.", () => cb()));
+  await call((cb) => A.swapdb.logEvent(no, "BUY_DECLINED", "minima", "", "Not answered: this lock pays 20 USDT for 5000 MINIMA (0.004 each), above this maker's bids", () => cb()));
+  const ds = await atomix.declines(), of = (x) => ds.find((d) => d.hash.toLowerCase() === x);
+  assert.equal(of(yet).retrying, true); assert.equal(of(cons).retrying, true); assert.equal(of(no).retrying, false);
+});
+
+test("0.20.07: the user's Withdraw (engine kv maker_off_<ccy>) is flushed to disk at once, as mdsw.kvSet writes it; other kv writes are not", () => {
+  const re = atomix._FUND_DURABLE_WRITE, kv = (k, v) => "MERGE INTO ax_kv (k, v) KEY(k) VALUES ('" + k + "', '" + v + "')";
+  const src = fs.readFileSync(path.join(__dirname, "..", "main/atomix/lib/mdsw.js"), "utf8");
+  assert.ok(src.includes("sql(\"MERGE INTO ax_kv (k, v) KEY(k) VALUES ('\" + esc(key) + \"', '\" + esc(String(val)) + \"')\""), "the statement form this test assumes");
+  assert.ok(src.length && fs.readFileSync(path.join(__dirname, "..", "main/atomix/lib/maker.js"), "utf8").includes("M.kvSet(kvKey('maker_off'), off ? '1' : ''"), "the key maker.setUserOff writes");
+  for (const ccy of ["minima", "mxusdt"]) for (const v of ["1", ""]) assert.ok(re.test(kv("maker_off_" + ccy, v)), ccy + " " + JSON.stringify(v));
+  for (const k of ["maker_cfg_minima", "maker_rev_minima", "trading_currency", "swap_identity"]) assert.ok(!re.test(kv(k, "1")), k + " stays debounced");
+});

@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.07 · AtomiX: what a failed Publish says, a lock still being answered, and Withdraw saved at once
+
+If a Publish or Save fails while your market is still withdrawn, AtomiX now says so ("Your market is still withdrawn: press Publish again.") instead of saying it would publish the order again by itself, which it never does for a market you withdrew. A taker's lock AtomiX is still trying to answer is listed as "Not answered yet", without the "refunds to them at about HH:MM" headline; its reason is still shown. Withdraw is written to disk at once, so a crash right after pressing it cannot bring the market back. When Ethereum is still resolving an earlier transaction, a new transfer is no longer remembered as "may have gone out" under that other transaction's hash; an earlier record of the same transfer is kept.
+
 ## 0.20.06 · AtomiX answers locks priced on a just-replaced order, and a market you withdraw stays withdrawn
 
 AtomiX engine 0.1.88 (atomix-mds 505d7ad5eb92a0749818a95d78be27967162ea46). As a maker, a taker's lock priced on your own order that you had just re-priced is answered (on 30 Nov two of four such locks waited two hours for their refund), and published prices are clean decimals, so a lock priced on them is never refused over a rounding difference. A taker's lock your market does not answer is a row of Activity, with the reason, the time the taker's lock refunds to them and the hashlock in full, and you are notified once. If your USDT lock for a taker got no clear answer from Ethereum, that attempt is recorded at once and checked on each block; it is sent again only once it provably cannot land. Withdraw keeps your market withdrawn: AtomiX no longer publishes it again by itself, also when the withdraw itself could not be sent (it is then sent again), and the market reads "Withdrawn by you" until you press Publish. Wallet sends say exactly what happened: not sent, or that the transfer MAY have gone out with the transaction hash in full; sending the same transfer again after that asks a second time, naming the earlier transaction.

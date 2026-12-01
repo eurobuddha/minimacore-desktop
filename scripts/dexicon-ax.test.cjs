@@ -247,9 +247,33 @@ for (const confirm of [true, false]) test(`Publish and Withdraw (${confirm ? "co
 test("a publish, save or withdrawal that fails says it was NOT done, and what stands", async () => {
   for (const [act, args, re] of [["makerPublish", [], /^Your market is NOT on the book yet: publish timed out\. What was on the book before is unchanged\. While it runs, AtomiX publishes the saved order again by itself/], ["makerWithdraw", [], /^Your market was NOT withdrawn: .* It may still be on the book\.$/],
     ["makerSave", [{ cfg: {}, manual: {} }], /^Your order was SAVED but is not on the book yet: publish timed out\. While it runs, AtomiX publishes the saved order again by itself: at the next reprice, or within 30 minutes\. To stop that, withdraw the market\.$/], ["makerSave", [{ withdraw: true }], /^Your market was NOT withdrawn: /]]) {
-    const u = ui(true); const boom = async () => { throw new Error("publish timed out"); }; await AX.Act[act]({ axMakerPublish: boom, axMakerWithdraw: boom, axMakerSave: boom }, u, ...args);
+    // CHANGED on purpose (0.20.07): the retry sentence is said only for a market not withdrawn by the user (axMakerCfg userOff false)
+    const u = ui(true); const boom = async () => { throw new Error("publish timed out"); }; await AX.Act[act]({ axMakerPublish: boom, axMakerWithdraw: boom, axMakerSave: boom, axMakerCfg: async () => ({ userOff: false }) }, u, ...args);
     const last = u.said[u.said.length - 1]; assert.match(last[0], re); assert.equal(last[1], "error");
   }
+});
+test("0.20.07: a Publish or Save that fails while the market is still withdrawn by the user never says it publishes again by itself", async () => {
+  const boom = async () => { throw new Error("publish timed out"); };
+  for (const cfg of [async () => ({ userOff: true }), async () => { throw new Error("no answer"); }, undefined]) {   // withdrawn; unreadable; no read at all
+    for (const [act, args, want] of [["makerPublish", [], "Your market is NOT on the book yet: publish timed out. What was on the book before is unchanged. Your market is still withdrawn: press Publish again."],
+      ["makerSave", [{ cfg: {}, manual: {} }], "Your order was SAVED but is not on the book yet: publish timed out. Your market is still withdrawn: press Publish again."]]) {
+      const u = ui(true); await AX.Act[act]({ axMakerPublish: boom, axMakerSave: boom, axMakerCfg: cfg }, u, ...args);
+      const last = u.said[u.said.length - 1]; assert.equal(last[0], want); assert.equal(last[1], "error"); assert.ok(!/by itself/.test(last[0]));
+    }
+  }
+  // the read is not a money call: the old panel's calls are unchanged
+  const rn = recorder(Object.assign(MAKER_ANSWERS(), { axMakerPublish: boom, axMakerCfg: Object.assign({}, MC, { userOff: true }) }));
+  await AX.Act.makerPublish(rn.api, ui(true)); assert.deepEqual(rn.money(), [["axMakerPublish", []]]);
+  // each sentence is said in every language
+  const I18N = require("../renderer/i18n.js"); for (const c of ["zh", "ru", "uk"]) require("../renderer/i18n/" + c + ".js");
+  for (const code of ["zh", "ru", "uk"]) for (const k of ["Your market is still withdrawn: press Publish again.", "Your order was SAVED but is not on the book yet: {err}. Your market is still withdrawn: press Publish again.", "Not answered yet"]) {
+    const cat = I18N.catalog(code); assert.ok(cat[k] && cat[k] !== k, code + ": " + k); assert.ok(I18N.review(code).includes(k), code + " review: " + k);
+  }
+});
+test("0.20.07: a lock the engine is still retrying is headed Not answered yet, never with the refund headline", () => {
+  const now = Date.UTC(2026, 11, 1, 12, 0);
+  for (const latest of [false, true]) for (const refundMs of [now + 3600000, now - 60000]) assert.equal(AX.notAnsweredLine({ refundMs, latest, retrying: true }, now), "Not answered yet");
+  assert.match(AX.notAnsweredLine({ refundMs: now + 3600000, latest: false, retrying: false }, now), /^Not answered: the taker's lock refunds to them at about /);
 });
 test("the editor's summary: the spread, and a crossed ladder is said before anything is published", () => {
   const ok = AX.ladderSummary({ bids: [{ p: 0.99, a: 100 }, { p: 0.98, a: 50 }], asks: [{ p: 1.01, a: 100 }] }, "MxUSD");

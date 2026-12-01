@@ -6146,3 +6146,13 @@
   "Send again",
   "The send of {amt} {sym} was NOT made: {err}"
 ] });
+// 0.20.07 (review of 0.20.06): a failed Publish / Save of a market still withdrawn; a taker's lock still being answered; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Your market is still withdrawn: press Publish again.": "您的市场仍处于撤回状态：请再按一次“发布”。",
+  "Your order was SAVED but is not on the book yet: {err}. Your market is still withdrawn: press Publish again.": "您的订单已保存，但尚未上订单簿：{err}。您的市场仍处于撤回状态：请再按一次“发布”。",
+  "Not answered yet": "尚未应答"
+}, { review: [
+  "Your market is still withdrawn: press Publish again.",
+  "Your order was SAVED but is not on the book yet: {err}. Your market is still withdrawn: press Publish again.",
+  "Not answered yet"
+] });

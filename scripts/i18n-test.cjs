@@ -226,7 +226,8 @@ test("no code decides by matching text that is translated (regex, ===, includes,
     "renderer/dexicon-ui.js CONFIRMED": "the Exchange engine's own stage name (dexicon/lib/activity.js chip), read for its tone before it is translated for the screen",
     "main/node-manager.js  Parlons Node ": "a line of the parlons-node jar's own log",
     "main/node-manager.js  is BROKEN": "a line of the node's own boot log (MinimaDB.java loadAllDB), quoted in the hint it raises (0.19.389)",
-    "main/pandapools.js  MINIMA for ": "the PandaPools engine's English summary of a swap"
+    "main/pandapools.js  MINIMA for ": "the PandaPools engine's English summary of a swap",
+    "main/atomix.js Not answered yet": "the AtomiX engine's own English decline reason (responder.js), read in main (declines) before anything is translated (0.20.07)"
   };
   const keys = new Set(); for (const c of OTHERS) { const cat = I18N.catalog(c); for (const k of Object.keys(cat)) if (cat[k] !== k) keys.add(k); }
   const K = [...keys], files = [...fs.readdirSync(R).filter(f => f.endsWith(".js") && f !== "qrcode.js").map(f => path.join(R, f)), ...fs.readdirSync(path.join(ROOT, "main")).filter(f => f.endsWith(".js")).map(f => path.join(ROOT, "main", f))];
