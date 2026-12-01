@@ -29,15 +29,25 @@ function ensureLoaded() {
     try { fs.renameSync(filePath(), filePath() + ".corrupt-" + Date.now()); } catch (e2) { /* best effort */ }
   }
 }
+function writeNow() {
+  const dir = app.getPath("userData"); fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, "mail.json.tmp");
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, messages: mem.messages, contacts: mem.contacts, meta: mem.meta }));
+  fs.renameSync(tmp, filePath());
+}
+/** Write the store now, not after WRITE_DEBOUNCE_MS (0.18.363): main/mail.js calls it right before a send leaves, so the
+ *  row that says so is on disk first. Throws when it cannot be written (the caller then sends nothing). */
+function flush() {
+  ensureLoaded();
+  if (writeTimer) { clearTimeout(writeTimer); writeTimer = null; }
+  writeNow();
+}
 function persistSoon() {
   if (writeTimer) return;
   writeTimer = setTimeout(() => {
     writeTimer = null;
     try {
-      const dir = app.getPath("userData"); fs.mkdirSync(dir, { recursive: true });
-      const tmp = path.join(dir, "mail.json.tmp");
-      fs.writeFileSync(tmp, JSON.stringify({ version: 1, messages: mem.messages, contacts: mem.contacts, meta: mem.meta }));
-      fs.renameSync(tmp, filePath());
+      writeNow();
     } catch (e) { console.error("[mail] mail.json could not be saved (retried on the next write): " + String((e && e.message) || e).slice(0, 300)); }   // said, not swallowed (0.18.171)
   }, WRITE_DEBOUNCE_MS);
 }
@@ -135,6 +145,6 @@ function metaSet(k, v) { ensureLoaded(); mem.meta[k] = v; persistSoon(); }
 function clear() { mem = { messages: {}, contacts: {}, meta: {} }; persistSoon(); }
 function exportAll() { ensureLoaded(); return { messages: mem.messages, contacts: mem.contacts, meta: mem.meta }; }
 
-module.exports = { addMessage, all, threads, archivedThreads, thread, deleteThread, setArchived, archivedSet,
+module.exports = { flush, addMessage, all, threads, archivedThreads, thread, deleteThread, setArchived, archivedSet,
   getMessage, markThreadRead, unreadCount, markConfirmed, setStatus, deleteFailed,
   contacts, addContact, renameContact, getContact, removeContact, metaGet, metaSet, clear, exportAll };
