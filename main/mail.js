@@ -125,6 +125,11 @@ function toWire(m) {
 async function currentBlock() { try { const b = await nodeCmd("block"); return parseInt((b && b.response && (b.response.block != null ? b.response.block : b.response)), 10) || 0; } catch (e) { return 0; } }
 
 // ---- send ----
+/** One coin carries 49 000 BYTES of sealed blob, as the phone has it (apks/mail MainActivity.sendImage, blob.length()/2).
+ *  The blob is hex, so that is 98 000 characters. Until 0.18.351 this counted characters: half the phone's room, and a
+ *  quarter of what the renderer's photo cap assumed, so nearly every photo was refused here. */
+const MAX_SEALED_BYTES = 49000;
+function sealedTooBig(blobHex) { return String(blobHex).length / 2 > MAX_SEALED_BYTES; }
 async function sendBlob(blobHex) {
   const cmd = `send amount:${MSG_AMOUNT} address:${CHAINMAIL} tokenid:0x00 state:${JSON.stringify({ "99": "0x" + blobHex })}`;
   // shared-node fund-safety: pin the 1-nano send to a signable coin so the node can't grab anyone-can-spend
@@ -146,7 +151,7 @@ async function sendMessage(toPublicId, base) {
     message: base.message || "", randomid: rid, date, type: base.type || "text", payaddr: mypayaddr,
     amount: base.amount, tokenid: base.tokenid, tokenname: base.tokenname, txpowid: base.txpowid, image: base.image };
   const blob = await mc.seal(identity, toPublicId, Buffer.from(toWire(wire), "utf8"));
-  if (blob.length > 49000) throw new Error("Message too large for one on-chain coin — shrink the image.");
+  if (sealedTooBig(blob)) throw new Error("Message too large for one on-chain coin — shrink the image.");
   const block = await currentBlock();
   // Record it as POSTING before the coin is broadcast. The Outbox is then truthful even if the send throws or
   // the app dies mid-post, and Retry has something to re-seal — the old code only stored a message that had
@@ -240,7 +245,7 @@ async function sendControl(toPublicId, type) {
   const wire = { from: identity.publicId, fromname: store.metaGet("myname") || "", to: toPublicId, subject: "",
     message: "", randomid: randomId(), date: Date.now(), type, payaddr: mypayaddr };
   const blob = await mc.seal(identity, toPublicId, Buffer.from(toWire(wire), "utf8"));
-  if (blob.length > 49000) return false;
+  if (sealedTooBig(blob)) return false;
   await sendBlob(blob);
   return true;
 }
@@ -716,4 +721,4 @@ module.exports = { emitter, init, invalidateIdentity, startLoop, stopLoop, scan,
   _setRunner, CHAINMAIL, threadKey, _processCoins: processCoins, _peerFields: peerFields,
   // test seams: the two numbers that decide how much history we fetch (scripts/mail-test.cjs)
   _depthForGap: depthForGap, _nextFloorTarget: nextFloorTarget,
-  _limits: { POLL_DEPTH, WINDOW_DEPTH, MIN_DEPTH, BACKFILL_CHUNK, GAP_MARGIN } };
+  _limits: { POLL_DEPTH, WINDOW_DEPTH, MIN_DEPTH, BACKFILL_CHUNK, GAP_MARGIN, sealedTooBig } };

@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.351] — Mail: a photo now fits, and is accepted
+
+A photo picked in Mail is now shrunk to what one on-chain message can really carry, and Mail accepts the same size the phone app does. Until now the desktop counted the limit in the wrong unit, so nearly every photo was refused with "Message too large for one on-chain coin", and before 0.18.350 it never got that far ("Could not read that image."). Photo attach has not worked on the desktop since the Mail rebuild; the previous entry's "works again" was wrong. A transparent PNG now gets a white background instead of black, and a picture that cannot be drawn says so instead of doing nothing.
+
 ## [0.18.350] — Mail: sending a photo works again
 
 Attaching a photo in Mail always failed with "Could not read that image.", for every picture, whatever its format. Mail loaded the picked file through a temporary blob address, which the window's own content policy refuses. It is now read as inline data, which the policy allows. The policy itself is unchanged.

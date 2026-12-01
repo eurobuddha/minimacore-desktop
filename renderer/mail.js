@@ -713,27 +713,36 @@
   }
 
   // ---------------------------------------------------------------- attachments + funds
-  /** Shrink to a JPEG small enough to fit one coin's sealed blob (main caps at 49 000 bytes). */
+  /** Shrink to a JPEG that fits one coin once sealed. Sealing hex-encodes twice (main/mailcrypto.js), so the blob is
+   *  about 4 hex characters per character of the wire, and main refuses over 49 000 BYTES of it (main/mail.js
+   *  sealedTooBig, the phone's limit). The picture gets 20 000 base64 characters: 15 000 bytes, the phone's target
+   *  (apks/mail Images.compressToFit). Largest side first, then lower quality, then a smaller side. (0.18.351; the
+   *  cap was 44 000, which main never accepted.) scripts/mail-test.cjs seals a picture at this cap. */
+  var IMG_B64_MAX = 20000;
   function compressImage(file) {
     return new Promise(function (resolve, reject) {
-      // A data: URL, never a blob: one: the page's policy (index.html, img-src 'self' data:) refuses blob:, so every
-      // picked image failed with "Could not read that image." (0.18.350)
-      var img = new Image(), rd = new FileReader();
-      rd.onerror = function () { reject(new Error("Could not read that image.")); };
+      // A data: URL, never a blob: one: the page's policy (index.html, img-src 'self' data:) refuses blob:.
+      var img = new Image(), rd = new FileReader(), unreadable = function () { reject(new Error("Could not read that image.")); };
+      rd.onerror = unreadable;
       rd.onload = function () { img.src = rd.result; };
+      img.onerror = unreadable;
       img.onload = function () {
-        var max = 720, w = img.width, h = img.height;
-        if (w > h && w > max) { h = Math.round(h * max / w); w = max; }
-        else if (h > max) { w = Math.round(w * max / h); h = max; }
-        var cv = document.createElement("canvas"); cv.width = w; cv.height = h;
-        cv.getContext("2d").drawImage(img, 0, 0, w, h);
-        for (var q = 0.72; q >= 0.3; q -= 0.12) {
-          var b64 = cv.toDataURL("image/jpeg", q).split(",")[1];
-          if (b64.length < 44000) return resolve(b64);
-        }
-        reject(new Error("That photo is too large to send on-chain — try a smaller one."));
+        try {
+          if (!img.width || !img.height) return unreadable();
+          var sides = [720, 480, 360, 240];
+          for (var i = 0; i < sides.length; i++) {
+            var k = Math.min(1, sides[i] / Math.max(img.width, img.height));
+            var cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
+            var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);   // JPEG has no alpha: white, not black, under a transparent PNG
+            cx.drawImage(img, 0, 0, cv.width, cv.height);
+            for (var q = 0.72; q >= 0.3; q -= 0.12) {
+              var b64 = cv.toDataURL("image/jpeg", q).split(",")[1];
+              if (b64 && b64.length < IMG_B64_MAX) return resolve(b64);
+            }
+          }
+          reject(new Error("That photo is too large to send on-chain — try a smaller one."));
+        } catch (e) { unreadable(); }   // a tainted canvas (an SVG with foreign content) throws: say so, never hang
       };
-      img.onerror = function () { reject(new Error("Could not read that image.")); };
       rd.readAsDataURL(file);
     });
   }

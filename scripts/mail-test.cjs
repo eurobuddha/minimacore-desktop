@@ -367,3 +367,18 @@ test("the owner's card starts enabled, survives restart, and respects Stop", asy
   instance = await open();
   assert.equal(instance.myIdentity().published, false);
 });
+
+// ---------------------------------------------------------------- a photo fits one coin (0.18.351)
+test("a photo at the renderer's cap seals inside main's cap, with the longest subject and name", async () => {
+  const fs = require("fs"), path = require("path"), mc = require("../main/mailcrypto");
+  await mc.ready();
+  const m = /IMG_B64_MAX = (\d+);/.exec(fs.readFileSync(path.join(__dirname, "../renderer/mail.js"), "utf8"));
+  assert.ok(m, "the renderer names its cap");
+  const a = await mc.deriveIdentity("0x" + "11".repeat(32)), b = await mc.deriveIdentity("0x" + "22".repeat(32));
+  const wire = JSON.stringify({ from: a.publicId, fromname: "n".repeat(64), to: b.publicId, subject: "s".repeat(200), message: "",
+    randomid: "0".repeat(64), date: Date.now(), type: "image", payaddr: "Mx" + "A".repeat(64), image: "A".repeat(Number(m[1])) });
+  const blob = await mc.seal(a, b.publicId, Buffer.from(wire, "utf8"));
+  assert.equal(L.sealedTooBig(blob), false, "sealed " + blob.length / 2 + " bytes");
+  assert.equal(L.sealedTooBig("ab".repeat(49000)), false, "49 000 bytes is the phone's limit, and passes");
+  assert.equal(L.sealedTooBig("ab".repeat(49001)), true, "one byte over is refused");
+});
