@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.352] — Mail: a photo fits the node's request limit, and always shrinks to fit
+
+A photo sent from Mail failed with "Failed — didn't reach the chain". The node bundled with the app accepts a command of at most 65,536 bytes, and a photo shrunk to the phone's size made a longer one, so the node refused it before anything was signed. Mail now shrinks every photo to fit that limit, and always succeeds in doing so: it tries the largest picture first, then smaller ones (the search Atelier uses), and encodes as WebP, which keeps more detail per byte. Photos are therefore smaller than the phone sends. Receiving is unchanged: a phone's larger photo still arrives. Retry now refuses an oversized message before sending it, with a clear reason.
+
 ## [0.18.351] — Mail: a photo now fits, and is accepted
 
 A photo picked in Mail is now shrunk to what one on-chain message can really carry, and Mail accepts the same size the phone app does. Until now the desktop counted the limit in the wrong unit, so nearly every photo was refused with "Message too large for one on-chain coin", and before 0.18.350 it never got that far ("Could not read that image."). Photo attach has not worked on the desktop since the Mail rebuild; the previous entry's "works again" was wrong. A transparent PNG now gets a white background instead of black, and a picture that cannot be drawn says so instead of doing nothing.

@@ -713,12 +713,15 @@
   }
 
   // ---------------------------------------------------------------- attachments + funds
-  /** Shrink to a JPEG that fits one coin once sealed. Sealing hex-encodes twice (main/mailcrypto.js), so the blob is
-   *  about 4 hex characters per character of the wire, and main refuses over 49 000 BYTES of it (main/mail.js
-   *  sealedTooBig, the phone's limit). The picture gets 20 000 base64 characters: 15 000 bytes, the phone's target
-   *  (apks/mail Images.compressToFit). Largest side first, then lower quality, then a smaller side. (0.18.351; the
-   *  cap was 44 000, which main never accepted.) scripts/mail-test.cjs seals a picture at this cap. */
-  var IMG_B64_MAX = 20000;
+  /** Shrink a picked picture until it fits one coin once sealed: it ALWAYS fits, however large the file. The search is
+   *  Atelier's (mds/statenft-suite ImageTools.compressBitmap): the largest side first, each at falling quality, WebP
+   *  (about 30% more picture per byte than JPEG; every receiver decodes by content, not by the label), and a last
+   *  resort that halves the side until it fits. The budget: sealing hex-encodes twice (main/mailcrypto.js), so the
+   *  blob is about 4 hex characters per character of the wire, and main allows 64 000 of them (main/mail.js
+   *  MAX_SEALED_BYTES, the Parlons Node's 65 536-byte request). That leaves the picture 14 000 base64 characters
+   *  beside the longest subject and name. scripts/mail-test.cjs seals a picture at this cap. (0.18.352) */
+  var IMG_B64_MAX = 14000;
+  var IMG_SIDES = [1080, 900, 720, 560, 420, 300, 240, 180, 140], IMG_QUALITIES = [0.88, 0.78, 0.68, 0.6, 0.5, 0.42];
   function compressImage(file) {
     return new Promise(function (resolve, reject) {
       // A data: URL, never a blob: one: the page's policy (index.html, img-src 'self' data:) refuses blob:.
@@ -729,17 +732,18 @@
       img.onload = function () {
         try {
           if (!img.width || !img.height) return unreadable();
-          var sides = [720, 480, 360, 240];
-          for (var i = 0; i < sides.length; i++) {
-            var k = Math.min(1, sides[i] / Math.max(img.width, img.height));
+          var encode = function (side, q) {
+            var k = Math.min(1, side / Math.max(img.width, img.height));
             var cv = document.createElement("canvas"); cv.width = Math.max(1, Math.round(img.width * k)); cv.height = Math.max(1, Math.round(img.height * k));
-            var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);   // JPEG has no alpha: white, not black, under a transparent PNG
+            var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height);   // white, not black, under a transparent PNG
             cx.drawImage(img, 0, 0, cv.width, cv.height);
-            for (var q = 0.72; q >= 0.3; q -= 0.12) {
-              var b64 = cv.toDataURL("image/jpeg", q).split(",")[1];
-              if (b64 && b64.length < IMG_B64_MAX) return resolve(b64);
-            }
-          }
+            var u = cv.toDataURL("image/webp", q);
+            if (u.indexOf("data:image/webp") !== 0) u = cv.toDataURL("image/jpeg", q);   // an engine with no WebP encoder answers PNG
+            return u.split(",")[1] || "";
+          };
+          var fits = function (b64) { return b64 && b64.length <= IMG_B64_MAX; }, b64, i, q, side;
+          for (i = 0; i < IMG_SIDES.length; i++) for (q = 0; q < IMG_QUALITIES.length; q++) { b64 = encode(IMG_SIDES[i], IMG_QUALITIES[q]); if (fits(b64)) return resolve(b64); }
+          for (side = 128; side >= 16; side /= 2) { b64 = encode(side, 0.4); if (fits(b64)) return resolve(b64); }
           reject(new Error("That photo is too large to send on-chain — try a smaller one."));
         } catch (e) { unreadable(); }   // a tainted canvas (an SVG with foreign content) throws: say so, never hang
       };

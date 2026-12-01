@@ -368,17 +368,23 @@ test("the owner's card starts enabled, survives restart, and respects Stop", asy
   assert.equal(instance.myIdentity().published, false);
 });
 
-// ---------------------------------------------------------------- a photo fits one coin (0.18.351)
-test("a photo at the renderer's cap seals inside main's cap, with the longest subject and name", async () => {
+// ---------------------------------------------------------------- a photo fits one coin, and one node request (0.18.352)
+test("a photo at the renderer's cap, sealed, fits main's cap and the Parlons Node's 65 536-byte request", async () => {
   const fs = require("fs"), path = require("path"), mc = require("../main/mailcrypto");
   await mc.ready();
   const m = /IMG_B64_MAX = (\d+);/.exec(fs.readFileSync(path.join(__dirname, "../renderer/mail.js"), "utf8"));
   assert.ok(m, "the renderer names its cap");
   const a = await mc.deriveIdentity("0x" + "11".repeat(32)), b = await mc.deriveIdentity("0x" + "22".repeat(32));
-  const wire = JSON.stringify({ from: a.publicId, fromname: "n".repeat(64), to: b.publicId, subject: "s".repeat(200), message: "",
+  // the longest subject the composer keeps (200 characters), at 3 bytes each, and a long name
+  const wire = JSON.stringify({ from: a.publicId, fromname: "n".repeat(64), to: b.publicId, subject: "\u4e2d".repeat(200), message: "",
     randomid: "0".repeat(64), date: Date.now(), type: "image", payaddr: "Mx" + "A".repeat(64), image: "A".repeat(Number(m[1])) });
   const blob = await mc.seal(a, b.publicId, Buffer.from(wire, "utf8"));
   assert.equal(L.sealedTooBig(blob), false, "sealed " + blob.length / 2 + " bytes");
-  assert.equal(L.sealedTooBig("ab".repeat(49000)), false, "49 000 bytes is the phone's limit, and passes");
-  assert.equal(L.sealedTooBig("ab".repeat(49001)), true, "one byte over is refused");
+  // the command as sendBlob builds it, with the pin main/sendpin.js appends
+  const cmd = 'send amount:0.000000001 address:0x' + "A".repeat(64) + ' tokenid:0x00 state:{"99":"0x' + blob + '"} fromaddress:Mx' + "A".repeat(64);
+  assert.ok(Buffer.byteLength(cmd) <= 65536, "the command is " + Buffer.byteLength(cmd) + " bytes");
+  assert.equal(L.sealedTooBig("ab".repeat(32000)), false, "32 000 bytes passes");
+  assert.equal(L.sealedTooBig("ab".repeat(32001)), true, "one byte over is refused");
+  // and the largest blob main lets through still fits the request
+  assert.ok(64000 + cmd.length - blob.length <= 65536, "the largest allowed blob fits one request");
 });
