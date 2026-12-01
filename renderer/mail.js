@@ -230,7 +230,7 @@
   function statusLine(m, withRetry) {
     var st = m.status || "sent", ic, cls, lbl;
     if (st === "posting") { ic = "ring"; cls = "mm-posting"; lbl = m.waitsince ? I18N.t("Waiting for a spendable coin…") : I18N.t("Posting to chain…"); }   // waitsince: main/mail.js sendWaiting
-    else if (st === "failed") { ic = "close"; cls = "mm-failed"; lbl = m.uncertain ? I18N.t("May have been sent — check with the recipient before retrying") : I18N.t("Failed — didn't reach the chain"); }
+    else if (st === "failed") { ic = "close"; cls = "mm-failed"; lbl = m.uncertain ? (m.type === "payment" ? I18N.t("Payment sent — only its receipt message may not have been posted. Retry sends the receipt.") : I18N.t("May have been sent — check with the recipient before retrying")) : I18N.t("Failed — didn't reach the chain"); }
     else if (st === "confirmed") { ic = "check"; cls = "mm-ok"; lbl = m.sentblock ? I18N.t("Confirmed · block {block}", { block: groupInt(m.sentblock) }) : I18N.t("Confirmed"); }
     else { ic = "chain"; cls = "mm-chain"; lbl = I18N.t("On-chain{sentblock} — confirming", { sentblock: (m.sentblock ? (" " + I18N.t("· blk {sentblock}", { sentblock: groupInt(m.sentblock) })) : "") }); }
     return '<div class="mm-stat ' + cls + '">' + g.micon(ic) + "<span>" + D.esc(lbl) + "</span>"
@@ -365,7 +365,7 @@
       var st = m.status || "sent";
       var ic = st === "posting" ? ["ring", "mm-a"] : st === "failed" ? ["close", "mm-r"]
         : st === "confirmed" ? ["check", "mm-g"] : ["chain", "mm-g"];
-      var lbl = st === "posting" ? (m.waitsince ? I18N.t("Waiting for a spendable coin…") : I18N.t("Posting to chain…")) : st === "failed" ? (m.uncertain ? I18N.t("May have been sent — check with the recipient before retrying") : I18N.t("Failed — retry from Outbox"))
+      var lbl = st === "posting" ? (m.waitsince ? I18N.t("Waiting for a spendable coin…") : I18N.t("Posting to chain…")) : st === "failed" ? (m.uncertain ? (m.type === "payment" ? I18N.t("Payment sent — only its receipt message may not have been posted. Retry sends the receipt.") : I18N.t("May have been sent — check with the recipient before retrying")) : I18N.t("Failed — retry from Outbox"))
         : st === "confirmed" ? I18N.t("Confirmed") : I18N.t("On-chain") + (m.sentblock ? " " + I18N.t("· blk {sentblock}", { sentblock: groupInt(m.sentblock) }) : "");
       foot += "<span>·</span>" + g.micon(ic[0], ic[1])
         + '<span class="mm-lbl' + (st === "posting" ? " mm-posting" : st === "failed" ? " mm-failed" : "") + '">' + D.esc(lbl) + "</span>";

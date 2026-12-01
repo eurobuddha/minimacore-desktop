@@ -511,3 +511,20 @@ test("the loop sending one message while Retry sends another: each goes once, an
     assert.equal(rowOf(x).status, "sent"); assert.equal(rowOf(y).status, "sent");
   } finally { mail._setRunner(RUNNER); }
 });
+
+// ---------------------------------------------------------------- 0.20.31: a payment's receipt left posting by the last run
+test("a payment row the last run left posting: only its receipt is in doubt, and Retry re-sends only the receipt", async () => {
+  const me = JSON.parse(SECRETS["mail-identity"]).publicId, h = mail.threadKey(me, PEER, "");
+  store.addMessage({ hashref: h, fromname: "Me", frompublickey: me, topublickey: PEER, subject: "", message: "for the stall", randomid: "pay-receipt-1",
+    incoming: false, read: true, date: Date.now(), status: "posting", sentblock: 16000, type: "payment", amount: "1", tokenid: "0x00", tokenname: "Minima", txpowid: "0xAA", payaddr: "" });
+  store.flush();
+  const run = freshRun(RUNNER);
+  await run.mail.init();
+  const r = run.store.getMessage(h, "pay-receipt-1");
+  assert.equal(r.status, "failed"); assert.equal(r.uncertain, true);
+  node.send = "ok"; node.coins = COIN; node.sends.length = 0;
+  await run.mail.retrySend(h, "pay-receipt-1");
+  assert.equal(node.sends.length, 1); assert.ok(node.sends[0].includes("address:" + mail.CHAINMAIL + " "), "the receipt coin, to the mail address");
+  assert.ok(!/ amount:1 /.test(node.sends[0]), "never the payment again");
+  run.store.flush();
+});

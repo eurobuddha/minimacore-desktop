@@ -6241,3 +6241,9 @@
   "Messages restored: {restored}.",
   "Messages restored: {restored}. Left out as unreadable: {skipped}."
 ] });
+// 0.20.31: a payment whose receipt message may not have been posted; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Payment sent — only its receipt message may not have been posted. Retry sends the receipt.": "Платіж надіслано — можливо, не надіслано лише повідомлення-квитанцію про нього. «Повторити» надішле квитанцію."
+}, { review: [
+  "Payment sent — only its receipt message may not have been posted. Retry sends the receipt."
+] });

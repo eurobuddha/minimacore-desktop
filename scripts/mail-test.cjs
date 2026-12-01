@@ -529,6 +529,7 @@ test("only a failed outgoing message can be deleted from the Outbox, and the but
 /** The panel on the Outbox, with the buttons its wiring looks for: { html, discard(button) → the confirm's [title, body] }. */
 async function outboxOf(rows) {
   const P = panel(), dom = fakeDom(), host = dom.get("mailBody"), asked = [];
+  P.PayLabel = require("../renderer/paylabel.js");   // a payment row's preview (0.20.31)
   const nav = { dataset: { f: "outbox" } }, buttons = {};
   host.querySelectorAll = (sel) => (sel === ".mm-nav" || sel === "#mmTabs button") ? [nav] : sel === "[data-discard]" ? Object.values(buttons) : [];
   const d = deps(dom, baseApi({ mailOutbox: async () => rows, mailDiscard: async () => true }));
@@ -551,7 +552,7 @@ test("an uncertain row says it may have been sent, keeps Retry and Delete, and D
   assert.deepEqual(await o.discard("r-refused"), ["Delete this message?", "It never reached the chain. It is removed from this computer and cannot be undone."]);
   // and the thread's own line
   const src = require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8");
-  assert.ok(src.includes('st === "failed" ? (m.uncertain ? I18N.t("May have been sent — check with the recipient before retrying") : I18N.t("Failed — retry from Outbox"))'), "the bubble's footer too");
+  assert.ok(src.includes('st === "failed" ? (m.uncertain ? (m.type === "payment" ? I18N.t("Payment sent — only its receipt message may not have been posted. Retry sends the receipt.") : I18N.t("May have been sent — check with the recipient before retrying")) : I18N.t("Failed — retry from Outbox"))'), "the bubble's footer too");
 });
 
 // ---------------------------------------------------------------- a message waiting for a coin to spend (0.20.17)
@@ -608,4 +609,13 @@ test("the photo ladder never encodes the same canvas twice, and picks exactly wh
   dims = [500, 300]; mult = 3; calls = [];
   await P.MailPanel._compressImage({}).catch(() => {});
   assert.ok(calls.filter(c => c.startsWith("500x300@")).length === QS.length, "a picture smaller than four rungs is encoded whole once per quality, not four times");
+});
+
+// ---------------------------------------------------------------- an uncertain payment row is its receipt (0.20.31)
+test("an uncertain payment row says the payment was sent and only its receipt is in doubt; Retry stays, Delete never shows", async () => {
+  const base = { hashref: "h9", topublickey: PEER, incoming: false, subject: "", message: "x", date: Date.now(), status: "failed", uncertain: true };
+  const o = await outboxOf([{ ...base, randomid: "r-pay", type: "payment", amount: "1", tokenid: "0x00", tokenname: "Minima" }, { ...base, randomid: "r-text", type: "text" }]);
+  assert.ok(o.html.includes("Payment sent — only its receipt message may not have been posted. Retry sends the receipt."), "the payment row");
+  assert.ok(o.html.includes("May have been sent — check with the recipient before retrying"), "a message row keeps its line");
+  assert.equal(o.html.split('data-retry="h9"').length - 1, 2); assert.ok(!o.html.includes('data-discard="h9" data-rid="r-pay"'), "no Delete on a payment row");
 });

@@ -6228,3 +6228,9 @@
   "Messages restored: {restored}.",
   "Messages restored: {restored}. Left out as unreadable: {skipped}."
 ] });
+// 0.20.31: a payment whose receipt message may not have been posted; translated for the desktop
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Payment sent — only its receipt message may not have been posted. Retry sends the receipt.": "付款已发出——只是它的收据消息可能未能发出。重试只会重新发送收据。"
+}, { review: [
+  "Payment sent — only its receipt message may not have been posted. Retry sends the receipt."
+] });

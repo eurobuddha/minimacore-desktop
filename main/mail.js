@@ -296,7 +296,8 @@ async function retrySend(hashref, randomid) {
 }
 /** A row the last run left "posting" with no `waitsince`: its send had been claimed (postRow), so the node may have it.
  *  It becomes failed + uncertain, once, at the first init of a run (0.20.20), as the phone's CommsDb.failStalePosting does:
- *  never sent again by itself; Retry or Delete is the owner's, with "may have been sent". */
+ *  never sent again by itself; Retry or Delete is the owner's, with "may have been sent". A payment row is its receipt: the
+ *  payment itself was sent before it (pay), so the screen says only the receipt is in doubt, and Retry re-sends only that (0.20.31). */
 let interruptedChecked = false;
 function failInterrupted() {
   for (const m of store.all()) if (m && !m.incoming && m.status === "posting" && !m.waitsince) store.setStatus(m.hashref, m.randomid, { status: "failed", uncertain: true });
