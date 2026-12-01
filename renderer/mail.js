@@ -716,9 +716,12 @@
   /** Shrink to a JPEG small enough to fit one coin's sealed blob (main caps at 49 000 bytes). */
   function compressImage(file) {
     return new Promise(function (resolve, reject) {
-      var img = new Image(), url = URL.createObjectURL(file);
+      // A data: URL, never a blob: one: the page's policy (index.html, img-src 'self' data:) refuses blob:, so every
+      // picked image failed with "Could not read that image." (0.18.350)
+      var img = new Image(), rd = new FileReader();
+      rd.onerror = function () { reject(new Error("Could not read that image.")); };
+      rd.onload = function () { img.src = rd.result; };
       img.onload = function () {
-        URL.revokeObjectURL(url);
         var max = 720, w = img.width, h = img.height;
         if (w > h && w > max) { h = Math.round(h * max / w); w = max; }
         else if (h > max) { w = Math.round(w * max / h); h = max; }
@@ -730,8 +733,8 @@
         }
         reject(new Error("That photo is too large to send on-chain — try a smaller one."));
       };
-      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Could not read that image.")); };
-      img.src = url;
+      img.onerror = function () { reject(new Error("Could not read that image.")); };
+      rd.readAsDataURL(file);
     });
   }
   async function sendImage(file) {
