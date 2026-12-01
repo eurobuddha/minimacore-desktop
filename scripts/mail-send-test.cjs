@@ -339,3 +339,32 @@ test("Cancel turns a waiting message into a plain failure, never sent; it cannot
   assert.ok(main.includes('ipcMain.handle("mcd:mailCancelWait", (_e, hashref, randomid) => mail.cancelWaiting(hashref, randomid));'));
   assert.ok(pre.includes('mailCancelWait: (hashref, randomid) => ipcRenderer.invoke("mcd:mailCancelWait", hashref, randomid),'));
 });
+
+// ---------------------------------------------------------------- 0.18.368: deleting a thread while one of its messages is being sent
+test("a thread is not deleted while one of its messages is at the node; a waiting message deleted with its thread is never sent", async () => {
+  node.send = "ok"; node.coins = COIN; node.sends.length = 0; node.tip = 12000;
+  let answer = null;
+  mail._setRunner(async (cmd) => (cmd.startsWith("send ") ? (node.sends.push(cmd), new Promise(r => { answer = r; })) : RUNNER(cmd)));
+  let sending;
+  try {
+    sending = mail.sendMessage(PEER, { message: "at the node", subject: "thread race" });
+    while (!answer) await new Promise(r => setTimeout(r, 5));
+    const h = mail.threadKey(JSON.parse(SECRETS["mail-identity"]).publicId, PEER, "thread race");
+    assert.throws(() => mail.deleteThread(h), /^Error: A message in this conversation is being sent now\. Delete it once the node has answered\.$/);
+    assert.ok(store.thread(h).length === 1, "kept");
+    answer({ status: true, response: { txpowid: "0xAB" } }); await sending;
+    assert.equal(mail.deleteThread(h), true, "once answered, it can go");
+  } finally { mail._setRunner(RUNNER); }
+  // a waiting message: its thread deleted between the block loop's read and the send
+  node.coins = []; node.sends.length = 0;
+  const { row } = await send("waiting, then deleted");
+  let free = null;
+  mail._setRunner(async (cmd) => (cmd.startsWith("coins relevant:true") ? new Promise(res => { free = () => res({ status: true, response: COIN }); }) : RUNNER(cmd)));
+  try {
+    const pass = mail._sendWaiting(12001);
+    while (!free) await new Promise(r => setTimeout(r, 5));
+    mail.deleteThread(row.hashref);
+    free(); await pass;
+  } finally { mail._setRunner(RUNNER); }
+  assert.deepEqual(node.sends, [], "never sent with no local copy");
+});

@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.368] — Mail: a conversation is not deleted while one of its messages is being sent
+
+Deleting a conversation while one of its messages was with the node could leave that message on the chain with no copy on this computer. A conversation is now not deleted while one of its messages is being sent ("A message in this conversation is being sent now. Delete it once the node has answered."); a message only waiting for a coin can be deleted with its conversation, and is then never sent.
+
 ## [0.18.367] — Mail: no MINIMA at all is said at once; a waiting message can be cancelled
 
 Follow-up to 0.18.360. A wallet with no MINIMA at all showed "Waiting for a spendable coin…" for 20 blocks, where it used to say at once that there is not enough MINIMA. Mail now reads the balance when no coin is free: with no MINIMA at all, confirmed or on its way, the message fails at once with the old words; with MINIMA that is not free yet (young, in a send not yet in a block, or held by another part of the app), it waits as before. A waiting message now has a Cancel button: it becomes a plain failed message, never sent, which Retry can send or Delete can remove. A cancel can never race the message's own send.

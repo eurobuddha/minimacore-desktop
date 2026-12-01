@@ -838,7 +838,8 @@
       { label: archived ? "Unarchive" : "Archive", onclick: async function () { await D.api.mailSetArchived(hashref, !archived); render(); } },
       { label: "Delete", danger: true, onclick: async function () {
         if (!await D.showConfirm("Delete this thread?", "Every message in it is removed from this computer. It cannot be undone.", "Delete", true)) return;
-        await D.api.mailDeleteThread(hashref); render();
+        try { await D.api.mailDeleteThread(hashref); } catch (err) { D.toast(errText(err), "err"); }   // refused while a send of it is at the node (0.18.368)
+        render();
       } }
     ]);
   }
@@ -855,7 +856,7 @@
       { label: "Copy their Mail key", onclick: function () { D.copy(PEER); D.toast("Copied ✓", "ok"); } },
       { label: "Delete thread", danger: true, onclick: async function () {
         if (!await D.showConfirm("Delete this thread?", "Every message in it is removed from this computer.", "Delete", true)) return;
-        if (HASH) await D.api.mailDeleteThread(HASH);
+        if (HASH) try { await D.api.mailDeleteThread(HASH); } catch (err) { D.toast(errText(err), "err"); render(); return; }   // (0.18.368)
         VIEW = "inbox"; PEER = null; render();
       } }
     ]);
