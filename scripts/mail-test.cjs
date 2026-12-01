@@ -331,8 +331,9 @@ test("a mail send pins to a coin the node will actually spend", async () => {
 test("main/mail.js actually passes that minimum age on both of its sends", () => {
   const fs = require("fs"), path = require("path");
   const src = fs.readFileSync(path.join(__dirname, "..", "main", "mail.js"), "utf8");
-  const calls = [...src.matchAll(/pinMinimaSend\(nodeCmd,[^)]*\)/g)].map((m) => m[0]);
-  assert.ok(calls.length >= 2, "both the message send and the payment send go through the pin");
+  // the message send reads the pin's answer through pinSend (0.18.360: no coin → it waits), the payment through pinMinimaSend
+  const calls = [...src.matchAll(/pin(?:Minima)?Send\(nodeCmd,[^)]*\)/g)].map((m) => m[0]);
+  assert.ok(calls.length >= 2 && calls.some(c => c.startsWith("pinSend(")) && calls.some(c => c.startsWith("pinMinimaSend(")), "both the message send and the payment send go through the pin");
   for (const c of calls) assert.ok(/minCoinage/.test(c), "every pinned mail send sets minCoinage: " + c.slice(0, 80));
   const n = Number((/MAIL_MIN_COINAGE = (\d+)/.exec(src) || [])[1]);
   assert.ok(n >= 3, "at or above the node's confirm depth, or the pin re-creates the bug (got " + n + ")");
@@ -470,4 +471,15 @@ test("an uncertain row says it may have been sent, keeps Retry and Delete, and D
   // and the thread's own line
   const src = require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8");
   assert.ok(src.includes('st === "failed" ? (m.uncertain ? "May have been sent — check with the recipient before retrying" : "Failed — retry from Outbox")'), "the bubble's footer too");
+});
+
+// ---------------------------------------------------------------- a message waiting for a coin to spend (0.18.360)
+test("a message waiting for a spendable coin says so, with no Retry or Delete (the block loop sends it)", async () => {
+  const base = { hashref: "h8", topublickey: PEER, incoming: false, subject: "", message: "x", date: Date.now(), status: "posting", type: "text" };
+  const o = await outboxOf([{ ...base, randomid: "r-wait", waitsince: 6000 }, { ...base, randomid: "r-post" }]);
+  assert.ok(o.html.includes("Waiting for a spendable coin…"), "the waiting row's line");
+  assert.ok(o.html.includes("Posting to chain…"), "a row being posted keeps its line");
+  assert.ok(!o.html.includes("data-retry=") && !o.html.includes("data-discard="), "nothing to press while it waits");
+  const src = require("fs").readFileSync(require("path").join(__dirname, "..", "renderer", "mail.js"), "utf8");
+  assert.ok(src.includes('st === "posting" ? (m.waitsince ? "Waiting for a spendable coin…" : "Posting to chain…")'), "the bubble's footer too");
 });

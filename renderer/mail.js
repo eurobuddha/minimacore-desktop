@@ -178,7 +178,7 @@
    *  protocol has no read receipt at all; what a sender can actually know is whether the coin reached a block. */
   function statusLine(m, withRetry) {
     var st = m.status || "sent", ic, cls, lbl;
-    if (st === "posting") { ic = "ring"; cls = "mm-posting"; lbl = "Posting to chain…"; }
+    if (st === "posting") { ic = "ring"; cls = "mm-posting"; lbl = m.waitsince ? "Waiting for a spendable coin…" : "Posting to chain…"; }   // waitsince: main/mail.js sendWaiting
     else if (st === "failed") { ic = "close"; cls = "mm-failed"; lbl = m.uncertain ? "May have been sent — check with the recipient before retrying" : "Failed — didn't reach the chain"; }
     else if (st === "confirmed") { ic = "check"; cls = "mm-ok"; lbl = "Confirmed" + (m.sentblock ? " · block " + groupInt(m.sentblock) : ""); }
     else { ic = "chain"; cls = "mm-chain"; lbl = "On-chain" + (m.sentblock ? " · blk " + groupInt(m.sentblock) : "") + " — confirming"; }
@@ -310,7 +310,7 @@
       var st = m.status || "sent";
       var ic = st === "posting" ? ["ring", "mm-a"] : st === "failed" ? ["close", "mm-r"]
         : st === "confirmed" ? ["check", "mm-g"] : ["chain", "mm-g"];
-      var lbl = st === "posting" ? "Posting to chain…" : st === "failed" ? (m.uncertain ? "May have been sent — check with the recipient before retrying" : "Failed — retry from Outbox")
+      var lbl = st === "posting" ? (m.waitsince ? "Waiting for a spendable coin…" : "Posting to chain…") : st === "failed" ? (m.uncertain ? "May have been sent — check with the recipient before retrying" : "Failed — retry from Outbox")
         : st === "confirmed" ? "Confirmed" : "On-chain" + (m.sentblock ? " · blk " + groupInt(m.sentblock) : "");
       foot += "<span>·</span>" + g.micon(ic[0], ic[1])
         + '<span class="mm-lbl' + (st === "posting" ? " mm-posting" : st === "failed" ? " mm-failed" : "") + '">' + D.esc(lbl) + "</span>";

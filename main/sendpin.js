@@ -105,4 +105,15 @@ async function pinMinimaSend(runner, command, opts) {
   return c;
 }
 
-module.exports = { pinMinimaSend };
+/** pinMinimaSend, saying what happened (0.18.360, the answer Pandamonium Desktop's pinSend gives): { command, pinned, failed }.
+ *  failed: the coin read threw, so the send goes as written; neither pinned nor failed: the node answered and has no coin
+ *  this pin may take (none old enough, or every one held by a send in flight). Mail waits for one (main/mail.js sendBlob). */
+async function pinSend(runner, command, opts) {
+  const out = { command: String(command), pinned: false };
+  const watched = (cmd) => Promise.resolve().then(() => runner(cmd)).catch((e) => { if (/^coins /.test(cmd)) out.failed = (e && e.message) || String(e); throw e; });
+  out.command = await pinMinimaSend(watched, command, opts);
+  out.pinned = out.command !== String(command);
+  return out;
+}
+
+module.exports = { pinMinimaSend, pinSend };

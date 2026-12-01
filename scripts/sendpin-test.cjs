@@ -4,7 +4,7 @@
  */
 const test = require("node:test");
 const assert = require("node:assert");
-const { pinMinimaSend } = require("../main/sendpin");
+const { pinMinimaSend, pinSend } = require("../main/sendpin");
 
 const A = "0x" + "AB".repeat(32);
 const rig = () => { const asked = []; return { asked, run: async (c) => { asked.push(c); return c.startsWith("coins ") ? { status: true, response: [{ coinid: "0x01", amount: "5", address: A }] } : c.startsWith("checkaddress") ? { status: true, response: { simple: true } } : { status: true }; } }; };
@@ -78,4 +78,16 @@ test("an unbalanced bracket inside a quoted value hides nothing; a quoted first 
   r = rig(); c = 'send multi:["0xAA:10","0xBB:10"] split:2'; assert.equal(await pinMinimaSend(r.run, c), c); assert.deepEqual(r.asked, []);
   r = rig(); c = "send amount:all address:0xAA"; assert.equal(await pinMinimaSend(r.run, c), c, "an amount that is not a number"); assert.deepEqual(r.asked, []);
   r = rig(); c = "send address:0xAA"; assert.equal(await pinMinimaSend(r.run, c), c, "no amount");
+});
+
+// ---- 0.18.360: pinSend says what happened, so Mail can tell "no coin to spend yet" from a coin read that failed ----
+test("pinSend: pinned; the node answered with no coin it may take; the coin read failed", async () => {
+  const cmd = "send amount:0.000000001 address:0x434841494E4D41494C tokenid:0x00";
+  assert.deepEqual(await pinSend(rig().run, cmd, { minCoinage: 4 }), { command: cmd + " fromaddress:" + A, pinned: true });
+  const none = async (c) => (c.startsWith("coins ") ? { status: true, response: [] } : { status: true });
+  assert.deepEqual(await pinSend(none, cmd, { minCoinage: 4 }), { command: cmd, pinned: false }, "no coin: neither pinned nor failed");
+  const dead = async (c) => { if (c.startsWith("coins ")) throw new Error("RPC timeout"); return { status: true }; };
+  assert.deepEqual(await pinSend(dead, cmd, { minCoinage: 4 }), { command: cmd, pinned: false, failed: "RPC timeout" }, "a failed read: the send goes as written");
+  const unsigned = async (c) => (c.startsWith("coins ") ? { status: true, response: [{ coinid: "0x01", amount: "5", address: A }] } : c.startsWith("checkaddress") ? (() => { throw new Error("slow"); })() : { status: true });
+  assert.deepEqual(await pinSend(unsigned, cmd), { command: cmd, pinned: false }, "a checkaddress that fails is the pin's own business, not a failed coin read (as Pandamonium's pinSend)");
 });
