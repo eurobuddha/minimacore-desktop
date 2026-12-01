@@ -27,7 +27,7 @@ const mail = require("../main/mail");
 const ADDR_OLD = "0x" + "22".repeat(32);
 /** A node: `send` answers as `node.send` says; the pin's coin read returns `node.coins`. */
 const node = { tip: 5000, coins: [{ amount: "4.25", address: ADDR_OLD, coinid: "0x01" }], send: "ok", sends: [] };
-mail._setRunner(async (cmd) => {
+const RUNNER = async (cmd) => {
   if (cmd === "block") return { status: true, response: { block: node.tip } };
   if (cmd === "getaddress") return { status: true, response: { miniaddress: "MxG0" + "A".repeat(56) } };
   if (cmd.startsWith("coins relevant:true")) { if (node.coins === "throw") throw new Error("RPC timeout"); return { status: true, response: node.coins }; }
@@ -41,7 +41,8 @@ mail._setRunner(async (cmd) => {
     return { status: true, response: { txpowid: "0xAB" } };
   }
   return { status: true, response: {} };
-});
+};
+mail._setRunner(RUNNER);
 
 let PEER = "";
 test.before(async () => {
@@ -251,4 +252,29 @@ test("a waiting message whose send was at the node when the app stopped is never
   assert.equal(life.sends.length, 1, "sent once, never twice");
   assert.equal(row.status, "failed"); assert.equal(row.uncertain, true, "may have been sent: Retry or Delete is the owner's");
   life.release({ status: true, response: { txpowid: "0xAB" } });
+});
+
+// ---------------------------------------------------------------- 0.20.21: a coin read the node refused is not "no coin"
+test("a coin read the node refused, or an address check with no answer, sends the message as written (as before), never waits", async () => {
+  const base = { coins: node.coins };
+  let mode = "";
+  mail._setRunner(async (cmd) => {
+    if (cmd === "block") return { status: true, response: { block: node.tip } };
+    if (cmd.startsWith("coins relevant:true")) return mode === "refused" ? { status: false, error: "node busy" } : { status: true, response: COIN };
+    if (cmd.startsWith("checkaddress")) { if (mode === "check") throw new Error("RPC timeout"); return { status: true, response: { simple: true } }; }
+    if (cmd.startsWith("send ")) { node.sends.push(cmd); return { status: true, response: { txpowid: "0xAB" } }; }
+    return { status: true, response: [] };
+  });
+  try {
+    for (mode of ["refused", "check"]) {
+      node.sends.length = 0;
+      const { row, err } = await send("coin read: " + mode);
+      assert.equal(err, null, mode); assert.equal(row.status, "sent", mode); assert.equal(row.waitsince, undefined, mode);
+      assert.equal(node.sends.length, 1, mode); assert.ok(!node.sends[0].includes("fromaddress:"), mode + ": as written, unpinned");
+    }
+    const { pinSend } = require("../main/sendpin");
+    const cmd = "send amount:0.000000001 address:0x434841494E4D41494C tokenid:0x00";
+    assert.match((await pinSend(async () => ({ status: false, error: "busy" }), cmd, { minCoinage: 4 })).failed, /refused/);
+    assert.equal((await pinSend(async (c) => (c.startsWith("coins ") ? { status: true, response: [] } : { status: true }), cmd, { minCoinage: 4 })).failed, undefined, "an empty list is no coin, not a failure");
+  } finally { mail._setRunner(RUNNER); node.coins = base.coins; }
 });

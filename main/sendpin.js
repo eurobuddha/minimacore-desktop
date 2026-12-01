@@ -81,6 +81,9 @@ async function pinSend(runner, command, opts) {
     // unfiltered: this read must SEE the held coins (main/reserve.js leaves them out of an engine's own coin reads).
     const coinsR = await runner("coins relevant:true sendable:true checkmempool:true tokenid:" + (minima ? "0x00" : token)
       + (minCoinage ? " coinage:" + minCoinage : ""), { unfiltered: true });
+    // A coin read the node refused (status:false) or answered with no list is not "no coin" (0.20.21): `failed`, so the send
+    // goes as written, as it did before Mail began to wait for a coin. Nothing else changes: it pins nothing, as before.
+    if (!coinsR || coinsR.status === false || !Array.isArray(coinsR.response)) { out.failed = "the coin read was refused: " + String((coinsR && coinsR.error) || "no list"); return out; }
     const mine = ((coinsR && coinsR.response) || []).filter(x => amountOf(x) > 0n && String(x.address || "").length >= 42);
     // an address with one held coin is out, with every coin at it
     const poisoned = new Set(), seenHeld = new Set();
@@ -95,7 +98,8 @@ async function pinSend(runner, command, opts) {
     const isSignable = async (addr) => {
       if (signable.has(addr)) return signable.get(addr);
       let ok = false;
-      try { const chk = await runner("checkaddress address:" + addr); ok = !!(chk && chk.response && chk.response.simple); } catch (e) { ok = false; }
+      try { const chk = await runner("checkaddress address:" + addr); ok = !!(chk && chk.response && chk.response.simple); }
+      catch (e) { ok = false; out.failed = out.failed || "an address could not be checked: " + ((e && e.message) || e); }   // no answer is not "not signable" (0.20.21)
       signable.set(addr, ok);
       return ok;
     };
