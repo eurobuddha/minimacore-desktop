@@ -76,17 +76,22 @@ test("a send the node never answered is failed AND uncertain; one it refused, or
   assert.match(err.message, /ECONNREFUSED/); assert.equal(row.status, "failed"); assert.equal(row.uncertain, undefined, "nothing reached the node");
 });
 
-test("Retry of an uncertain row: posting clears the mark; a refusal of the retry is plain, a retry with no answer is uncertain again (as the phone's CommsDb)", async () => {
-  node.send = "timeout";
+test("Retry of an uncertain row: the mark stays through a refused, unanswered or coinless retry, and goes only once it is sent (0.18.365)", async () => {
+  node.send = "timeout"; node.coins = [{ amount: "4.25", address: ADDR_OLD, coinid: "0x01" }];
   const { row } = await send("retry me");
   assert.equal(rowOf(row).uncertain, true);
   node.send = "bad request";
   await assert.rejects(mail.retrySend(row.hashref, row.randomid), /bad request/);
-  assert.equal(rowOf(row).status, "failed"); assert.equal(rowOf(row).uncertain, undefined);
+  assert.equal(rowOf(row).status, "failed"); assert.equal(rowOf(row).uncertain, true, "the retry's refusal says nothing of the first attempt");
   node.send = "timeout";
   await assert.rejects(mail.retrySend(row.hashref, row.randomid), /may have been sent/);
   assert.equal(rowOf(row).uncertain, true);
-  node.send = "ok"; node.sends.length = 0;
+  // no coin: a row that was ever uncertain never waits; it goes as written, as before the wait existed
+  const coins = node.coins; node.coins = []; node.send = "bad request"; node.sends.length = 0;
+  await assert.rejects(mail.retrySend(row.hashref, row.randomid), /bad request/);
+  assert.equal(node.sends.length, 1); assert.ok(!node.sends[0].includes("fromaddress:"));
+  assert.equal(rowOf(row).status, "failed"); assert.equal(rowOf(row).waitsince, undefined); assert.equal(rowOf(row).uncertain, true);
+  node.coins = coins; node.send = "ok"; node.sends.length = 0;
   await mail.retrySend(row.hashref, row.randomid);
   assert.equal(rowOf(row).status, "sent"); assert.equal(rowOf(row).uncertain, undefined, "a sent row is not uncertain");
   assert.equal(node.sends.length, 1);
