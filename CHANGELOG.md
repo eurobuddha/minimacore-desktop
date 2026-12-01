@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.370] — Mail: a long display name saved earlier is cut when it is loaded
+
+Follow-up to 0.18.358. A display name longer than 64 characters saved before 0.18.358 stayed in the store, and was only cut where it went on the wire. It is now cut to 64 characters when the app loads it, so Settings shows the name that is sent.
+
 ## [0.18.369] — Chat: every send is held to one node request
 
 Follow-up to 0.18.362. Only a typed chat message was checked against the node's 65,536-byte request; a photo, voice-note or payment message was not. Every chat send is now built in one place that refuses one too long for the node before anything is kept or sent.

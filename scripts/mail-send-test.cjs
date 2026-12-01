@@ -368,3 +368,13 @@ test("a thread is not deleted while one of its messages is at the node; a waitin
   } finally { mail._setRunner(RUNNER); }
   assert.deepEqual(node.sends, [], "never sent with no local copy");
 });
+
+// ---------------------------------------------------------------- 0.18.370: a long display name saved earlier is cut when it is loaded
+test("a display name over 64 characters already in the store is cut to 64 when the next run loads it", async () => {
+  store.metaSet("myname", "\u{1F600}".repeat(100)); store.flush();
+  const run = freshRun(RUNNER);
+  await run.mail.init();
+  assert.equal(run.mail.myIdentity().name, "\u{1F600}".repeat(64));
+  assert.equal(run.store.metaGet("myname"), "\u{1F600}".repeat(64), "the stored one too");
+  run.store.flush();
+});

@@ -76,7 +76,11 @@ async function nodeCmd(cmd) { return runner(oneCommand(cmd)); }   // ONE command
 
 // ---- identity (derive once, cache in Keychain) ----
 async function init() {
-  if (!interruptedChecked) { interruptedChecked = true; failInterrupted(); }
+  if (!interruptedChecked) {
+    interruptedChecked = true; failInterrupted();
+    const nm = store.metaGet("myname");   // a name saved before the 64-character cap is cut when it is loaded (0.18.370)
+    if (typeof nm === "string" && capName(nm) !== nm) store.metaSet("myname", capName(nm));
+  }
   if (identity) return identity;
   const sodium = await mc.ready();
   const cached = config.getSecret(MAIL_KEY_ACCOUNT);
