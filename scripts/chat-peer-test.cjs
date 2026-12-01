@@ -320,3 +320,19 @@ test("a chat text too long for one node request is refused before it is kept or 
   const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "chat.js"), "utf8");
   assert.ok(ui.includes('&& !inp.value) { inp.value = text; autosize(inp); }'), "the text goes back in the box");
 });
+
+// 0.18.369: every keets send is held to one node request, not only a typed one (sendTyped: photos, voice notes, payment messages)
+test("a photo message whose send would be longer than one node request is refused before it is kept or sent; every keets send is built in one place", async () => {
+  const PEER = "0x" + "A7".repeat(32), sent = [];
+  chat._setRunner(async (c) => { sent.push(c); return c.startsWith("keets action:publish") ? { status: true, response: { url: "keets://" + "ab".repeat(32) + "/chat/img-1.jpg" } } : { status: true, response: { delivered: "mailbox" } }; });
+  const name = store.metaGet("myname");
+  store.metaSet("myname", "n".repeat(40000));   // a name stored by anything, as long as it is
+  try {
+    await assert.rejects(chat.sendImageFile(PEER, "/tmp/photo.jpg"), /^Error: This message is too long to send\. Shorten it and try again\.$/);
+    assert.equal(sent.filter(c => c.startsWith("keets action:send")).length, 0, "nothing sent"); assert.equal(store.thread(PEER).length, 0, "nothing kept");
+  } finally { store.metaSet("myname", name || ""); }
+  const r = await chat.sendImageFile(PEER, "/tmp/photo.jpg");
+  assert.ok(r); assert.equal(sent.filter(c => c.startsWith("keets action:send")).length, 1, "an ordinary one goes");
+  const src = fs.readFileSync(path.join(__dirname, "..", "main", "chat.js"), "utf8");
+  assert.equal((src.match(/"keets action:send to:"/g) || []).length, 1, "one builder: sendCommand");
+});

@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.369] — Chat: every send is held to one node request
+
+Follow-up to 0.18.362. Only a typed chat message was checked against the node's 65,536-byte request; a photo, voice-note or payment message was not. Every chat send is now built in one place that refuses one too long for the node before anything is kept or sent.
+
 ## [0.18.368] — Mail: a conversation is not deleted while one of its messages is being sent
 
 Deleting a conversation while one of its messages was with the node could leave that message on the chain with no copy on this computer. A conversation is now not deleted while one of its messages is being sent ("A message in this conversation is being sent now. Delete it once the node has answered."); a message only waiting for a coin can be deleted with its conversation, and is then never sent.
