@@ -193,7 +193,7 @@ function setupTray() {
       { type: "separator" },
       { label: lang.t("Show"), click: () => { if (win) win.show(); else createWindow(); } },
       { label: lang.t("Restart node"), click: () => { mayStop().then(() => held(() => node.restart())).catch((e) => trayRefused(e)); } },   // main's own question when anything is in flight (0.19.268)
-      ...(updater.current().available ? [{ type: "separator" }, { label: lang.t("Update to minimaCore {version}…", { version: updater.current().version }), click: () => { if (win) { win.show(); win.webContents.send("mcd:openUpdate"); } } }] : []),
+      ...(updater.current().available ? [{ type: "separator" }, { label: lang.t("Update to {name} {version}…", { name: flavor.productName, version: updater.current().version }), click: () => { if (win) { win.show(); win.webContents.send("mcd:openUpdate"); } } }] : []),
       { type: "separator" },
       { label: lang.t("Quit"), click: () => app.quit() }
     ]);

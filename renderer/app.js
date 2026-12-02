@@ -160,6 +160,17 @@ async function boot() {
   const refreshUpdatePill = async () => {
     try { const u = await api.updateStatus(); const b = el("hdrUpdate"); if (!b) return; b.hidden = !u.available; if (u.available) b.textContent = t("Update to {version}", { version: u.version }); el("moreBtn").classList.toggle("bar__more--update", !!u.available); } catch (e) {}
   };
+  // 0.20.34: the version pill in the bar, as minimaCore Desktop's header: "v<version>", or "Update to <version>" when the feed has one
+  const drawVerPill = async () => {
+    const p = el("barVer"); if (!p) return;
+    let u = null; try { u = await api.updateStatus(); } catch (e) {}
+    const up = !!(u && u.available), ver = APP_VERSION || (u && u.running) || "";
+    p.textContent = up ? t("Update to {version}", { version: u.version }) : (ver ? "v" + ver : "");
+    p.classList.toggle("bar__ver--update", up);
+    p.title = up ? t("A newer build is available: open Settings to download it") : t("App version");
+  };
+  el("barVer").addEventListener("click", () => openSettingsAt("updCard"));
+  drawVerPill(); setTimeout(drawVerPill, 15_000); setInterval(drawVerPill, 60_000);
   el("hdrUpdate").addEventListener("click", () => openSettingsAt("updCard"));
   if (api.onOpenUpdate) api.onOpenUpdate(() => el("hdrUpdate").click());
   refreshUpdatePill(); setTimeout(refreshUpdatePill, 15_000); setInterval(refreshUpdatePill, 60_000);   // the first feed check runs ~8 s after launch
@@ -3342,7 +3353,7 @@ async function renderSettings() {
       <p class="ps-note">${th("Start Minima Core, and so your node, when you log in to this computer. It opens to the tray on Mac. Uses the login items on Mac and Windows and the autostart folder on Linux.")}</p>`) +
     sec(t("Appearance"), `${THEMES.map(([v, l]) => `<label class="set-radio"><input type="radio" name="setTheme" value="${v}" ${(CFG.theme === "light" || CFG.theme === "dark" ? CFG.theme : "system") === v ? "checked" : ""}><span>${th(l)}</span></label>`).join("")}
       <p class="ps-note">${th("The whole app changes at once. Follow the system takes this computer's light or dark setting, and changes with it. Mail keeps its own Paper or Dark, in Mail's Settings.")}</p>`) +
-    sec(t("Updates"), !fl.updates ? `<p class="set-text">${tr("{name} does not update itself: it reads no update feed and downloads nothing. A newer build is installed by hand.", { name: esc(fl.name) })}</p>` : `<p class="set-text">${th("Minima Core checks its own store feed for a newer build. Downloads are verified against the feed's sha256 and opened for you to install; nothing installs by itself.")}</p>
+    sec(t("Updates"), !fl.updates ? `<p class="set-text">${tr("{name} does not update itself: it reads no update feed and downloads nothing. A newer build is installed by hand.", { name: esc(fl.name) })}</p>` : `<p class="set-text">${th("{name} checks its own store feed for a newer build. Downloads are verified against the feed's sha256 and opened for you to install; nothing installs by itself.", { name: fl.name })}</p>
       <p class="set-text" id="updBody">${th("Checking…")}</p>
       <div class="home-actions set-actions"><button class="btn btn--outline" id="updCheck">${th("Check now")}</button><button class="btn btn--primary" id="updGet" hidden>${th("Download")}</button></div>
       <div class="status" id="updStatus"></div>`, "updCard") +
@@ -3379,7 +3390,7 @@ async function renderSettings() {
   const drawUpdate = (u) => {
     const b = el("updBody"), g = el("updGet"); if (!b) return;
     if (u.error && !u.available) b.textContent = t("Could not read the feed ({error}). Running v{running}.", { error: MainSaid.say(u.error), running: u.running });
-    else if (u.available) b.innerHTML = tr("{b}Minima Core {version}{_b} is available (you run v{running})", { b: "<b>", _b: "</b>", version: esc(u.version), running: esc(u.running) }) + (u.date ? " · " + esc(u.date) : "") + (u.notes ? "<br>" + esc(u.notes) : "") + (u.downloaded ? "<br>" + tr("Downloaded to {path}", { path: esc(u.downloaded) }) : "");
+    else if (u.available) b.innerHTML = tr("{b}{name} {version}{_b} is available (you run v{running})", { b: "<b>", _b: "</b>", name: esc(fl.name), version: esc(u.version), running: esc(u.running) }) + (u.date ? " · " + esc(u.date) : "") + (u.notes ? "<br>" + esc(u.notes) : "") + (u.downloaded ? "<br>" + tr("Downloaded to {path}", { path: esc(u.downloaded) }) : "");
     else b.textContent = t("You run the newest build, v{running}{toLocaleTimeSt}.", { running: u.running, toLocaleTimeSt: (u.checkedAt ? (" " + t("(checked {toLocaleTimeSt})", { toLocaleTimeSt: new Date(u.checkedAt).toLocaleTimeString() })) : "") });
     g.hidden = !u.available;
   };

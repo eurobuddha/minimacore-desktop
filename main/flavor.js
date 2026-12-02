@@ -17,6 +17,9 @@
  *   keychainService  the login keychain service every secret of the app sits under (main/config.js)
  *   basePort         the default base port; every other port is derived from it (main/node-manager.js PORTS)
  *   updates          whether the app may read an update feed at all (main/updater.js)
+ *   updateFeed       the app's OWN one-app store feed (0.20.34). A flavour that updates must name one, https, and it
+ *                    must not be the released app's: that feed names minimaCore's installer, and offered here it
+ *                    would be installed by a user who believes it is this app's update (why 0.19.105 had updates off)
  *   loginItem        whether "Open at login" may register the app with the OS (main/loginitem.js)
  *
  * A TEST PROFILE (scripts/dev-run.sh) is "this flavour, in a folder of its own": MCD_TEST_PROFILE=<folder> keeps
@@ -31,6 +34,7 @@ const path = require("path"), crypto = require("crypto");
 /** The released app. These values are the ones every install since 0.1 has: do not edit them. */
 const RELEASED = Object.freeze({ id: "", productName: "minimaCore", appId: "com.eurobuddha.minimacore", userData: "minimaCore",
   keychainService: "com.eurobuddha.minimacore.rpc", basePort: 12001, updates: true, loginItem: true,
+  updateFeed: "https://eurobuddha.com/pandaapps/minimacore-desktop.json",
   windowTitle: "Minima Core", autostartFile: "minimacore.desktop", artifact: "minimaCore",
   keetsChatOnly: false });   // its jars do not know -keetschatonly: a node given a flag it does not know refuses to start
 const KEYS = ["productName", "appId", "userData", "keychainService", "basePort"];   // must ALL differ from the released app's
@@ -49,8 +53,11 @@ function resolve(pkg) {
   if (String(f.keychainService).toLowerCase().startsWith(RELEASED.keychainService.toLowerCase())) throw new Error("flavour '" + id + "': its keychain service must not begin with the released app's");
   if (!(Number.isInteger(f.basePort) && f.basePort >= 1024 && f.basePort <= 64900)) throw new Error("flavour '" + id + "': basePort must be a whole number between 1024 and 64900");
   if (Math.abs(f.basePort - RELEASED.basePort) < 1000) throw new Error("flavour '" + id + "': basePort is within the released app's port range");
+  const feed = f.updates === true ? String(f.updateFeed || "").trim() : "";
+  if (f.updates === true && !/^https:\/\/[^/\s]+\/\S+\.json$/.test(feed)) throw new Error("flavour '" + id + "': updates is on but updateFeed is not an https .json URL: " + (f.updateFeed || "(none)"));
+  if (feed && feed.toLowerCase() === RELEASED.updateFeed.toLowerCase()) throw new Error("flavour '" + id + "': updateFeed is the released app's feed: it would offer minimaCore's installer as this app's update");
   return Object.freeze({ id, productName: String(f.productName), appId: String(f.appId), userData: String(f.userData), keychainService: String(f.keychainService),
-    basePort: f.basePort, updates: f.updates === true, loginItem: f.loginItem === true, windowTitle: String(f.windowTitle || f.productName),
+    basePort: f.basePort, updates: f.updates === true, updateFeed: feed, loginItem: f.loginItem === true, windowTitle: String(f.windowTitle || f.productName),
     autostartFile: String(f.autostartFile || (String(f.appId) + ".desktop")), artifact: String(f.artifact || f.userData),
     // 0.19.441: this flavour's node jars know -keetschatonly and its sidecar --chat-only (scripts/keets-test.cjs checks the pinned jars)
     keetsChatOnly: f.keetsChatOnly === true });

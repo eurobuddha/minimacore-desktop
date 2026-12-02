@@ -130,7 +130,7 @@ test("TEST profile: one mechanism (main/flavor.js) sets the folder, the name and
   assert.equal((cfg.match(/com\.eurobuddha\./g) || []).length, 0, "no service name is written in main/config.js");
   assert.ok(main.indexOf('require("./flavor")') < main.indexOf('require("./config")') && main.indexOf('require("./flavor")') < main.indexOf("requestSingleInstanceLock"), "applied before the config, the keychain or the single-instance lock is touched");
   assert.match(fl, /const released = path\.join\(String\(appData \|\| ""\), RELEASED\.userData\)/, "the released folder comes from appData, never from userData");
-  assert.match(fs.readFileSync(path.join(ROOT, "main/updater.js"), "utf8"), /const OFF = !flavor\.updates \|\| flavor\.test;/, "a TEST copy does not read the update feed");
+  assert.match(fs.readFileSync(path.join(ROOT, "main/updater.js"), "utf8"), /const OFF = !flavor\.updates \|\| flavor\.test \|\| !flavor\.updateFeed;/, "a TEST copy does not read the update feed");
   assert.match(fs.readFileSync(path.join(ROOT, "main/loginitem.js"), "utf8"), /if \(flavor\.test\) return \{ ok: false, on, note: "not registered: TEST profile" \};/);
 });
 

@@ -41,7 +41,7 @@ function build(id, o = {}) {
 
 test("the released flavour is the released identity, name for name as in 0.18.69, and nothing is set for it", () => {
   assert.deepEqual(flavor.RELEASED, { id: "", productName: "minimaCore", appId: "com.eurobuddha.minimacore", userData: "minimaCore", keychainService: "com.eurobuddha.minimacore.rpc",
-    basePort: 12001, updates: true, loginItem: true, windowTitle: "Minima Core", autostartFile: "minimacore.desktop", artifact: "minimaCore", keetsChatOnly: false });
+    basePort: 12001, updates: true, loginItem: true, updateFeed: "https://eurobuddha.com/pandaapps/minimacore-desktop.json", windowTitle: "Minima Core", autostartFile: "minimacore.desktop", artifact: "minimaCore", keetsChatOnly: false });
   assert.equal(PKG.flavor, "", "the source tree names no flavour: a plain build is the released app");
   assert.equal(flavor.resolve(PKG), flavor.RELEASED); assert.equal(flavor.resolve({}), flavor.RELEASED);
   assert.equal(PKG.productName, "minimaCore"); assert.equal(PKG.build.appId, "com.eurobuddha.minimacore"); assert.equal(PKG.build.productName, "minimaCore");
@@ -65,7 +65,7 @@ test("the released flavour is the released identity, name for name as in 0.18.69
 test("the identity table: every identity-keyed name of Pandamonium Desktop differs from the released app's", () => {
   const P = flavor.resolve({ flavor: "pandamonium", flavors: PKG.flavors }), R = flavor.RELEASED;
   assert.deepEqual(P, { id: "pandamonium", productName: "Pandamonium Desktop", appId: "com.eurobuddha.pandamonium.desktop", userData: "PandamoniumDesktop",
-    keychainService: "com.eurobuddha.pandamonium.desktop.rpc", basePort: 17001, updates: false, loginItem: false, windowTitle: "Pandamonium Desktop",
+    keychainService: "com.eurobuddha.pandamonium.desktop.rpc", basePort: 17001, updates: true, updateFeed: "https://eurobuddha.com/pandaapps/pandamonium-desktop.json", loginItem: false, windowTitle: "Pandamonium Desktop",
     autostartFile: "pandamonium-desktop.desktop", artifact: "PandamoniumDesktop", keetsChatOnly: true });   // 0.19.441
   for (const k of ["productName", "appId", "userData", "keychainService", "basePort", "windowTitle", "autostartFile", "artifact"]) assert.notEqual(String(P[k]).toLowerCase(), String(R[k]).toLowerCase(), k);
   assert.ok(!P.keychainService.startsWith(R.keychainService) && !R.keychainService.startsWith(P.keychainService), "neither keychain service is a prefix of the other");
@@ -129,30 +129,28 @@ test("userData can never resolve to, into or around the released app's folder; -
   assert.ok(flavor.place(P, { MCD_TEST_PROFILE: APPDATA + "/PandamoniumDesktop/sub" }, [], APPDATA).error, "a TEST profile inside the flavour's own folder is refused too");
 });
 
-test("no update check for this flavour: not at start, not when asked, nothing downloaded; and it never registers itself to open at login", async () => {
+test("0.20.34: this flavour reads ONLY its own feed (never the released app's), and it never registers itself to open at login", async () => {
   const b = build("pandamonium");
-  const http = require("http"), https = require("https"), real = [http.get, https.get, http.request, https.request]; let asked = 0;
-  http.get = https.get = http.request = https.request = () => { asked++; throw new Error("TEST LEAK: a request left the updater"); };
-  const realTimeout = global.setTimeout, realInterval = global.setInterval; let timers = 0;
   try {
     const upd = b.load("updater.js");
-    assert.equal(upd.OFF, true);
-    global.setTimeout = global.setInterval = () => { timers++; return { unref() {} }; };
-    upd.start();
-    global.setTimeout = realTimeout; global.setInterval = realInterval;
-    assert.equal(timers, 0, "start() arms no timer");
-    const st = await upd.check();
-    assert.equal(st.available, false); assert.equal(asked, 0, "check() asks no feed");
-    await assert.rejects(upd.download(), /Pandamonium Desktop does not update itself/);
+    assert.equal(upd.OFF, false);
+    assert.equal(upd.DEFAULT_FEED, "https://eurobuddha.com/pandaapps/pandamonium-desktop.json");
     const cur = upd.current();
-    assert.deepEqual([cur.available, cur.off, cur.feed], [false, true, ""], "no feed is even named"); assert.equal(asked, 0);
+    assert.equal(cur.feed, "https://eurobuddha.com/pandaapps/pandamonium-desktop.json", "its own feed");
+    assert.notEqual(cur.feed, flavor.RELEASED.updateFeed, "never minimaCore's feed: that names the released app's installer");
     const li = b.load("loginitem.js").apply(require("electron").app, true);
     assert.equal(li.ok, false); assert.match(li.note, /does not open at login/); assert.deepEqual(b.calls.login, [], "the OS login item is never set");
     const main = fs.readFileSync(path.join(ROOT, "main/main.js"), "utf8");
     assert.match(main, /ipcMain\.handle\("mcd:updateCheck", async \(\) => \{ await updater\.check\(\); return updater\.current\(\); \}\);/, "the handlers go through the guarded functions");
     assert.match(main, /ipcMain\.handle\("mcd:updateDownload", async \(\) => \{ const p = await updater\.download\(\);/);
     assert.ok(!/updater\.(get|fetch)\(/.test(main));
-  } finally { global.setTimeout = realTimeout; global.setInterval = realInterval; [http.get, https.get, http.request, https.request] = real; b.restore(); }
+  } finally { b.restore(); }
+  // a flavour that updates must name its own https feed, and never the released app's
+  const base = PKG.flavors.pandamonium;
+  assert.throws(() => flavor.resolve({ flavor: "pandamonium", flavors: { pandamonium: Object.assign({}, base, { updateFeed: "" }) } }), /updateFeed is not an https/);
+  assert.throws(() => flavor.resolve({ flavor: "pandamonium", flavors: { pandamonium: Object.assign({}, base, { updateFeed: "http://eurobuddha.com/pandaapps/x.json" }) } }), /updateFeed is not an https/);
+  assert.throws(() => flavor.resolve({ flavor: "pandamonium", flavors: { pandamonium: Object.assign({}, base, { updateFeed: "https://eurobuddha.com/pandaapps/minimacore-desktop.json" }) } }), /released app's feed/);
+  assert.equal(flavor.resolve({ flavor: "pandamonium", flavors: { pandamonium: Object.assign({}, base, { updates: false }) } }).updateFeed, "", "updates off: no feed is even named");
   // a TEST profile of the released app does not read the feed either
   const t = build("", { profile: "/tmp/flavor-test-profile" });
   try { assert.equal(t.load("updater.js").OFF, true); assert.equal(t.load("loginitem.js").apply(require("electron").app, true).note, "not registered: TEST profile"); assert.deepEqual(t.calls.setName, ["minimaCore TEST"]); } finally { t.restore(); }

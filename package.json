@@ -1,7 +1,7 @@
 {
   "name": "minimacore-desktop",
   "productName": "minimaCore",
-  "version": "0.20.33",
+  "version": "0.20.34",
   "description": "Cross-platform (macOS/Windows/Linux) wrapper for the minimaCore node — runs the bundled minima.jar locally, with the native-styled self-custody wallet UI over the node's RPC.",
   "author": "eurobuddha",
   "license": "MIT",
@@ -199,7 +199,8 @@
       "userData": "PandamoniumDesktop",
       "keychainService": "com.eurobuddha.pandamonium.desktop.rpc",
       "basePort": 17001,
-      "updates": false,
+      "updates": true,
+      "updateFeed": "https://eurobuddha.com/pandaapps/pandamonium-desktop.json",
       "loginItem": false,
       "windowTitle": "Pandamonium Desktop",
       "artifact": "PandamoniumDesktop",

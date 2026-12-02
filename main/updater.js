@@ -27,10 +27,12 @@ const flavor = require("./flavor");
 // A flavour that does not update itself (main/flavor.js `updates`), and a TEST profile, NEVER read a feed: not at
 // start, not when asked, and nothing is downloaded. The feed names the RELEASED app's installer; offered here it
 // would be installed by a user who believes it is this app's update. Refused in every entry point of this file.
-const OFF = !flavor.updates || flavor.test;
+const OFF = !flavor.updates || flavor.test || !flavor.updateFeed;
 const OFF_WHY = flavor.productName + " does not update itself. A newer build is installed by hand.";
 
-const DEFAULT_FEED = "https://eurobuddha.com/pandaapps/minimacore-desktop.json";
+// The flavour's OWN feed (main/flavor.js updateFeed, 0.20.34): minimaCore's for the released app, Pandamonium Desktop's
+// for that flavour. Never a shared feed: each names only its own app's installers.
+const DEFAULT_FEED = flavor.updateFeed || "";
 const CHECK_EVERY_MS = 6 * 3600_000;
 
 let status = { checkedAt: 0, available: false, version: "", notes: "", date: "", file: "", sha256: "", size: 0, error: "", downloaded: "" };
@@ -64,7 +66,7 @@ function get(url, { timeout = 20000, maxRedirects = 5 } = {}) {
     // what tells the app a newer version exists and where to get it, that is the entire update channel.
     if (!schemeOk(u)) { reject(new Error("refusing a non-https update URL: " + u.protocol + "//" + u.hostname)); return; }
     const mod = u.protocol === "http:" ? http : https;
-    const req = mod.get(u, { headers: { "User-Agent": "minimaCore-Desktop/" + app.getVersion(), Accept: "*/*" }, timeout }, res => {
+    const req = mod.get(u, { headers: { "User-Agent": String(flavor.productName).replace(/\s+/g, "-") + "/" + app.getVersion(), Accept: "*/*" }, timeout }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
         res.resume(); return get(new URL(res.headers.location, url).toString(), { timeout, maxRedirects: maxRedirects - 1 }).then(resolve, reject);
       }
@@ -113,7 +115,7 @@ async function download() {
   if (status.size > 0 && buf.length !== status.size) throw new Error("size mismatch — the download does not match the feed; not saved");
   const dir = app.getPath("downloads");
   fs.mkdirSync(dir, { recursive: true });
-  const name = path.basename(u.pathname) || ("minimaCore-" + status.version);
+  const name = path.basename(u.pathname) || (flavor.artifact + "-" + status.version);
   const dest = path.join(dir, name);
   fs.writeFileSync(dest + ".part", buf);
   fs.renameSync(dest + ".part", dest);

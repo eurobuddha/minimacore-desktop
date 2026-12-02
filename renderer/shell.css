@@ -68,6 +68,16 @@
 /* the light / dark button (0.19.403) sits left of the menu and takes over its push to the right */
 .bar__theme { margin-left: auto; }
 .bar__theme + .bar__more { margin-left: 0; }
+/* 0.20.34: the version pill (minimaCore Desktop's hdrVer/hdrUpdate): "v<version>", or "Update to <version>" in the accent
+   when the app's own feed has a newer build; either way a click opens Settings at the update card */
+.bar__ver { margin-left: auto; margin-right: 4px; height: 24px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--border);
+  background: transparent; color: var(--dim); font: 500 11px/22px var(--mono, ui-monospace, monospace); letter-spacing: .03em; cursor: pointer; white-space: nowrap; }
+.bar__ver:empty { display: none; }
+.bar__ver:hover { background: var(--accent-bg); }
+.bar__ver--update { border-color: var(--orange); color: var(--orange); font-weight: 600; }
+.bar__ver--update:hover { background: var(--orange); color: #fff; }
+.bar__ver + .bar__theme { margin-left: 0; }
+.shell[data-mode="app"] .bar__ver:not(.bar__ver--update) { color: var(--tray-muted); border-color: #2A353B; }
 .bar__back { margin-left: 4px; color: var(--text); }
 /* a count is waiting on a tray row while the tray is closed / an update is waiting in the menu */
 .bar__dot, .bar__more--update::after { position: absolute; top: 10px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--orange); }
