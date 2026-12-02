@@ -59,6 +59,17 @@ function isLoopbackHttp(u) { return u.protocol === "http:" && (u.hostname === "1
  *  http://127.0.0.1:<a local node's RPC port>/<command> — a GET the node would run, with no user action. */
 function schemeOk(u, loopbackOrigin) { return u.protocol === "https:" || (!!loopbackOrigin && isLoopbackHttp(u)); }
 
+// 0.20.40: with a feed that is not loopback, the installer must be an asset of THIS app's GitHub release for the very
+// version the feed offers (the released app tags v<ver>, a flavour <flavour id>-v<ver> (Pandamonium: pandamonium-v<ver>)). Before, only the file NAME was checked, so a row
+// on https://evil.example/… or under another GitHub owner was offered and downloaded. Every row of the live feed matches.
+const RELEASES = "https://github.com/eurobuddha/minimacore-desktop/releases/download/";
+const TAG_PREFIX = (flavor.id ? flavor.id + "-v" : "v");
+/** Where the installer for `version` may come from: a loopback feed may name https or loopback http; any other feed only
+ *  RELEASES + TAG_PREFIX + version + "/". */
+function fileAllowed(u, loopbackOrigin, version) {
+  return loopbackOrigin ? schemeOk(u, true) : u.href.startsWith(RELEASES + TAG_PREFIX + String(version || "") + "/");
+}
+
 function get(url, { timeout = 20000, maxRedirects = 5, loopbackOrigin, maxBytes = 0 } = {}) {
   return new Promise((resolve, reject) => {
     if (OFF) { reject(new Error(OFF_WHY)); return; }   // the one function every request of this file passes
@@ -71,7 +82,13 @@ function get(url, { timeout = 20000, maxRedirects = 5, loopbackOrigin, maxBytes 
     const mod = u.protocol === "http:" ? http : https;
     const req = mod.get(u, { headers: { "User-Agent": (flavor.id ? String(flavor.productName).replace(/\s+/g, "-") : "minimaCore-Desktop") + "/" + app.getVersion(), Accept: "*/*" }, timeout }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
-        res.resume(); return get(new URL(res.headers.location, url).toString(), { timeout, maxRedirects: maxRedirects - 1, loopbackOrigin, maxBytes }).then(resolve, reject);
+        res.resume();
+        // 0.20.40: a Location that does not parse (e.g. https://exa mple.com/x) threw a TypeError out of this response
+        // callback: uncaught in the main process (Electron's error dialog) and check()/download() never settled.
+        let next;
+        try { next = new URL(res.headers.location, url).toString(); } catch (e) { reject(new Error("bad redirect from the update host")); return; }
+        get(next, { timeout, maxRedirects: maxRedirects - 1, loopbackOrigin, maxBytes }).then(resolve, reject);
+        return;
       }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error("HTTP " + res.statusCode)); }
       const chunks = []; let got = 0;
@@ -105,7 +122,7 @@ async function check() {
       status = Object.assign({}, status, { checkedAt: Date.now(), available: false, file: "", sha256: "", size: 0, error: "the update feed names another app's installer: " + String(p.file) });
       return status;
     }
-    let fileOk = false; try { fileOk = schemeOk(new URL(String(p.file)), isLoopbackHttp(u)); } catch (e) { fileOk = false; }   // 0.20.38: a row the download would refuse is not offered
+    let fileOk = false; try { fileOk = fileAllowed(new URL(String(p.file)), isLoopbackHttp(u), body.version); } catch (e) { fileOk = false; }   // 0.20.38: a row the download would refuse is not offered
     status = { checkedAt: Date.now(), feedLoopback: isLoopbackHttp(u), available: newer && !!p.file && hashed && own && fileOk, version: String(body.version || ""), notes: String(body.notes || ""), date: String(body.date || ""),
                file: String(p.file || ""), sha256: String(p.sha256 || "").toLowerCase(), size: Number(p.size || 0), error: "", downloaded: status.downloaded && status.version === body.version ? status.downloaded : "" };
   } catch (e) {
@@ -119,7 +136,7 @@ async function download() {
   if (OFF) throw new Error(OFF_WHY);
   if (!status.available || !status.file) throw new Error("no update to download");
   const u = new URL(status.file);
-  if (!schemeOk(u, !!status.feedLoopback)) throw new Error("refusing a non-https download");
+  if (!fileAllowed(u, !!status.feedLoopback, status.version)) throw new Error("refusing a non-https download");
   // The hash is MANDATORY. `if (status.sha256)` meant a feed that simply omitted it got an unverified
   // installer written to ~/Downloads and revealed for the user to run. On macOS notarization is a second
   // line of defence; the Windows .exe and Linux .AppImage are unsigned, so there is nothing else at all.
@@ -147,4 +164,4 @@ function start() {
 }
 function current() { return Object.assign({ feed: OFF ? "" : feedUrl(), platform: platformKey(), running: app.getVersion(), off: OFF, offWhy: OFF ? OFF_WHY : "" }, status, OFF ? { available: false } : {}); }
 
-module.exports = { check, download, start, current, cmpVersion, DEFAULT_FEED, OFF };
+module.exports = { check, download, start, current, cmpVersion, fileAllowed, DEFAULT_FEED, OFF };

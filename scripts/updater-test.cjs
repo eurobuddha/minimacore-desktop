@@ -193,4 +193,78 @@ test('0.20.38: the automatic FEED check can never be redirected to a loopback ht
   } finally { restore(); }
 });
 
+// ---- 0.20.40: a malformed redirect, over REAL sockets (no stub) ---------------------------------------------------
+// A loopback feed (config.updateFeed, the only way plain http is allowed) whose server 302s to a Location that does not
+// parse. Before 0.20.40 `new URL(location)` threw inside the response callback: an uncaught TypeError in the main process
+// and a check()/download() that never settled. Now each rejects with a reason.
+const BAD_LOCATION = 'https://exa mple.com/x';
+async function withLoopbackFeed(fn) {
+  const srv = http.createServer((req, res) => {
+    const port = srv.address().port;
+    if (req.url === '/feed.json' && srv.mode === 'feed') { res.writeHead(302, { Location: BAD_LOCATION }); res.end(); return; }
+    if (req.url === '/feed.json') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(feed({ file: 'http://127.0.0.1:' + port + '/minimaCore-9.9.9-arm64.dmg', sha256: GOOD_SHA, size: PAYLOAD.length }));
+      return;
+    }
+    if (req.url === '/minimaCore-9.9.9-arm64.dmg') { res.writeHead(302, { Location: BAD_LOCATION }); res.end(); return; }
+    res.writeHead(404); res.end();
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  srv.unref();   // on the old code fn never settles; a listening server must not then hold the test process open
+  const cfg = path.join(DOWNLOADS, 'config.json');   // the stubbed app keeps userData in DOWNLOADS
+  fs.writeFileSync(cfg, JSON.stringify({ updateFeed: 'http://127.0.0.1:' + srv.address().port + '/feed.json' }));
+  restore();   // real http.get / https.get
+  try { await fn(srv); } finally { try { fs.rmSync(cfg); } catch (e) {} srv.closeAllConnections(); await new Promise(r => srv.close(r)); }
+}
+
+test('0.20.40: a FEED 302 to an unparseable Location settles check() with a reason (real socket)', { timeout: 5000 }, async () => {
+  await withLoopbackFeed(async (srv) => {
+    srv.mode = 'feed';
+    const s = await updater.check();
+    assert.match(String(s.error), /bad redirect/);
+  });
+});
+
+test('0.20.40: a DOWNLOAD 302 to an unparseable Location rejects download() with a reason (real socket)', { timeout: 5000 }, async () => {
+  await withLoopbackFeed(async () => {
+    const s = await updater.check();
+    assert.strictEqual(s.error, '');
+    assert.strictEqual(s.available, true, 'a loopback feed may offer a loopback file');
+    await assert.rejects(() => updater.download(), /bad redirect/);
+  });
+});
+
+// ---- 0.20.40: the installer must be THIS app's GitHub release asset for the offered version ----------------------------
+test('0.20.40: a row on another host, under another owner or on another tag is NOT offered, and never fetched', async () => {
+  const rows = [
+    'https://evil.example/eurobuddha/minimacore-desktop/releases/download/v9.9.9/minimaCore-9.9.9-arm64.dmg',
+    'https://github.com/someone-else/minimacore-desktop/releases/download/v9.9.9/minimaCore-9.9.9-arm64.dmg',
+    'https://github.com/eurobuddha/minimacore-desktop-fork/releases/download/v9.9.9/minimaCore-9.9.9-arm64.dmg',
+    'https://github.com/eurobuddha/minimacore-desktop/releases/download/v9.9.8/minimaCore-9.9.9-arm64.dmg',
+    'https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v9.9.9/minimaCore-9.9.9-arm64.dmg',
+  ];
+  for (const file of rows) {
+    const seen = stubGet({ [FEED]: { body: feed({ file, sha256: GOOD_SHA, size: PAYLOAD.length }) }, [file]: { body: PAYLOAD } });
+    try {
+      const s = await updater.check();
+      assert.strictEqual(s.available, false, file);
+      await assert.rejects(() => updater.download(), /no update to download/);
+      assert.ok(!seen.includes(file), 'never requested: ' + file);
+    } finally { restore(); }
+  }
+});
+
+test("0.20.40: every row of minimaCore's live feed (0.18.379, read 2026-12-02) passes the pin; a foreign one does not", () => {
+  for (const name of ['minimaCore-0.18.379-arm64-notarized.dmg', 'minimaCore-0.18.379-x64.exe', 'minimaCore-0.18.379-x64.AppImage']) {
+    const u = new URL('https://github.com/eurobuddha/minimacore-desktop/releases/download/v0.18.379/' + name);
+    assert.strictEqual(updater.fileAllowed(u, false, '0.18.379'), true, name);
+    assert.strictEqual(updater.fileAllowed(u, false, '0.18.380'), false, 'another version\'s tag: ' + name);
+  }
+  assert.strictEqual(updater.fileAllowed(new URL('https://evil.example/minimaCore-0.18.379-x64.exe'), false, '0.18.379'), false);
+  // the loopback-feed exception is unchanged: https anywhere or loopback http, nothing else
+  assert.strictEqual(updater.fileAllowed(new URL('http://127.0.0.1:8080/minimaCore-9.9.9-arm64.dmg'), true, '9.9.9'), true);
+  assert.strictEqual(updater.fileAllowed(new URL('http://evil.example/minimaCore-9.9.9-arm64.dmg'), true, '9.9.9'), false);
+});
+
 test.after(() => { try { fs.rmSync(DOWNLOADS, { recursive: true, force: true }); } catch (e) {} });
