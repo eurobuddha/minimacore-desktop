@@ -484,3 +484,19 @@ test("0.18.377: TOK.ticker names MxUSD by id; pool card titles keep MxUSD's casi
   const main = fs.readFileSync(path.join(R, "..", "main", "pandapools.js"), "utf8");
   assert.match(main, /tokenLabel: \/\^\(mx\)\?usdt\$\/i\.test\(String\(e\.tokenLabel/);
 });
+
+test("0.18.378: History names old rows' dollar token MxUSD by id (list, detail, CSV, filter, search); Send keeps MxUSD's casing; the calculator keeps it too", () => {
+  const src = fs.readFileSync(path.join(R, "..", "main", "history-db.js"), "utf8");
+  const helper = src.match(/const MXUSD_TOKENID = [^\n]+\nfunction histTokName[^\n]+\n/)[0];
+  const histTokName = new Function(helper + "; return histTokName;")();
+  assert.equal(histTokName("0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90", "USDT"), "MxUSD");
+  assert.equal(histTokName("0x7d39745fbd29049be29850b55a18bf550e4d442f930f86266e34193d89042a90", "USDT"), "MxUSD");
+  assert.equal(histTokName("0x" + "AB".repeat(32), "Gold"), "Gold");
+  assert.match(src, /tokenName: histTokName\(d\.primary_tokenid, d\.primary_tokenname\)/);
+  assert.match(src, /name: histTokName\(o\.tokenid, o\.name\)/);
+  assert.match(src, /UPPER\(primary_tokenid\) = \?/);
+  const app = fs.readFileSync(path.join(R, "app.js"), "utf8");
+  assert.match(app, /id="tokdSend">Send \$\{\(tick \|\| name\) === "MxUSD" \? '<span style="text-transform:none">MxUSD<\/span>'/);
+  const calc = fs.readFileSync(path.join(R, "poolcalc.js"), "utf8");
+  assert.match(calc, /keepCase\(sp, label\)/);
+});

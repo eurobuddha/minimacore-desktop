@@ -14,6 +14,11 @@
  * On first init an existing history.json is migrated in, then renamed history.json.migrated (never lose data).
  */
 const { app } = require("electron");
+
+// 0.18.378: the dollar token is MxUSD by its id. Rows synced before 0.18.376 saved the node's name "USDT"; every name
+// this module hands out (list, detail, CSV, the token filter) is decided by id, so old rows read MxUSD too.
+const MXUSD_TOKENID = "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
+function histTokName(tokenid, name) { return String(tokenid || "").toUpperCase() === MXUSD_TOKENID.toUpperCase() ? "MxUSD" : name; }
 const fs = require("fs");
 const path = require("path");
 const { makeSqlShim } = require("./pandapools/sqlshim");
@@ -132,7 +137,7 @@ function toRow(d) {
     istransaction: !!d.istransaction, isblock: !!d.isblock, size: d.size,
     burn: d.burn,
     direction: d.direction, kind: d.kind,
-    tokenid: d.primary_tokenid, tokenName: d.primary_tokenname, amount: d.primary_amount,
+    tokenid: d.primary_tokenid, tokenName: histTokName(d.primary_tokenid, d.primary_tokenname), amount: d.primary_amount,
     counterparty: d.counterparty,
     inCount: d.in_count, outCount: d.out_count,
     difference: pJson(d.difference_json) || {},
@@ -188,8 +193,12 @@ async function query(filters) {
   const clauses = [], params = [];
   if (filters.search) {
     const like = "%" + String(filters.search).trim() + "%";
+    // 0.18.378: rows saved before 0.18.376 hold the node's name "USDT" for the dollar token; a search for MxUSD finds them by id
+    if (/mxusd/i.test(String(filters.search))) { clauses.push(`(counterparty LIKE ? OR primary_tokenname LIKE ? OR txpowid LIKE ? OR UPPER(primary_tokenid) = ?)`); params.push(like, like, like, MXUSD_TOKENID.toUpperCase()); }
+    else {
     clauses.push(`(counterparty LIKE ? OR primary_tokenname LIKE ? OR txpowid LIKE ?)`);
     params.push(like, like, like);
+    }
   }
   if (filters.token) { clauses.push(`primary_tokenid = ?`); params.push(String(filters.token)); }
   if (filters.direction) { clauses.push(`(direction = ? OR kind = ?)`); params.push(String(filters.direction), String(filters.direction)); }
@@ -206,7 +215,7 @@ async function tokens() {
   const stmt = db.prepare(`SELECT primary_tokenid AS tokenid, primary_tokenname AS name, COUNT(*) AS c
                            FROM tx GROUP BY primary_tokenid ORDER BY c DESC`);
   const out = [];
-  while (stmt.step()) { const o = stmt.getAsObject(); if (o.tokenid) out.push({ tokenid: o.tokenid, name: o.name }); }
+  while (stmt.step()) { const o = stmt.getAsObject(); if (o.tokenid) out.push({ tokenid: o.tokenid, name: histTokName(o.tokenid, o.name) }); }
   stmt.free();
   return out;
 }

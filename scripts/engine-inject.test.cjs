@@ -100,12 +100,12 @@ test('every control character and DEL is refused like ";", through one regex the
 
 // 0.18.325: PandaPools engine 0.6.51 re-vendored: its own command wrapper refuses with the same one regex as main/cmdverb.js (0.6.47, a TAB
 // included), an all-zero pool token of any length is skipped (0.6.48), and an unanswered txnpost keeps its inputs claimed (0.6.50)
-test('the vendored PandaPools engine is 0.6.55 and refuses with the desktop\'s one regex', () => {
+test('the vendored PandaPools engine is 0.6.57 and refuses with the desktop\'s one regex', () => {
   const V = require('../main/cmdverb'), guard = fs.readFileSync(path.join(desktop, 'main/pandapools/runtime-guard.js'), 'utf8');
   const m = /var UNSAFE_RE = (\/[^\n]+\/);/.exec(guard); assert(m, 'runtime-guard has one UNSAFE_RE');
   assert.equal(m[1], String(V.UNSAFE_RE));
   assert(guard.includes("!/^0x0+$/.test(tok)"), 'an all-zero token of any length is not a pool');
-  assert.equal(require('./pandapools-parity.manifest.json').donor.mdsVersion, '0.6.55');
+  assert.equal(require('./pandapools-parity.manifest.json').donor.mdsVersion, '0.6.57');
 });
 
 // 0.18.328: AtomiX engine 0.1.71 re-vendored (it was 0.1.48 in four files and older in eight): the engine refuses an ETH gas price above

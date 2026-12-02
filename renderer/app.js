@@ -1103,7 +1103,7 @@ async function showTokenDetail(b) {
     ${coins ? `<div class="view__sub tokd-coins-hdr" id="tokdCoinsHdr">▸ Coins (${coins})</div><div id="tokdCoins" hidden></div>` : ""}
     <div class="seg" style="margin-top:12px">
       <button class="btn btn--outline btn--full" id="tokdReceive">Receive</button>
-      <button class="btn btn--primary btn--full" id="tokdSend">Send ${esc(tick || name)}</button>
+      <button class="btn btn--primary btn--full" id="tokdSend">Send ${(tick || name) === "MxUSD" ? '<span style="text-transform:none">MxUSD</span>' : esc(tick || name)}</button>
     </div>
     <button class="btn btn--outline btn--full" id="tokdClose" style="margin-top:8px">Close</button>
   </div></div>`);

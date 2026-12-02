@@ -144,9 +144,17 @@ var PoolCalc = (function () {
         root.className = "pc";
         function h(html) { var d = document.createElement("div"); d.innerHTML = html; return d.firstChild; }
         function esc(s) { return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+        // The dollar token keeps its casing inside the upper-cased field labels ("MxUSD you add", never "MXUSD YOU ADD").
+        function keepCase(el, text) {
+            el.textContent = "";
+            String(text).split(/(MxUSD)/).forEach(function (part) {
+                if (part === "MxUSD") { var k = document.createElement("span"); k.style.textTransform = "none"; k.textContent = part; el.appendChild(k); }
+                else if (part) el.appendChild(document.createTextNode(part));
+            });
+        }
         function field(label, key, value, isText) {
             var lab = document.createElement("label"); lab.className = "field";
-            var sp = document.createElement("span"); sp.className = "field__label"; sp.setAttribute("data-pc-label", key); sp.innerText = label; lab.appendChild(sp);
+            var sp = document.createElement("span"); sp.className = "field__label"; sp.setAttribute("data-pc-label", key); keepCase(sp, label); lab.appendChild(sp);
             var inp = document.createElement("input"); inp.className = "field__input"; inp.setAttribute("data-pc", key);
             inp.type = "text"; inp.setAttribute("inputmode", isText ? "text" : "decimal"); inp.value = value; if (isText) inp.maxLength = 12;
             lab.appendChild(inp); root.appendChild(lab); return inp;
@@ -202,7 +210,7 @@ var PoolCalc = (function () {
             var k = e.getAttribute("data-pc-label");
             if (k === "y0") e.innerText = t + " you add"; else if (k === "p") e.innerText = "MINIMA price in " + t;
             else if (k === "vol") e.innerText = "Volume traded through the pool, in " + t + " value";
-            else if (k === "token") e.innerText = t + " in pool"; else if (k === "ratio") e.innerText = "Ratio MINIMA : " + t; }); }
+            else if (k === "token") e.innerText = t + " in pool"; else if (k === "ratio") e.innerText = "Ratio MINIMA : " + t; }); root.querySelectorAll(".field__label[data-pc-label]").forEach(function (e) { keepCase(e, e.textContent); }); }
 
         function render() {
             var x0 = num(inX), y0 = num(inY), p = num(inP), fee = num(inFee), vol = num(inVol);
