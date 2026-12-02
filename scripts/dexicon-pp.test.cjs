@@ -198,8 +198,8 @@ test("the glue labels a token in a record by its id: MxUSD only for the real id,
 });
 test("the MEXC line: only for the MxUSD pair; the pool price and the gap are cut, not rounded", () => {
   const pools = [Object.assign({}, POOL, { reserveM: "1000", reserveT: "3.21199" })];
-  assert.equal(PP.marketLine(T, { mid: 0.003178, fresh: true }, pools), "Market ≈ 0.003178 USDT/MINIMA (MEXC)  ·  Pool 0.003211  ·  1% above market");
-  assert.equal(PP.marketLine(T, { mid: 0.0032119, fresh: true }, pools), "Market ≈ 0.003211 USDT/MINIMA (MEXC)  ·  Pool 0.003211  ·  at market");
+  assert.equal(PP.marketLine(T, { mid: 0.003178, fresh: true }, pools), "Market ≈ 0.003178 MxUSD/MINIMA (MEXC)  ·  Pool 0.003211  ·  1% above market");
+  assert.equal(PP.marketLine(T, { mid: 0.0032119, fresh: true }, pools), "Market ≈ 0.003211 MxUSD/MINIMA (MEXC)  ·  Pool 0.003211  ·  at market");
   assert.equal(PP.marketLine(T, { mid: 0, fresh: false }, pools), "Market price unavailable (MEXC)");
   assert.equal(PP.marketLine({ tok: PK("EE"), name: "X" }, { mid: 1, fresh: true }, pools), "");
 });

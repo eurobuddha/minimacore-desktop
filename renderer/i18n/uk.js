@@ -1942,7 +1942,7 @@
   "{pairName}   ·   {pools}   ·   depth {depth} MINIMA": "{pairName}   ·   {pools}   ·   глибина {depth} MINIMA",
   "Your balance: {minima} MINIMA  ·  {tok} {name}": "Ваш баланс: {minima} MINIMA  ·  {tok} {name}",
   "Market price unavailable (MEXC)": "Ринкова ціна недоступна (MEXC)",
-  "Market ≈ {mid} USDT/MINIMA (MEXC)  ·  Pool {spot}  ·  {word}": "Ринок ≈ {mid} USDT/MINIMA (MEXC)  ·  Пул {spot}  ·  {word}",
+  "Market ≈ {mid} MxUSD/MINIMA (MEXC)  ·  Pool {spot}  ·  {word}": "Ринок ≈ {mid} MxUSD/MINIMA (MEXC)  ·  Пул {spot}  ·  {word}",
   "PandaPools is still starting. One moment.": "PandaPools ще запускається. Зачекайте.",
   "This trade is too large for the pools' depth. Try a smaller amount.": "Обсяг обміну завеликий для глибини пулів. Спробуйте меншу суму.",
   "Price impact": "Вплив на ціну",

@@ -8,7 +8,7 @@
  *
  * Three parts, as dexicon-ax.js: text and numbers with no DOM (Core), the money actions over (api, ui) with no DOM
  * (Act), the screens. RULE 2: the dollar token is MxUSD wherever the desktop writes it. The engine names it "USDT"
- * in the records it keeps; "USDT/MINIMA (MEXC)" is the MEXC market's own unit and stays.
+ * in the records it keeps; "MxUSD/MINIMA (MEXC)" is the MEXC market's own unit and stays.
  */
 if (typeof I18N === "undefined" && typeof require === "function") require("./i18n.js");   // loaded by a test or the main process: the same t(), th(), tr() the window has
 (function (root, factory) { const node = typeof module === "object" && module.exports, m = factory(node ? require("./dexicon-core.js") : root.DexCore); if (node) module.exports = m; else root.DexPools = m; })(this, function (C) {
@@ -87,7 +87,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     if (!mid || mid.v === 0n) return I18N.t("Market price unavailable (MEXC)");
     const spot = C.div(u, m, 12), above = C.cmp(spot, mid) > 0, pct = C.div(C.mul(above ? C.sub(spot, mid) : C.sub(mid, spot), C.dec("100")), mid, 8);
     const word = C.cmp(pct, C.dec("0.1")) < 0 ? "at market" : C.str(C.down(pct, 1)) + "% " + (above ? "above market" : "below market");
-    return I18N.t("Market ≈ {mid} USDT/MINIMA (MEXC)  ·  Pool {spot}  ·  {word}", { mid: C.str(C.down(mid, 6)), spot: C.str(C.down(spot, 6)), word: word });
+    return I18N.t("Market ≈ {mid} MxUSD/MINIMA (MEXC)  ·  Pool {spot}  ·  {word}", { mid: C.str(C.down(mid, 6)), spot: C.str(C.down(spot, 6)), word: word });
   }
   /** The live quote's rows (SwapView.requote), or why there is none. q = ppQuote(). */
   function quoteRows(q, t, dir) {

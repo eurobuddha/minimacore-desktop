@@ -1942,7 +1942,7 @@
   "{pairName}   ·   {pools}   ·   depth {depth} MINIMA": "{pairName}   ·   {pools}   ·   深度 {depth} MINIMA",
   "Your balance: {minima} MINIMA  ·  {tok} {name}": "您的余额：{minima} MINIMA  ·  {tok} {name}",
   "Market price unavailable (MEXC)": "市场价格不可用（MEXC）",
-  "Market ≈ {mid} USDT/MINIMA (MEXC)  ·  Pool {spot}  ·  {word}": "市场 ≈ {mid} USDT/MINIMA（MEXC）  ·  池 {spot}  ·  {word}",
+  "Market ≈ {mid} MxUSD/MINIMA (MEXC)  ·  Pool {spot}  ·  {word}": "市场 ≈ {mid} MxUSD/MINIMA（MEXC）  ·  池 {spot}  ·  {word}",
   "PandaPools is still starting. One moment.": "PandaPools 仍在启动。请稍候。",
   "This trade is too large for the pools' depth. Try a smaller amount.": "此交易超出池的流动性深度。请尝试较小的数量。",
   "Price impact": "价格影响",
