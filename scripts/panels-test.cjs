@@ -189,7 +189,7 @@ test("all four tabs render against live-shaped data, with the APK's row vocabula
   assert.ok(!/slippage/i.test(swap), "the APK has no slippage control here, and neither does this");
 
   const list = await paint("pools");
-  assert.ok(list.includes("MINIMA / MxUSD"), "the pair card");
+  assert.ok(list.includes('MINIMA / <span class="pp-tok">MxUSD</span>'), "the pair card (the token keeps its casing inside the upper-cased title, 0.18.377)");
   assert.ok(list.includes(`data-pool="${POOL}"`), "the row carries the complete pool address");
 
   const lp = await paint("mylp");
@@ -204,6 +204,7 @@ test("all four tabs render against live-shaped data, with the APK's row vocabula
 
   for (const html of [swap, list, lp, act]) {
     assert.ok(!/undefined|\[object Object\]/.test(html), "no template hole reached the markup");
+    assert.ok(!/\bUSDT\b/.test(html.replace(/<[^>]+>/g, " ")), "no page shows the dollar token as USDT (0.18.376)");
   }
 });
 
@@ -465,4 +466,21 @@ test("PandaPools: every token name that reaches a screen is MxUSD for the MxUSD 
   assert.equal((main.match(/tokName: labelById\(p\.tok, p\.tokName\)/g) || []).length, 2, "serializePool and serializeMyPool");
   assert.match(main, /name: labelById\(g\[0\]\.tok, g\[0\]\.tokName\)/, "aggregateInfo");
   assert.match(main, /r\.summary = r\.summary\.replace\(\/\\b\(\?:mx\)\?USDT\\b\/gi, "MxUSD"\)/, "old activity receipts");
+});
+
+test("0.18.377: TOK.ticker names MxUSD by id; pool card titles keep MxUSD's casing; stored USDT observations read MxUSD", () => {
+  const vm = require("vm");
+  const MX = "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
+  const c = { window: {}, document: { createElement: () => ({}) } }; c.self = c.window; vm.createContext(c);
+  vm.runInContext(fs.readFileSync(path.join(R, "tokenicons.js"), "utf8"), c);
+  const TOK = c.window.TOK || c.TOK;
+  assert.equal(TOK.ticker({ name: { ticker: "USDT" } }, MX), "MxUSD");
+  assert.equal(TOK.ticker({ name: { ticker: "GLD" } }, "0x" + "AB".repeat(32)), "GLD");
+  const app = fs.readFileSync(path.join(R, "app.js"), "utf8");
+  assert.ok(!/TOK\.ticker\(b\.token\)/.test(app), "every TOK.ticker call passes the token id");
+  const pools = fs.readFileSync(path.join(R, "pools.js"), "utf8"), css = fs.readFileSync(path.join(R, "pools.css"), "utf8");
+  assert.equal((pools.match(/<div class="pp-cardt">MINIMA \/ <span class="pp-tok">/g) || []).length, 3);
+  assert.match(css, /\.ppapp \.pp-cardt \.pp-tok \{ text-transform: none; \}/);
+  const main = fs.readFileSync(path.join(R, "..", "main", "pandapools.js"), "utf8");
+  assert.match(main, /tokenLabel: \/\^\(mx\)\?usdt\$\/i\.test\(String\(e\.tokenLabel/);
 });

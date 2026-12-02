@@ -963,7 +963,7 @@ function balCardHtml(b) {
   const sub = nft ? "Spendable · NFT" : "Spendable";
   return `<div class="card card--token" data-tokenid="${esc(b.tokenid || MINIMA)}">
     <div class="kv"><span class="kv__k">${iconCell}${esc(name)}</span><span class="kv__v">${esc(TOK.tidyAmount(sendable))}</span></div>
-    <div class="kv bal-sub"><span class="kv__k">${sub}</span><span class="kv__v">${esc(TOK.ticker(b.token) || "")}</span></div>
+    <div class="kv bal-sub"><span class="kv__k">${sub}</span><span class="kv__v">${esc(TOK.ticker(b.token, b.tokenid) || "")}</span></div>
     <div class="bal-breakdown">${esc(balBreakdown(b, confirmed, locked, coins))}</div>
     ${nudge}
   </div>`;
@@ -1047,7 +1047,7 @@ async function showTokenDetail(b) {
   const nft = isNftBal(b);
   const sendable = b.sendable || "0";
   const locked = decSub(b.confirmed || "0", sendable);
-  const tick = isNative ? "MINIMA" : (TOK.ticker(b.token) || "");
+  const tick = isNative ? "MINIMA" : (TOK.ticker(b.token, tid) || "");
   const desc = isNative ? "The native coin of the Minima blockchain." : TOK.metaField(b.token, "description");
   const owner = isNative ? "" : TOK.metaField(b.token, "owner");
   const website = isNative ? "" : TOK.metaField(b.token, "external_url");
@@ -2296,7 +2296,7 @@ async function renderSend() {
   // token dropdown source — the wallet's held coins/tokens (MINIMA first). No raw token-id typing.
   const bal = await tryCmd("balance") || [];
   SEND_TOKENS = bal.map(b => ({ tokenid: b.tokenid || MINIMA, name: TOK.tokenName(b.token, b.tokenid), sendable: b.sendable || "0",
-    ticker: (b.tokenid || MINIMA) === MINIMA ? "MINIMA" : (TOK.ticker(b.token) || "") }));
+    ticker: (b.tokenid || MINIMA) === MINIMA ? "MINIMA" : (TOK.ticker(b.token, b.tokenid) || "") }));
   if (!SEND_TOKENS.some(t => t.tokenid === MINIMA)) SEND_TOKENS.unshift({ tokenid: MINIMA, name: "Minima", sendable: "0", ticker: "MINIMA" });
   SEND_TOKENS.sort((a, b) => (a.tokenid === MINIMA ? -1 : b.tokenid === MINIMA ? 1 : 0));
   card.innerHTML = `

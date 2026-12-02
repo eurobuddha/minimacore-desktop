@@ -86,6 +86,8 @@
   padding: 12px 14px;
 }
 .ppapp .pp-cardt { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--pp-dim); margin-bottom: 10px; }
+/* 0.18.377: a token name inside an upper-cased card title keeps its own casing ("MxUSD", never "MXUSD") */
+.ppapp .pp-cardt .pp-tok { text-transform: none; }
 .ppapp .pp-desc { font-size: 12px; line-height: 1.5; color: var(--pp-dim); margin: 0 10px 10px; }
 .ppapp .pp-card .pp-desc, .ppapp .pp-modal .pp-desc { margin-left: 0; margin-right: 0; }
 .ppapp .pp-desc--warn { color: var(--pp-amber); }

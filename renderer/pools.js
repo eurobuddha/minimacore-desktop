@@ -87,7 +87,7 @@
           <div class="pp-rowmid"><div class="pp-l1">${esc(TOK.tidyAmount(p.reserveM))} MINIMA · ${esc(TOK.tidyAmount(p.reserveT))} ${name}</div>
             <div class="pp-l2">price ${esc(TOK.tidyAmount(p.spot))} ${name}/MINIMA · fees ${esc(TOK.tidyAmount(p.feeGrowthPct))}% · ${esc(short(p.address, 18))}</div></div>
           <div class="pp-rowr">›</div></div>`).join("");
-      return `<div class="pp-card"><div class="pp-cardt">MINIMA / ${name} <span class="pp-chip">${g.length} pool${g.length > 1 ? "s" : ""}</span></div>${rows}</div>`;
+      return `<div class="pp-card"><div class="pp-cardt">MINIMA / <span class="pp-tok">${name}</span> <span class="pp-chip">${g.length} pool${g.length > 1 ? "s" : ""}</span></div>${rows}</div>`;
     }).join("");
   }
   let PP_BAL_MIN = "0", PP_BAL_TOK = "0";
@@ -312,7 +312,7 @@
           + ppKvC("Impermanent loss", `${esc(ppNum(p.il))}% vs holding`, p.il < -0.01 ? "bad" : "");
         if (p.ageBlocks > 0) rows += ppKvC("Age", `${Number(p.ageBlocks) || 0} blocks (~${esc(ppNum(p.ageBlocks * 50 / 3600))} h)`);
       }
-      return `<div class="pp-card"><div class="pp-cardt">MINIMA / ${nm}</div>${hold}
+      return `<div class="pp-card"><div class="pp-cardt">MINIMA / <span class="pp-tok">${nm}</span></div>${hold}
         <div class="pp-sum"><div class="pp-sum-k">YOUR LIQUIDITY</div><div class="pp-sum-v">${esc(TOK.tidyAmount(p.value))}<span class="pp-sum-u"> MINIMA</span></div></div>
         ${ppHealthHtml(p)}${rows}
         <div class="pp-kv"><span class="pp-k">Address</span><span class="pp-v pp-addr" data-copy="${esc(p.address)}" title="${esc(p.address)}">${esc(short(p.address, 22))}</span></div>
@@ -432,7 +432,7 @@
     if (!agg || !agg.length) return `<div class="pp-empty">No funded pools to combine yet.</div>`;
     return agg.map(a => {
       const name = esc(a.name || TOK.shortId(a.tok));
-      return `<div class="pp-card"><div class="pp-cardt">MINIMA / ${name} · combined <span class="pp-chip">${a.count} pool${a.count > 1 ? "s" : ""}</span></div>
+      return `<div class="pp-card"><div class="pp-cardt">MINIMA / <span class="pp-tok">${name}</span> · combined <span class="pp-chip">${a.count} pool${a.count > 1 ? "s" : ""}</span></div>
         <div class="pp-kv"><span class="pp-k">total reserves</span><span class="pp-v">${esc(TOK.tidyAmount(a.totalMinima))} MINIMA · ${esc(TOK.tidyAmount(a.totalToken))} ${name}</span></div>
         <div class="pp-kv"><span class="pp-k">aggregate spot price</span><span class="pp-v">${esc(TOK.tidyAmount(a.price))} ${name}/MINIMA</span></div>
         <div class="pp-kv"><span class="pp-k">tradeable depth</span><span class="pp-v">${esc(TOK.tidyAmount(a.depth))} MINIMA</span></div></div>`;

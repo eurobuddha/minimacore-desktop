@@ -64,6 +64,8 @@ var PP = (function () {
     /** Human-readable token name from whatever shape the node returns (string / {name:{ticker,name}}). */
     function tokenName(token, tid) {
         if (isMinima(tid)) return "Minima";
+        // the Minima dollar token's on-chain name/ticker is "USDT"; it is always shown as MxUSD, decided by its id
+        if (tid && String(tid).toLowerCase() === "0x7d39745fbd29049be29850b55a18bf550e4d442f930f86266e34193d89042a90") return "MxUSD";
         if (typeof token === "string") return token;
         if (token && typeof token === "object") {
             var name = token.name;
@@ -78,6 +80,8 @@ var PP = (function () {
 
     /** Short display symbol for a pool's token side. */
     function tokenLabel(p) {
+        // the Minima dollar token's on-chain name is "USDT"; it is always shown as MxUSD (by its id)
+        if (p.tok && p.tok.toLowerCase() === "0x7d39745fbd29049be29850b55a18bf550e4d442f930f86266e34193d89042a90") return "MxUSD";
         if (p.tokName && p.tokName !== "" && (!p.tok || p.tokName.toLowerCase() !== p.tok.toLowerCase()))
             return p.tokName;
         return p.tok || "";   // RULE 1: an unnamed token is named by its WHOLE id (was the first 8 hex + …)

@@ -7,6 +7,7 @@
  */
 (function (root) {
   var MINIMA = "0x00";
+  var MXUSD_TOKENID = "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
   var ARTIMAGE = /<artimage[^>]*>([\s\S]*?)<\/artimage>/i;
   var DATA_IMG = /^data:image\/(png|jpe?g|gif|webp|svg\+xml|x-icon|bmp);/i;
   var B64 = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -39,7 +40,7 @@
     var m = meta(token);
     return first(m && m[key], token[key]);
   }
-  function ticker(token) { return metaField(token, "ticker"); }
+  function ticker(token, tokenid) { if (tokenid && String(tokenid).toUpperCase() === MXUSD_TOKENID.toUpperCase()) return "MxUSD"; return metaField(token, "ticker"); }   // 0.18.377: by id, like tokenName
 
   /** IconResolver.resolve → { data: dataURI|null, remote: httpUrl|null }. */
   function resolveIcon(raw) {
@@ -96,7 +97,6 @@
 
   // The Minima dollar token's on-chain name is "USDT"; it is ALWAYS shown as MxUSD, by its id (0.18.376: every
   // screen that names a token through here, the PandaPools swap, create and pools pages included).
-  var MXUSD_TOKENID = "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
   function tokenName(token, tokenid) {
     if (!tokenid || tokenid === MINIMA) return "Minima";
     if (String(tokenid).toUpperCase() === MXUSD_TOKENID.toUpperCase()) return "MxUSD";

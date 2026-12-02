@@ -340,7 +340,7 @@ function feed() {
     var labels = activityLabels(active);
     var rows = snap.events.map(function (e) { return { pool: e.pool, kind: e.kind, minimaIn: e.minimaIn, minimaAmt: e.minimaAmt, tokenAmt: e.tokenAmt, tokenLabel: labels[String(e.tokenid).toLowerCase()] || active.PP.shorten(e.tokenid), txpowid: e.txpowid, ts: e.ts, statusText: e.transaction.statusText, confirmed: e.transaction.confirmed, verifiedAt: e.transaction.verifiedAt }; });
     active.Store.feedList(-1, function (observations) {
-      observations.forEach(function (e) { rows.push({ pool: e.pool, kind: e.kind, minimaAmt: s(e.minimaAmt), tokenAmt: s(e.tokenAmt), tokenLabel: e.tokenLabel, ts: e.ts, observed: true }); });
+      observations.forEach(function (e) { rows.push({ pool: e.pool, kind: e.kind, minimaAmt: s(e.minimaAmt), tokenAmt: s(e.tokenAmt), tokenLabel: /^(mx)?usdt$/i.test(String(e.tokenLabel || "").trim()) ? "MxUSD" : e.tokenLabel, ts: e.ts, observed: true }); });
       resolve(rows);
     });
   }); });
