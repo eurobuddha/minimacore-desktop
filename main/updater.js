@@ -55,13 +55,30 @@ function schemeOk(u, loopbackOrigin) { return u.protocol === "https:" || (!!loop
 // on https://evil.example/… or under another GitHub owner was offered and downloaded. Every row of the live feed matches.
 const RELEASES = "https://github.com/eurobuddha/minimacore-desktop/releases/download/";
 const TAG_PREFIX = "v";
-/** Where the installer for `version` may come from: a loopback feed may name https or loopback http; any other feed only
- *  RELEASES + TAG_PREFIX + version + "/". */
-function fileAllowed(u, loopbackOrigin, version) {
-  return loopbackOrigin ? schemeOk(u, true) : u.href.startsWith(RELEASES + TAG_PREFIX + String(version || "") + "/");
+// The asset each platform row names, exactly as scripts/publish-desktop.sh (mac) and scripts/publish-desktop-platforms.sh
+// (win, linux) write it. A platform with no entry here is never offered.
+const ASSET_SUFFIX = { "mac-arm64": "-arm64-notarized.dmg", "win-x64": "-x64.exe", "linux-x64": "-x64.AppImage" };
+const ARTIFACT = "minimaCore";
+// 0.18.381: every download hop on a non-loopback feed goes to exactly these hosts, https, default port (GitHub serves a
+// release asset from github.com, then 302s to one of its asset hosts). Checked before each hop connects.
+const DOWNLOAD_HOSTS = ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
+/** The ONE URL the installer for `version` on platform `key` may have when the feed is not loopback, or "" when there is none. */
+function releaseAssetUrl(version, key = platformKey()) {
+  const v = String(version || ""), suffix = ASSET_SUFFIX[key];
+  if (!suffix || !/^[0-9]+(\.[0-9]+)*$/.test(v)) return "";   // digits and dots only: nothing in it can move the path
+  return RELEASES + TAG_PREFIX + v + "/" + ARTIFACT + "-" + v + suffix;
 }
+/** Where the installer may come from: a loopback feed may name https or loopback http (unchanged); any other feed exactly
+ *  releaseAssetUrl(version, key) (0.18.381: was a prefix of the tag path, so any name under the tag passed). */
+function fileAllowed(file, loopbackOrigin, version, key = platformKey()) {
+  const raw = String(file || "");
+  if (loopbackOrigin) { try { return schemeOk(new URL(raw), true); } catch (e) { return false; } }
+  const want = releaseAssetUrl(version, key);
+  return !!want && raw === want;   // the feed's own string, not a normalised one: "../", "%2e", a query or a fragment never match
+}
+function downloadHostOk(u) { return u.protocol === "https:" && u.port === "" && !u.username && !u.password && DOWNLOAD_HOSTS.includes(u.hostname); }
 
-function get(url, { timeout = 20000, maxRedirects = 5, loopbackOrigin, maxBytes = 0 } = {}) {
+function get(url, { timeout = 20000, maxRedirects = 5, loopbackOrigin, maxBytes = 0, githubOnly = false } = {}) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
     if (loopbackOrigin === undefined) loopbackOrigin = isLoopbackHttp(u);   // decided ONCE, by the URL we were handed
@@ -69,6 +86,7 @@ function get(url, { timeout = 20000, maxRedirects = 5, loopbackOrigin, maxBytes 
     // Without this, one 302 to http:// silently downgraded the whole transfer — and for the feed, which is
     // what tells the app a newer version exists and where to get it, that is the entire update channel.
     if (!schemeOk(u, loopbackOrigin)) { reject(new Error("refusing a non-https update URL: " + u.protocol + "//" + u.hostname)); return; }
+    if (githubOnly && !downloadHostOk(u)) { reject(new Error("refusing a download hop that is not a GitHub release host: " + u.host)); return; }
     const mod = u.protocol === "http:" ? http : https;
     const req = mod.get(u, { headers: { "User-Agent": "minimaCore-Desktop/" + app.getVersion(), Accept: "*/*" }, timeout }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
@@ -77,7 +95,7 @@ function get(url, { timeout = 20000, maxRedirects = 5, loopbackOrigin, maxBytes 
         // callback: uncaught in the main process (Electron's error dialog) and check()/download() never settled.
         let next;
         try { next = new URL(res.headers.location, url).toString(); } catch (e) { reject(new Error("bad redirect from the update host")); return; }
-        get(next, { timeout, maxRedirects: maxRedirects - 1, loopbackOrigin, maxBytes }).then(resolve, reject);
+        get(next, { timeout, maxRedirects: maxRedirects - 1, loopbackOrigin, maxBytes, githubOnly }).then(resolve, reject);
         return;
       }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error("HTTP " + res.statusCode)); }
@@ -105,7 +123,7 @@ async function check() {
     // 0.18.379: offer only what download() would accept: THIS app's own installer, over https (or loopback when the
     // feed itself is a loopback feed). A wrong file on the server or a config.updateFeed pointed elsewhere offers nothing.
     let own = false, fileOk = false;
-    try { const fu = new URL(String(p.file)); own = path.basename(fu.pathname).startsWith("minimaCore-"); fileOk = fileAllowed(fu, isLoopbackHttp(u), body.version); } catch (e) { own = false; fileOk = false; }
+    try { const fu = new URL(String(p.file)); own = path.basename(fu.pathname).startsWith("minimaCore-"); fileOk = fileAllowed(p.file, isLoopbackHttp(u), body.version); } catch (e) { own = false; fileOk = false; }
     if (p.file && !own) {
       status = Object.assign({}, status, { checkedAt: Date.now(), available: false, file: "", sha256: "", size: 0, feedLoopback: false, error: "the update feed names another app's installer: " + String(p.file) });
       return status;
@@ -122,12 +140,12 @@ async function check() {
 async function download() {
   if (!status.available || !status.file) throw new Error("no update to download");
   const u = new URL(status.file);
-  if (!fileAllowed(u, !!status.feedLoopback, status.version)) throw new Error("refusing a non-https download");
+  if (!fileAllowed(status.file, !!status.feedLoopback, status.version)) throw new Error("refusing a non-https download");
   // The hash is MANDATORY. `if (status.sha256)` meant a feed that simply omitted it got an unverified
   // installer written to ~/Downloads and revealed for the user to run. On macOS notarization is a second
   // line of defence; the Windows .exe and Linux .AppImage are unsigned, so there is nothing else at all.
   if (!/^[0-9a-f]{64}$/.test(status.sha256)) throw new Error("the feed carries no sha256 for this platform — refusing to download");
-  const buf = await get(status.file, { timeout: 15 * 60_000, loopbackOrigin: !!status.feedLoopback, maxBytes: status.size > 0 ? Math.min(status.size, 1024 * 1024 * 1024) : 1024 * 1024 * 1024 });
+  const buf = await get(status.file, { timeout: 15 * 60_000, loopbackOrigin: !!status.feedLoopback, githubOnly: !status.feedLoopback, maxBytes: status.size > 0 ? Math.min(status.size, 1024 * 1024 * 1024) : 1024 * 1024 * 1024 });
   const got = crypto.createHash("sha256").update(buf).digest("hex");
   if (got !== status.sha256) throw new Error("sha256 mismatch — the download does not match the feed; not saved");
   if (status.size > 0 && buf.length !== status.size) throw new Error("size mismatch — the download does not match the feed; not saved");
@@ -150,4 +168,4 @@ function start() {
 }
 function current() { return Object.assign({ feed: feedUrl(), platform: platformKey(), running: app.getVersion() }, status); }
 
-module.exports = { check, download, start, current, cmpVersion, fileAllowed, DEFAULT_FEED };
+module.exports = { check, download, start, current, cmpVersion, fileAllowed, releaseAssetUrl, DEFAULT_FEED };

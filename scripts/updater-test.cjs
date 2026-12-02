@@ -74,7 +74,11 @@ function stubGet(routes) {
 function restore() { http.get = realHttpGet; https.get = realHttpsGet; }
 
 const FEED = 'https://eurobuddha.com/pandaapps/minimacore-desktop.json';
-const ASSET = 'https://github.com/eurobuddha/minimacore-desktop/releases/download/v9.9.9/minimaCore-9.9.9-arm64.dmg';
+// 0.18.381: the exact asset the feed writers publish for THIS platform (CI runs this on mac-arm64, win-x64 and linux-x64)
+const KEY = process.platform === 'darwin' ? (process.arch === 'arm64' ? 'mac-arm64' : 'mac-x64') : process.platform === 'win32' ? 'win-x64' : 'linux-x64';
+const NAMES = { 'mac-arm64': 'minimaCore-9.9.9-arm64-notarized.dmg', 'win-x64': 'minimaCore-9.9.9-x64.exe', 'linux-x64': 'minimaCore-9.9.9-x64.AppImage' };
+const TAG = 'https://github.com/eurobuddha/minimacore-desktop/releases/download/v9.9.9/';
+const ASSET = TAG + NAMES[KEY];
 const PAYLOAD = Buffer.from('pretend this is a dmg');
 const GOOD_SHA = crypto.createHash('sha256').update(PAYLOAD).digest('hex');
 
@@ -261,16 +265,78 @@ test('0.18.380: a row on another host, under another owner or on another tag is 
   }
 });
 
-test("0.18.380: every row of minimaCore's live feed (0.18.379, read 2026-12-02) passes the pin; a foreign one does not", () => {
-  for (const name of ['minimaCore-0.18.379-arm64-notarized.dmg', 'minimaCore-0.18.379-x64.exe', 'minimaCore-0.18.379-x64.AppImage']) {
-    const u = new URL('https://github.com/eurobuddha/minimacore-desktop/releases/download/v0.18.379/' + name);
-    assert.strictEqual(updater.fileAllowed(u, false, '0.18.379'), true, name);
-    assert.strictEqual(updater.fileAllowed(u, false, '0.18.380'), false, 'another version\'s tag: ' + name);
+test("0.18.381: every row of minimaCore's live feed (0.18.379, read 2026-12-02) passes the exact pin; nothing else does", () => {
+  const live = { 'mac-arm64': 'https://github.com/eurobuddha/minimacore-desktop/releases/download/v0.18.379/minimaCore-0.18.379-arm64-notarized.dmg',
+                 'win-x64': 'https://github.com/eurobuddha/minimacore-desktop/releases/download/v0.18.379/minimaCore-0.18.379-x64.exe',
+                 'linux-x64': 'https://github.com/eurobuddha/minimacore-desktop/releases/download/v0.18.379/minimaCore-0.18.379-x64.AppImage' };
+  for (const [key, file] of Object.entries(live)) {
+    assert.strictEqual(updater.releaseAssetUrl('0.18.379', key), file, key);
+    assert.strictEqual(updater.fileAllowed(file, false, '0.18.379', key), true, key);
+    assert.strictEqual(updater.fileAllowed(file, false, '0.18.380', key), false, 'another version: ' + key);
+    for (const other of Object.keys(live)) if (other !== key) assert.strictEqual(updater.fileAllowed(file, false, '0.18.379', other), false, key + ' row as ' + other);
   }
-  assert.strictEqual(updater.fileAllowed(new URL('https://evil.example/minimaCore-0.18.379-x64.exe'), false, '0.18.379'), false);
+  for (const key of ['mac-x64', 'win-arm64', 'linux-arm64']) assert.strictEqual(updater.releaseAssetUrl('0.18.379', key), '', 'no asset is published for ' + key);
   // the loopback-feed exception is unchanged: https anywhere or loopback http, nothing else
-  assert.strictEqual(updater.fileAllowed(new URL('http://127.0.0.1:8080/minimaCore-9.9.9-arm64.dmg'), true, '9.9.9'), true);
-  assert.strictEqual(updater.fileAllowed(new URL('http://evil.example/minimaCore-9.9.9-arm64.dmg'), true, '9.9.9'), false);
+  assert.strictEqual(updater.fileAllowed('http://127.0.0.1:8080/minimaCore-9.9.9-arm64.dmg', true, '9.9.9'), true);
+  assert.strictEqual(updater.fileAllowed('https://anywhere.example/minimaCore-9.9.9-arm64.dmg', true, '9.9.9'), true);
+  assert.strictEqual(updater.fileAllowed('http://evil.example/minimaCore-9.9.9-arm64.dmg', true, '9.9.9'), false);
+});
+
+// ---- 0.18.381: the exact release asset, and GitHub-only download hops ----------------------------------------------------
+test('0.18.381: a row that is not exactly this platform\'s release asset is NOT offered, and never fetched', async () => {
+  const name = NAMES[KEY];
+  const rows = {
+    'another host': 'https://evil.example/eurobuddha/minimacore-desktop/releases/download/v9.9.9/' + name,
+    'another owner': 'https://github.com/someone-else/minimacore-desktop/releases/download/v9.9.9/' + name,
+    'another repo': 'https://github.com/eurobuddha/minimacore-desktop-fork/releases/download/v9.9.9/' + name,
+    'another tag': 'https://github.com/eurobuddha/minimacore-desktop/releases/download/v9.9.8/' + name,
+    'the flavour tag': 'https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v9.9.9/' + name,
+    'a wrong asset name': TAG + 'minimaCore-9.9.9-arm64.dmg.exe',
+    'another platform\'s asset': TAG + Object.values(NAMES).find(n => n !== name),
+    'a ../ path': 'https://github.com/eurobuddha/minimacore-desktop/releases/download/v9.9.9/../v9.9.9/' + name,
+    'an encoded ../': 'https://github.com/eurobuddha/minimacore-desktop/releases/download/v9.9.9/%2e%2e/v9.9.9/' + name,
+    'a query string': ASSET + '?x=1',
+    'a port': 'https://github.com:443/eurobuddha/minimacore-desktop/releases/download/v9.9.9/' + name,
+    'http': ASSET.replace('https:', 'http:'),
+  };
+  for (const [why, file] of Object.entries(rows)) {
+    const seen = stubGet({ [FEED]: { body: feed({ file, sha256: GOOD_SHA, size: PAYLOAD.length }) }, [file]: { body: PAYLOAD } });
+    try {
+      const s = await updater.check();
+      assert.strictEqual(s.error === '' || /another app's installer/.test(s.error), true, why + ': ' + s.error);
+      assert.strictEqual(s.available, false, why);
+      await assert.rejects(() => updater.download(), /no update to download/);
+      assert.ok(seen.length === 1 && seen[0] === FEED, why + ': only the feed was requested');
+    } finally { restore(); }
+  }
+});
+
+test('0.18.381: a feed version that is not digits and dots has no release asset (it can never reach the path)', () => {
+  for (const v of ['9.9.9/../x', '9.9.9-rc1', '9.9.9 ', '', '../9', '9.9.9?']) assert.strictEqual(updater.releaseAssetUrl(v, KEY), '', JSON.stringify(v));
+});
+
+test('0.18.381: a download hop to evil.example, raw.githubusercontent.com or a GitHub host on another port is refused BEFORE it connects', async () => {
+  for (const hop of ['https://evil.example/' + NAMES[KEY], 'https://raw.githubusercontent.com/eurobuddha/minimacore-desktop/main/x',
+                     'https://objects.githubusercontent.com:8443/x', 'https://user@release-assets.githubusercontent.com/x']) {
+    const seen = stubGet({ [FEED]: { body: feed({ file: ASSET, sha256: GOOD_SHA, size: PAYLOAD.length }) },
+                           [ASSET]: { status: 302, headers: { location: hop } }, [hop]: { body: PAYLOAD } });
+    try {
+      assert.strictEqual((await updater.check()).available, true);
+      await assert.rejects(() => updater.download(), /not a GitHub release host/, hop);
+      assert.ok(!seen.includes(hop), 'never connected: ' + hop);
+    } finally { restore(); }
+  }
+});
+
+test('0.18.381: the real GitHub chain (github.com -> release-assets.githubusercontent.com) still downloads', async () => {
+  const HOP = 'https://release-assets.githubusercontent.com/github-production-release-asset/1/abc?sp=r&sig=x';
+  stubGet({ [FEED]: { body: feed({ file: ASSET, sha256: GOOD_SHA, size: PAYLOAD.length }) },
+            [ASSET]: { status: 302, headers: { location: HOP } }, [HOP]: { body: PAYLOAD } });
+  try {
+    assert.strictEqual((await updater.check()).available, true);
+    const dest = await updater.download();
+    assert.deepStrictEqual(fs.readFileSync(dest), PAYLOAD);
+  } finally { restore(); }
 });
 
 test.after(() => { try { fs.rmSync(DOWNLOADS, { recursive: true, force: true }); } catch (e) {} });
