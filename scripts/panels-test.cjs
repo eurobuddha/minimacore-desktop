@@ -429,12 +429,12 @@ test("0.17.22 review fixes stay fixed — theme flip repaints the chart, and the
   assert.ok(!/padding-bottom/.test(ruleBody(css, ".axapp") || ""), "no dead gap under the sticky tab bar");
 });
 
-// ---- 0.18.252: a pool's opening price is in MxUSD (the pool's token); MEXC's own market line keeps USDT ----
-test("PandaPools create: the opening price says MxUSD/MINIMA; the MEXC market line still says USDT/MINIMA (MEXC)", () => {
+// ---- 0.18.252: a pool's opening price is in MxUSD (the pool's token); 0.18.375: the MEXC market line says MxUSD too ----
+test("PandaPools create: the opening price says MxUSD/MINIMA; the MEXC market line says MxUSD/MINIMA (MEXC)", () => {
   const src = fs.readFileSync(path.join(R, "pools.js"), "utf8");
   assert.ok(src.includes('"Price: " + TOK.tidyAmount(price) + " MxUSD/MINIMA (" + source + ")\\n"') && src.includes('"\\nOpens at " + TOK.tidyAmount(price) + " MxUSD/MINIMA  (matches " + source'), "the create form and its confirmation");
-  assert.equal((src.match(/USDT\/MINIMA/g) || []).length, 1, "only the MEXC market line");
-  assert.ok(src.includes('" USDT/MINIMA (MEXC)"'));
+  assert.equal((src.match(/"[^"\n]*(?:USDT\/MINIMA|MINIMA\/USDT)[^"\n]*"/g) || []).length, 0, "no line names the dollar token USDT");
+  assert.ok(src.includes('" MxUSD/MINIMA (MEXC)"'));
 });
 
 // 0.18.335 (review of 0.18.329, finding 3 iii): toast(msg, "warn") is how "sent, outcome unknown" is said (Vestr collect, PandaPools,
