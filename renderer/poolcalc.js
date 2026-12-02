@@ -221,7 +221,7 @@ var PoolCalc = (function () {
             var k = e.getAttribute("data-pc-label");
             if (k === "y0") e.innerText = I18N.t("{v} you add", { v: t }); else if (k === "p") e.innerText = I18N.t("MINIMA price in {v}", { v: t });
             else if (k === "vol") e.innerText = I18N.t("Volume traded through the pool, in {v} value", { v: t });
-            else if (k === "token") e.innerText = I18N.t("{v} in pool", { v: t }); else if (k === "ratio") e.innerText = I18N.t("Ratio MINIMA : {v}", { v: t }); root.querySelectorAll(".field__label[data-pc-label]").forEach(function (e) { keepCase(e, e.textContent); }); }); }
+            else if (k === "token") e.innerText = I18N.t("{v} in pool", { v: t }); else if (k === "ratio") e.innerText = I18N.t("Ratio MINIMA : {v}", { v: t }); }); root.querySelectorAll(".field__label[data-pc-label]").forEach(function (e) { keepCase(e, e.textContent); }); }
 
         function render() {
             var x0 = num(inX), y0 = num(inY), p = num(inP), fee = num(inFee), vol = num(inVol);

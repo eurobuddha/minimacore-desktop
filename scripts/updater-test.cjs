@@ -52,13 +52,19 @@ function stubGet(routes) {
     res.setEncoding = () => {};
     res.resume = () => {};
     const req = new EventEmitter();
-    req.end = () => {}; req.destroy = () => {};
+    // 0.20.38 re-review: destroy(err) behaves like node's: it emits 'error' and stops the body, so a size cap is SEEN
+    let dead = false;
+    req.end = () => {}; req.destroy = (err) => { if (dead) return; dead = true; if (err) setImmediate(() => req.emit('error', err)); };
     setImmediate(() => {
       cb(res);
-      setImmediate(() => {
-        if (r.body != null && r.body.length) res.emit('data', Buffer.from(r.body));
+      const body = r.body != null && r.body.length ? Buffer.from(r.body) : Buffer.alloc(0), CH = r.chunk || body.length || 1;
+      let off = 0;
+      const pump = () => {
+        if (dead) return;
+        if (off < body.length) { res.emit('data', body.subarray(off, off + CH)); off += CH; setImmediate(pump); return; }
         res.emit('end');
-      });
+      };
+      setImmediate(pump);
     });
     return req;
   };
@@ -172,9 +178,19 @@ test('0.20.38: a feed row whose file is loopback http is not offered when the fe
 });
 
 test('0.20.38: a body larger than the feed says is cut off, not buffered', async () => {
-  const BIG = Buffer.alloc(PAYLOAD.length + 10, 1);
-  stubGet({ [FEED]: { body: feed({ file: ASSET, sha256: GOOD_SHA, size: PAYLOAD.length }) }, [ASSET]: { body: BIG } });
-  try { await updater.check(); await assert.rejects(() => updater.download(), /larger than the feed says|size mismatch|sha256 mismatch/); } finally { restore(); }
+  const BIG = Buffer.alloc(64 * 1024, 1);   // streamed in 1 KB chunks; the feed says it is 21 bytes
+  stubGet({ [FEED]: { body: feed({ file: ASSET, sha256: GOOD_SHA, size: PAYLOAD.length }) }, [ASSET]: { body: BIG, chunk: 1024 } });
+  try { await updater.check(); await assert.rejects(() => updater.download(), /larger than the feed says/); } finally { restore(); }
+});
+
+test('0.20.38: the automatic FEED check can never be redirected to a loopback http URL', async () => {
+  const NODE = 'http://127.0.0.1:9005/send%20address:Mx00%20amount:1';
+  const seen = stubGet({ [FEED]: { status: 302, headers: { location: NODE }, body: '' }, [NODE]: { body: '{}' } });
+  try {
+    const s = await updater.check();
+    assert.match(String(s.error), /non-https/);   // (a failed check keeps the last good offer by design; what matters is the refusal)
+    assert.ok(!seen.includes(NODE), 'the loopback URL was never requested');
+  } finally { restore(); }
 });
 
 test.after(() => { try { fs.rmSync(DOWNLOADS, { recursive: true, force: true }); } catch (e) {} });

@@ -106,7 +106,7 @@ async function check() {
       return status;
     }
     let fileOk = false; try { fileOk = schemeOk(new URL(String(p.file)), isLoopbackHttp(u)); } catch (e) { fileOk = false; }   // 0.20.38: a row the download would refuse is not offered
-    status = { checkedAt: Date.now(), available: newer && !!p.file && hashed && own && fileOk, version: String(body.version || ""), notes: String(body.notes || ""), date: String(body.date || ""),
+    status = { checkedAt: Date.now(), feedLoopback: isLoopbackHttp(u), available: newer && !!p.file && hashed && own && fileOk, version: String(body.version || ""), notes: String(body.notes || ""), date: String(body.date || ""),
                file: String(p.file || ""), sha256: String(p.sha256 || "").toLowerCase(), size: Number(p.size || 0), error: "", downloaded: status.downloaded && status.version === body.version ? status.downloaded : "" };
   } catch (e) {
     status = Object.assign({}, status, { checkedAt: Date.now(), error: (e && e.message) || String(e) });
@@ -119,12 +119,12 @@ async function download() {
   if (OFF) throw new Error(OFF_WHY);
   if (!status.available || !status.file) throw new Error("no update to download");
   const u = new URL(status.file);
-  if (!schemeOk(u, isLoopbackHttp(new URL(feedUrl())))) throw new Error("refusing a non-https download");
+  if (!schemeOk(u, !!status.feedLoopback)) throw new Error("refusing a non-https download");
   // The hash is MANDATORY. `if (status.sha256)` meant a feed that simply omitted it got an unverified
   // installer written to ~/Downloads and revealed for the user to run. On macOS notarization is a second
   // line of defence; the Windows .exe and Linux .AppImage are unsigned, so there is nothing else at all.
   if (!/^[0-9a-f]{64}$/.test(status.sha256)) throw new Error("the feed carries no sha256 for this platform — refusing to download");
-  const buf = await get(status.file, { timeout: 15 * 60_000, loopbackOrigin: isLoopbackHttp(new URL(feedUrl())), maxBytes: status.size > 0 ? status.size : 1024 * 1024 * 1024 });
+  const buf = await get(status.file, { timeout: 15 * 60_000, loopbackOrigin: !!status.feedLoopback, maxBytes: status.size > 0 ? status.size : 1024 * 1024 * 1024 });
   const got = crypto.createHash("sha256").update(buf).digest("hex");
   if (got !== status.sha256) throw new Error("sha256 mismatch — the download does not match the feed; not saved");
   if (status.size > 0 && buf.length !== status.size) throw new Error("size mismatch — the download does not match the feed; not saved");
