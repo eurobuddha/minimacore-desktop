@@ -160,7 +160,7 @@
     let m = null; try { m = await api.ppMarket(); } catch (e) {}
     if (!el("ppSwapMarket")) return;                                  // view changed during the await
     if (!m || !m.fresh || !m.mid) { host.textContent = "Market price unavailable (MEXC)"; return; }
-    let line = "Market ≈ " + TOK.tidyAmount(m.mid) + " USDT/MINIMA (MEXC)";
+    let line = "Market ≈ " + TOK.tidyAmount(m.mid) + " MxUSD/MINIMA (MEXC)";
     let sm = 0, st = 0;
     (PP_POOLS || []).forEach(p => { if (p.tok && p.tok.toLowerCase() === t.tok.toLowerCase()) { sm += parseFloat(p.reserveM) || 0; st += parseFloat(p.reserveT) || 0; } });
     const mid = parseFloat(m.mid);
@@ -672,9 +672,9 @@
     function update() {
       if (!info()) return;
       const p = parseFloat(price);
-      if (!(p > 0)) { info().textContent = "Fetching MINIMA/USDT market price…"; return; }
+      if (!(p > 0)) { info().textContent = "Fetching MINIMA/MxUSD market price…"; return; }
       let cap = minimaAvail * p; if (t.avail < cap) cap = t.avail;
-      let str = "Price: " + TOK.tidyAmount(price) + " MxUSD/MINIMA (" + source + ")\n";   // the pool's token is MxUSD (0.18.252); MEXC's own line keeps USDT
+      let str = "Price: " + TOK.tidyAmount(price) + " MxUSD/MINIMA (" + source + ")\n";   // the pool's token is MxUSD (0.18.252); MEXC's line says MxUSD too (0.18.375)
       str += "You have: " + TOK.tidyAmount(String(minimaAvail)) + " MINIMA · " + TOK.tidyAmount(String(t.avail)) + " " + t.name + "\n";
       const uRaw = (el("ppcU") && el("ppcU").value || "").trim();
       if (!numOk(uRaw)) { str += "Enter the " + t.name + " amount to provide (max ≈ " + TOK.tidyAmount(String(cap)) + ")."; }
