@@ -396,6 +396,7 @@ input.pp-amt::placeholder { color: var(--dx-dim2); } input.pp-amt:focus { outlin
 .pp-link--row { display: block; width: 100%; min-height: 44px; font-size: 14px; } .pp-link:disabled { opacity: .45; cursor: default; }
 .pp-bal { display: block; width: 100%; text-align: left; border-left: 3px solid var(--dx-accent); cursor: pointer; }
 .pp-bal__n { font: 700 13.5px/20px var(--dx-mono); letter-spacing: .08em; text-transform: uppercase; overflow-wrap: anywhere; }
+.pp-bal__n.pp-keepcase { text-transform: none; }   /* 0.20.37: MxUSD, never MXUSD */
 .pp-bal__r { flex: 0 1 auto; min-width: 0; text-align: right; } .pp-bal__r b { display: block; font: 700 17px/24px var(--dx-mono); overflow-wrap: anywhere; } .pp-bal__r small { font: 400 10.5px/15px var(--dx-mono); color: var(--dx-dim); }
 .pp-bal__l { display: block; margin-top: 8px; font: 400 11.5px/17px var(--dx-mono); color: var(--dx-dim); overflow-wrap: anywhere; } .pp-bal .pp-ids { display: block; cursor: inherit; }
 /* Activity (ActivityView), also PandaPools' part of the shared Activity and History */

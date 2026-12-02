@@ -1,4 +1,4 @@
-name: Build Pandamonium Desktop 0.20.36 installers
+name: Build Pandamonium Desktop 0.20.37 installers
 on:
   push:
     branches: [build/pandamonium-0.20.07-installers]
@@ -76,7 +76,7 @@ jobs:
           const pkg = require('./package.json')
           const { builderConfig, jarProblem } = require('./scripts/build-flavor.cjs')
           const { J, cfg } = builderConfig(pkg, 'pandamonium')
-          assert.equal(pkg.version, '0.20.36')
+          assert.equal(pkg.version, '0.20.37')
           assert.equal(jarProblem(J.dir, J), '')
           cfg.extraMetadata.version = pkg.version
           for (const target of [cfg.win, cfg.linux]) {
@@ -93,7 +93,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.36-x64.exe'
+          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.37-x64.exe'
           $target = Join-Path $env:RUNNER_TEMP 'PandamoniumCheck'
           $setup = Start-Process -FilePath $installer -ArgumentList '/S',"/D=$target" -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
@@ -101,7 +101,7 @@ jobs:
       - name: Extract Linux AppImage
         if: runner.os == 'Linux'
         run: |
-          ./dist/PandamoniumDesktop-0.20.36-x64.AppImage --appimage-extract > /dev/null
+          ./dist/PandamoniumDesktop-0.20.37-x64.AppImage --appimage-extract > /dev/null
           echo "PACKAGED_APP=$PWD/squashfs-root" >> "$GITHUB_ENV"
       - name: Check installed identity, Java, wallets and native Keets
         run: |
@@ -116,7 +116,7 @@ jobs:
           const res = path.join(root, 'resources')
           const pkg = JSON.parse(asar.extractFile(path.join(res, 'app.asar'), 'package.json'))
           assert.equal(pkg.productName, 'Pandamonium Desktop')
-          assert.equal(pkg.version, '0.20.36')
+          assert.equal(pkg.version, '0.20.37')
           assert.equal(pkg.flavor, 'pandamonium')
           assert.equal(jarProblem(res, require('./package.json').flavors.pandamonium.jars), '')
           for (const jar of ['classic-webwallet.jar','nftwallet.jar']) {
@@ -130,6 +130,6 @@ jobs:
           NODE
       - uses: actions/upload-artifact@v4
         with:
-          name: PandamoniumDesktop-0.20.36-${{ matrix.platform }}-x64
-          path: dist/PandamoniumDesktop-0.20.36-x64.${{ matrix.extension }}
+          name: PandamoniumDesktop-0.20.37-${{ matrix.platform }}-x64
+          path: dist/PandamoniumDesktop-0.20.37-x64.${{ matrix.extension }}
           if-no-files-found: error
