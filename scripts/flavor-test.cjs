@@ -145,6 +145,41 @@ test("0.20.34: this flavour reads ONLY its own feed (never the released app's), 
     assert.match(main, /ipcMain\.handle\("mcd:updateDownload", async \(\) => \{ const p = await updater\.download\(\);/);
     assert.ok(!/updater\.(get|fetch)\(/.test(main));
   } finally { b.restore(); }
+  // its TEST profile reads nothing: no request, no timer, download refused
+  const tp = build("pandamonium", { profile: "/tmp/flavor-test-pd-profile" });
+  const http = require("http"), https = require("https"), real = [http.get, https.get, http.request, https.request]; let asked = 0;
+  http.get = https.get = http.request = https.request = () => { asked++; throw new Error("TEST LEAK: a request left the updater"); };
+  const realTimeout = global.setTimeout, realInterval = global.setInterval; let timers = 0;
+  try {
+    const upd = tp.load("updater.js");
+    assert.equal(upd.OFF, true, "a Pandamonium TEST profile does not update");
+    global.setTimeout = global.setInterval = () => { timers++; return { unref() {} }; };
+    upd.start();
+    global.setTimeout = realTimeout; global.setInterval = realInterval;
+    assert.equal(timers, 0, "start() arms no timer");
+    const st = await upd.check(); assert.equal(st.available, false); assert.equal(asked, 0, "check() asks no feed");
+    await assert.rejects(upd.download());
+    assert.deepEqual([upd.current().off, upd.current().feed], [true, ""]);
+  } finally { global.setTimeout = realTimeout; global.setInterval = realInterval; [http.get, https.get, http.request, https.request] = real; tp.restore(); }
+  // the feed it reads is its own, and a feed naming the OTHER app's installer is never offered (whatever URL was read)
+  const feeds = { "https://eurobuddha.com/pandaapps/pandamonium-desktop.json": null };
+  const serve = (body) => (url, opts, cb) => {
+    const { EventEmitter } = require("events"); const req = new EventEmitter(); req.destroy = () => {};
+    const res = new EventEmitter(); res.statusCode = 200; res.headers = {}; res.resume = () => {};
+    const u = String(url && url.href || url); asked = u;
+    setImmediate(() => { cb(res); res.emit("data", Buffer.from(JSON.stringify(body))); res.emit("end"); }); return req;
+  };
+  for (const [file, want] of [["https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v99.0.0/PandamoniumDesktop-99.0.0-arm64.dmg", true],
+                              ["https://github.com/eurobuddha/minimacore-desktop/releases/download/v99.0.0/minimaCore-99.0.0-arm64-notarized.dmg", false]]) {
+    const pb = build("pandamonium");
+    const body = { app: "x", version: "99.0.0", platforms: { "mac-arm64": { file, sha256: "a".repeat(64), size: 1 }, "mac-x64": { file, sha256: "a".repeat(64), size: 1 }, "win-x64": { file, sha256: "a".repeat(64), size: 1 }, "linux-x64": { file, sha256: "a".repeat(64), size: 1 }, "win-arm64": { file, sha256: "a".repeat(64), size: 1 }, "linux-arm64": { file, sha256: "a".repeat(64), size: 1 } } };
+    https.get = serve(body);
+    try {
+      const upd = pb.load("updater.js"); const st = await upd.check();
+      assert.equal(asked, "https://eurobuddha.com/pandaapps/pandamonium-desktop.json", "it asks its own feed");
+      assert.equal(st.available, want, file); if (!want) assert.match(st.error, /another app's installer/);
+    } finally { [http.get, https.get, http.request, https.request] = real; pb.restore(); }
+  }
   // a flavour that updates must name its own https feed, and never the released app's
   const base = PKG.flavors.pandamonium;
   assert.throws(() => flavor.resolve({ flavor: "pandamonium", flavors: { pandamonium: Object.assign({}, base, { updateFeed: "" }) } }), /updateFeed is not an https/);

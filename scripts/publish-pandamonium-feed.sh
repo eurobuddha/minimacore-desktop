@@ -18,11 +18,20 @@ ROWS=""
 for pair in "mac-arm64:PandamoniumDesktop-$VER-arm64.dmg" "win-x64:PandamoniumDesktop-$VER-x64.exe" "linux-x64:PandamoniumDesktop-$VER-x64.AppImage"; do
   key="${pair%%:*}"; name="${pair#*:}"; url="$BASE/$name"
   curl -fsSL -o "$TMP/$name" "$url" || { echo "$name is not on release pandamonium-v$VER - refusing to write a partial feed"; exit 1; }
+  if [ "$key" = "mac-arm64" ]; then
+    # house rule: a release DMG is signed, notarized, stapled and accepted by Gatekeeper, or it is not offered
+    xcrun stapler validate "$TMP/$name" > /dev/null 2>&1 || { echo "$name is not notarized and stapled - refusing"; exit 1; }
+    spctl -a -t open --context context:primary-signature "$TMP/$name" > /dev/null 2>&1 || { echo "Gatekeeper refuses $name - refusing"; exit 1; }
+    M="$(mktemp -d)"; hdiutil attach "$TMP/$name" -mountpoint "$M" -readonly -nobrowse -quiet
+    ok=1; codesign --verify --deep --strict "$M/Pandamonium Desktop.app" > /dev/null 2>&1 || ok=0
+    hdiutil detach "$M" -quiet || true
+    [ "$ok" = 1 ] || { echo "the app inside $name fails codesign --verify --deep --strict - refusing"; exit 1; }
+  fi
   sha="$(shasum -a 256 "$TMP/$name" | cut -d' ' -f1)"; size="$(wc -c < "$TMP/$name" | tr -d ' ')"
   echo "$key: $name sha256 $sha ($size bytes)"
   ROWS="$ROWS$key $url $sha $size\n"
 done
-printf "$ROWS" | python3 -c '
+printf '%b' "$ROWS" | python3 -c '
 import json, sys, datetime
 ver, notes, out = sys.argv[1], sys.argv[2], sys.argv[3]
 plat = {}
@@ -35,11 +44,11 @@ json.dump({"app": "Pandamonium Desktop", "version": ver, "date": datetime.date.t
           open(out, "w"), indent=2)
 ' "$VER" "$NOTES" "$FEED"
 ssh "$HOST" "mkdir -p $REMOTE_DIR"
-scp -q "$FEED" "$HOST:$REMOTE_DIR/pandamonium-desktop.json"
+scp -q "$FEED" "$HOST:$REMOTE_DIR/pandamonium-desktop.json.tmp"
+ssh "$HOST" "mv -f $REMOTE_DIR/pandamonium-desktop.json.tmp $REMOTE_DIR/pandamonium-desktop.json"   # atomic: no client reads a half-written feed
 curl -fsSL https://eurobuddha.com/pandaapps/pandamonium-desktop.json | python3 -c "
 import sys, json
-d = json.load(sys.stdin); p = d.get('platforms', {}); need = ['mac-arm64', 'win-x64', 'linux-x64']
-missing = [k for k in need if k not in p or d['version'] not in p[k]['file']]
-print('live feed:', d['version'], sorted(p))
-if d['version'] != '$VER' or missing: print('INCOMPLETE FEED - missing', missing); sys.exit(1)
-print('ALL THREE PLATFORMS IN THE FEED')"
+live = json.load(sys.stdin); local = json.load(open('$FEED'))
+print('live feed:', live.get('version'), sorted(live.get('platforms', {})))
+if live != local: print('LIVE FEED DIFFERS FROM WHAT WAS WRITTEN (version, files or sha256)'); sys.exit(1)
+print('ALL THREE PLATFORMS IN THE FEED, sha256 rows match')"

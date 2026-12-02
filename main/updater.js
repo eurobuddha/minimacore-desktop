@@ -66,7 +66,7 @@ function get(url, { timeout = 20000, maxRedirects = 5 } = {}) {
     // what tells the app a newer version exists and where to get it, that is the entire update channel.
     if (!schemeOk(u)) { reject(new Error("refusing a non-https update URL: " + u.protocol + "//" + u.hostname)); return; }
     const mod = u.protocol === "http:" ? http : https;
-    const req = mod.get(u, { headers: { "User-Agent": String(flavor.productName).replace(/\s+/g, "-") + "/" + app.getVersion(), Accept: "*/*" }, timeout }, res => {
+    const req = mod.get(u, { headers: { "User-Agent": (flavor.id ? String(flavor.productName).replace(/\s+/g, "-") : "minimaCore-Desktop") + "/" + app.getVersion(), Accept: "*/*" }, timeout }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && maxRedirects > 0) {
         res.resume(); return get(new URL(res.headers.location, url).toString(), { timeout, maxRedirects: maxRedirects - 1 }).then(resolve, reject);
       }
@@ -91,7 +91,16 @@ async function check() {
     // Require the hash HERE too, not just at download time: an update the download step will refuse is not
     // an available update, and offering it would put a dead "Update" button in front of the user.
     const hashed = /^[0-9a-f]{64}$/.test(String(p.sha256 || "").toLowerCase());
-    status = { checkedAt: Date.now(), available: newer && !!p.file && hashed, version: String(body.version || ""), notes: String(body.notes || ""), date: String(body.date || ""),
+    // 0.20.34: the file must be THIS app's installer (its artifact name, main/flavor.js), whatever feed was read: a
+    // config.updateFeed pointed at the other app's feed, or the wrong file copied on the server, must never put the
+    // other app's installer behind this app's "Update" pill.
+    let own = false;
+    try { own = !!p.file && path.basename(new URL(String(p.file)).pathname).startsWith(flavor.artifact + "-"); } catch (e) { own = false; }
+    if (p.file && !own) {   // cleared, not kept: a stale "available" from an earlier read must not survive this
+      status = Object.assign({}, status, { checkedAt: Date.now(), available: false, file: "", sha256: "", size: 0, error: "the update feed names another app's installer: " + String(p.file) });
+      return status;
+    }
+    status = { checkedAt: Date.now(), available: newer && !!p.file && hashed && own, version: String(body.version || ""), notes: String(body.notes || ""), date: String(body.date || ""),
                file: String(p.file || ""), sha256: String(p.sha256 || "").toLowerCase(), size: Number(p.size || 0), error: "", downloaded: status.downloaded && status.version === body.version ? status.downloaded : "" };
   } catch (e) {
     status = Object.assign({}, status, { checkedAt: Date.now(), error: (e && e.message) || String(e) });
