@@ -446,3 +446,23 @@ test("every toast kind the window uses has a style: warn is amber", () => {
   for (const k of kinds) assert.ok(new RegExp("\\.toast\\." + k + " \\{").test(css), "no .toast." + k + " rule in app.css");
   assert.match(css, /\.toast\.warn \{ border-color: var\(--amber\); color: var\(--amber\); \}/);
 });
+
+// ---- 0.18.376: the swap, pools, create and activity pages name the Minima dollar token MxUSD BY ITS ID (its on-chain
+// name is "USDT"): owner screenshot 2026-12-02 showed "MINIMA / USDT", "You hold … USDT", "YOU RECEIVE · USDT" ----
+test("PandaPools: every token name that reaches a screen is MxUSD for the MxUSD id, whatever the node calls it", () => {
+  const vm = require("vm");
+  const MX = "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
+  const c = { window: {}, document: { createElement: () => ({}) } }; c.self = c.window; vm.createContext(c);
+  vm.runInContext(fs.readFileSync(path.join(R, "tokenicons.js"), "utf8"), c);
+  const TOK = c.window.TOK || c.TOK;
+  assert.ok(TOK && TOK.tokenName, "tokenicons.js exposes TOK.tokenName");
+  assert.equal(TOK.tokenName({ name: "USDT" }, MX), "MxUSD");
+  assert.equal(TOK.tokenName({ name: { name: "USDT" } }, MX.toLowerCase()), "MxUSD");
+  assert.equal(TOK.tokenName("USDT", MX), "MxUSD");
+  assert.equal(TOK.tokenName({ name: "Other" }, "0x" + "AB".repeat(32)), "Other");
+  const main = fs.readFileSync(path.join(R, "..", "main", "pandapools.js"), "utf8");
+  assert.ok(!/ctx\.PP\.tokenLabel\(/.test(main), "no pool label bypasses labelById (MxUSD by id)");
+  assert.equal((main.match(/tokName: labelById\(p\.tok, p\.tokName\)/g) || []).length, 2, "serializePool and serializeMyPool");
+  assert.match(main, /name: labelById\(g\[0\]\.tok, g\[0\]\.tokName\)/, "aggregateInfo");
+  assert.match(main, /r\.summary = r\.summary\.replace\(\/\\b\(\?:mx\)\?USDT\\b\/gi, "MxUSD"\)/, "old activity receipts");
+});

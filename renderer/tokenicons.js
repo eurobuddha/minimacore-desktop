@@ -94,8 +94,12 @@
     return "data:image/svg+xml;base64," + b64encode(svg);
   }
 
+  // The Minima dollar token's on-chain name is "USDT"; it is ALWAYS shown as MxUSD, by its id (0.18.376: every
+  // screen that names a token through here, the PandaPools swap, create and pools pages included).
+  var MXUSD_TOKENID = "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
   function tokenName(token, tokenid) {
     if (!tokenid || tokenid === MINIMA) return "Minima";
+    if (String(tokenid).toUpperCase() === MXUSD_TOKENID.toUpperCase()) return "MxUSD";
     if (token && typeof token === "object") {
       var n = token.name;
       if (n && typeof n === "object") return n.name || shortId(tokenid);

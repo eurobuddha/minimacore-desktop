@@ -231,7 +231,7 @@ function serializePool(p) {
   var kv = funded ? ctx.Curve.k(p) : D(0);
   return {
     address: p.address, mxaddress: p.mxaddress || "", opk: p.opk, oadr: p.oadr, tok: p.tok, kmin: String(p.kmin),
-    tokName: p.tokName || ctx.PP.tokenLabel({ tok: p.tok, tokName: p.tokName }), tokDecimals: p.tokDecimals || 8,
+    tokName: labelById(p.tok, p.tokName), tokDecimals: p.tokDecimals || 8,
     reserveM: s(p.reserveM), reserveT: s(p.reserveT), coinidM: p.coinidM || "", coinidT: p.coinidT || "",
     reserveBlock: p.reserveBlock || 0, spot: s(spot), k: s(kv),
     feeGrowthPct: funded ? s(ctx.Curve.feeGrowth(p).times(100)) : "0",   // fees accrued (K/KMIN − 1), % — the donor's "fees accrued"
@@ -247,7 +247,7 @@ function serializeMyPool(p, snap) {
   var feesMinima = Number(value) * (1 - 1 / feeMult);
   var kmin = D(p.kmin || 0);
   var out = {
-    address: p.address, tok: p.tok, tokName: p.tokName || ctx.PP.tokenLabel({ tok: p.tok, tokName: p.tokName }),
+    address: p.address, tok: p.tok, tokName: labelById(p.tok, p.tokName),
     tokDecimals: p.tokDecimals || 8, reserveM: s(p.reserveM), reserveT: s(p.reserveT),
     value: s(value), poolPrice: s(ctx.Curve.spotPrice(p)), feesMinima: feesMinima, feesPct: growth * 100,
     kratio: kmin.gt(0) ? Number(k.div(kmin)) : 1,
@@ -324,6 +324,8 @@ function activity() {
   const active = ctx;
   return new Promise(function (resolve) { active.ActivityChain.snapshot(function (snap) {
     var rows = snap.rows.map(function (r) { return active.ActivityChain.rowModel(r, activityLabels(active)); });
+    // 0.18.376: a receipt written before the token was named by its id says "USDT"; the dollar token is shown as MxUSD
+    rows.forEach(function (r) { if (r && typeof r.summary === "string") r.summary = r.summary.replace(/\b(?:mx)?USDT\b/gi, "MxUSD"); });
     // an unknown-outcome row (0.18.331) has no transaction id: it is pending, said so (the engine's text is "No transaction ID saved")
     rows.forEach(function (r) { if (r && !r.failed && !r.txpowid && String(r.summary || "").indexOf(UNKNOWN_MARK) === 0) { r.unknown = true; r.statusText = "Pending: sent, outcome unknown"; } });
     var error = [snap.error, active.History.error()].filter(Boolean).join(" · ");
@@ -364,7 +366,7 @@ function statement() {
             ctx.Store.kvGet("hist_backfilled", function (done) {
               var mine = POOLS.filter(function (p) { return p.address && owned[p.address.toLowerCase()]; })
                 .map(function (p) {
-                  return { address: p.address, label: ctx.PP.tokenLabel(p), reserveM: s(p.reserveM), reserveT: s(p.reserveT) };
+                  return { address: p.address, label: labelById(p.tok, p.tokName), reserveM: s(p.reserveM), reserveT: s(p.reserveT) };
                 });
               var csv = ctx.Statement.build(rows, mine, known,
                 { at: Date.now(), version: app.getVersion(), backfilled: done === "true" });
@@ -411,7 +413,7 @@ function aggregateInfo() {
     var price = ctx.Curve.aggregatePrice(g);            // reserve-weighted token per MINIMA
     return {
       tok: g[0].tok,
-      name: ctx.PP.tokenLabel({ tok: g[0].tok, tokName: g[0].tokName }),
+      name: labelById(g[0].tok, g[0].tokName),
       count: g.length,
       totalMinima: s(totM),
       totalToken: s(totM.times(price)),                 // summed token side, derived from the two aggregates
