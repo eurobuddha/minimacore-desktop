@@ -152,4 +152,29 @@ test('an http:// feed url is refused outright (loopback excepted)', async () => 
   } finally { restore(); }
 });
 
+test('0.20.38: an https chain can never be redirected to a loopback http URL (a local node RPC)', async () => {
+  const NODE = 'http://127.0.0.1:9005/send%20address:Mx00%20amount:1';
+  const seen = stubGet({
+    [FEED]: { body: feed({ file: ASSET, sha256: GOOD_SHA, size: PAYLOAD.length }) },
+    [ASSET]: { status: 302, headers: { location: NODE }, body: '' },
+    [NODE]: { body: PAYLOAD },
+  });
+  try {
+    await updater.check();
+    await assert.rejects(() => updater.download(), /non-https/);
+    assert.ok(!seen.includes(NODE), 'the loopback URL was never requested');
+  } finally { restore(); }
+});
+
+test('0.20.38: a feed row whose file is loopback http is not offered when the feed is https', async () => {
+  stubGet({ [FEED]: { body: feed({ file: 'http://127.0.0.1:9005/minimaCore-9.9.9-arm64.dmg', sha256: GOOD_SHA, size: PAYLOAD.length }) } });
+  try { const s = await updater.check(); assert.equal(s.available, false); } finally { restore(); }
+});
+
+test('0.20.38: a body larger than the feed says is cut off, not buffered', async () => {
+  const BIG = Buffer.alloc(PAYLOAD.length + 10, 1);
+  stubGet({ [FEED]: { body: feed({ file: ASSET, sha256: GOOD_SHA, size: PAYLOAD.length }) }, [ASSET]: { body: BIG } });
+  try { await updater.check(); await assert.rejects(() => updater.download(), /larger than the feed says|size mismatch|sha256 mismatch/); } finally { restore(); }
+});
+
 test.after(() => { try { fs.rmSync(DOWNLOADS, { recursive: true, force: true }); } catch (e) {} });

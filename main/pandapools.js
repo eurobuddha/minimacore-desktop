@@ -473,7 +473,7 @@ function feed() {
     var rows = snap.events.map(function (e) { return { pool: e.pool, kind: e.kind, minimaIn: e.minimaIn, minimaAmt: e.minimaAmt, tokenAmt: e.tokenAmt, tokenLabel: labels[String(e.tokenid).toLowerCase()] || labelById(e.tokenid, ""), txpowid: e.txpowid, ts: e.ts, statusText: e.transaction.statusText, confirmed: e.transaction.confirmed, verifiedAt: e.transaction.verifiedAt }; });
     active.Store.feedList(-1, function (observations) {
       // an observation kept only the token's NAME: labelled by id through its pool when that pool is in the scan, else said to be a name only
-      observations.forEach(function (e) { var p = poolByAddress(e.pool); rows.push({ pool: e.pool, kind: e.kind, minimaAmt: s(e.minimaAmt), tokenAmt: s(e.tokenAmt), tokenLabel: p ? labelById(p.tok, p.tokName) : /^(mx)?usdt$/i.test(String(e.tokenLabel || "").trim()) ? "MxUSD" : String(e.tokenLabel || "token") + " (a name only: the token was not identified)", ts: e.ts, observed: true }); });
+      observations.forEach(function (e) { var p = poolByAddress(e.pool); rows.push({ pool: e.pool, kind: e.kind, minimaAmt: s(e.minimaAmt), tokenAmt: s(e.tokenAmt), tokenLabel: p ? labelById(p.tok, p.tokName) : (/^(mx)?usdt$/i.test(String(e.tokenLabel || "").trim()) ? "MxUSD" : String(e.tokenLabel || "token")) + " (a name only: the token was not identified)", ts: e.ts, observed: true }); });
       resolve(rows);
     });
   }); });
