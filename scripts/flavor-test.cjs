@@ -169,13 +169,21 @@ test("0.20.34: this flavour reads ONLY its own feed (never the released app's), 
     const u = String(url && url.href || url); asked = u;
     setImmediate(() => { cb(res); res.emit("data", Buffer.from(JSON.stringify(body))); res.emit("end"); }); return req;
   };
-  // 0.20.40: the file must also be an asset of THIS flavour's release for the offered version (pandamonium-v<ver>)
-  for (const [file, want] of [["https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v99.0.0/PandamoniumDesktop-99.0.0-arm64.dmg", true],
+  // 0.20.40: the file must be an asset of THIS flavour's release for the offered version (pandamonium-v<ver>); 0.20.41: EXACTLY
+  // the asset scripts/publish-pandamonium-feed.sh writes for this platform (CI runs this on mac-arm64, win-x64 and linux-x64)
+  const PK = process.platform === "darwin" ? (process.arch === "arm64" ? "mac-arm64" : "mac-x64") : process.platform === "win32" ? "win-x64" : "linux-x64";
+  const PN = { "mac-arm64": "PandamoniumDesktop-99.0.0-arm64.dmg", "win-x64": "PandamoniumDesktop-99.0.0-x64.exe", "linux-x64": "PandamoniumDesktop-99.0.0-x64.AppImage" }[PK];
+  const PT = "https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v99.0.0/";
+  for (const [file, want] of [[PT + PN, true],
                               ["https://github.com/eurobuddha/minimacore-desktop/releases/download/v99.0.0/minimaCore-99.0.0-arm64-notarized.dmg", false],
-                              ["https://evil.example/eurobuddha/minimacore-desktop/releases/download/pandamonium-v99.0.0/PandamoniumDesktop-99.0.0-arm64.dmg", "not offered"],
-                              ["https://github.com/someone-else/minimacore-desktop/releases/download/pandamonium-v99.0.0/PandamoniumDesktop-99.0.0-arm64.dmg", "not offered"],
-                              ["https://github.com/eurobuddha/minimacore-desktop/releases/download/v99.0.0/PandamoniumDesktop-99.0.0-arm64.dmg", "not offered"],
-                              ["https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v98.0.0/PandamoniumDesktop-99.0.0-arm64.dmg", "not offered"]]) {
+                              ["https://evil.example/eurobuddha/minimacore-desktop/releases/download/pandamonium-v99.0.0/" + PN, "not offered"],
+                              ["https://github.com/someone-else/minimacore-desktop/releases/download/pandamonium-v99.0.0/" + PN, "not offered"],
+                              ["https://github.com/eurobuddha/minimacore-desktop-fork/releases/download/pandamonium-v99.0.0/" + PN, "not offered"],
+                              ["https://github.com/eurobuddha/minimacore-desktop/releases/download/v99.0.0/" + PN, "not offered"],
+                              ["https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v98.0.0/" + PN, "not offered"],
+                              [PT + "PandamoniumDesktop-99.0.0-arm64-notarized.dmg", "not offered"],
+                              [PT + "../pandamonium-v99.0.0/" + PN, "not offered"],
+                              [PT + PN + "?x=1", "not offered"]]) {
     const pb = build("pandamonium");
     const body = { app: "x", version: "99.0.0", platforms: { "mac-arm64": { file, sha256: "a".repeat(64), size: 1 }, "mac-x64": { file, sha256: "a".repeat(64), size: 1 }, "win-x64": { file, sha256: "a".repeat(64), size: 1 }, "linux-x64": { file, sha256: "a".repeat(64), size: 1 }, "win-arm64": { file, sha256: "a".repeat(64), size: 1 }, "linux-arm64": { file, sha256: "a".repeat(64), size: 1 } } };
     https.get = serve(body);
@@ -187,13 +195,16 @@ test("0.20.34: this flavour reads ONLY its own feed (never the released app's), 
       if (want === "not offered") assert.equal(st.error, "", "read fine, just not offered: " + file);
     } finally { [http.get, https.get, http.request, https.request] = real; pb.restore(); }
   }
-  // 0.20.40: every row of Pandamonium Desktop's live feed (0.20.39, read 2026-12-02) passes the pin; minimaCore's do not
+  // 0.20.41: every row of Pandamonium Desktop's live feed (0.20.39, read 2026-12-02) passes the exact pin; minimaCore's do not
   { const pb = build("pandamonium");
     try {
-      const upd = pb.load("updater.js");
-      for (const name of ["PandamoniumDesktop-0.20.39-arm64.dmg", "PandamoniumDesktop-0.20.39-x64.exe", "PandamoniumDesktop-0.20.39-x64.AppImage"])
-        assert.equal(upd.fileAllowed(new URL("https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v0.20.39/" + name), false, "0.20.39"), true, name);
-      assert.equal(upd.fileAllowed(new URL("https://github.com/eurobuddha/minimacore-desktop/releases/download/v0.18.379/minimaCore-0.18.379-x64.exe"), false, "0.18.379"), false, "the released app's tag is not this flavour's");
+      const upd = pb.load("updater.js"), B = "https://github.com/eurobuddha/minimacore-desktop/releases/download/pandamonium-v0.20.39/";
+      const live = { "mac-arm64": B + "PandamoniumDesktop-0.20.39-arm64.dmg", "win-x64": B + "PandamoniumDesktop-0.20.39-x64.exe", "linux-x64": B + "PandamoniumDesktop-0.20.39-x64.AppImage" };
+      for (const [key, file] of Object.entries(live)) {
+        assert.equal(upd.releaseAssetUrl("0.20.39", key), file, key);
+        assert.equal(upd.fileAllowed(file, false, "0.20.39", key), true, key);
+      }
+      assert.equal(upd.fileAllowed("https://github.com/eurobuddha/minimacore-desktop/releases/download/v0.18.379/minimaCore-0.18.379-x64.exe", false, "0.18.379", "win-x64"), false, "the released app's asset is not this flavour's");
     } finally { pb.restore(); } }
   // a flavour that updates must name its own https feed, and never the released app's
   const base = PKG.flavors.pandamonium;
