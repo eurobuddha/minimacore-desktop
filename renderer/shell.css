@@ -79,8 +79,8 @@
 .bar__ver:not(:empty) + .bar__theme { margin-left: 0; }
 /* the brand titles are centred absolutely: narrow windows drop the plain version first, then the update pill
    (the More button keeps its update dot and menu item) so the pill never runs into the titles */
-@media (max-width: 640px) { .bar__ver:not(.bar__ver--update) { display: none; } .bar__ver + .bar__theme { margin-left: auto; } }
-@media (max-width: 580px) { .bar__ver { display: none; } }
+@media (max-width: 640px) { .bar__ver:not(.bar__ver--update) { display: none; } .bar__ver:not(.bar__ver--update):not(:empty) + .bar__theme { margin-left: auto; } }
+@media (max-width: 580px) { .bar__ver { display: none; } .bar__ver:not(:empty) + .bar__theme { margin-left: auto; } }
 .shell[data-mode="app"] .bar__ver:not(.bar__ver--update) { color: var(--tray-muted); border-color: #2A353B; }
 .bar__back { margin-left: 4px; color: var(--text); }
 /* a count is waiting on a tray row while the tray is closed / an update is waiting in the menu */

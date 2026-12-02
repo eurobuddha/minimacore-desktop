@@ -2,8 +2,8 @@
   "_comment": "Digests of the PandaPools engine files copied verbatim from the MDS MiniDapp. Regenerate ONLY with `node scripts/pandapools-parity-manifest.cjs --update` beside a deliberate engine re-copy. Desktop-only runtime differences belong in loader.js / sqlshim.js / main/pandapools.js, never here.",
   "donor": {
     "root": "../../mds/pandapools-mds",
-    "mdsVersion": "0.6.55",
-    "gitSha": "b7bcee20cc1d43da2bb535abdbae15f09fb6ef4f"
+    "mdsVersion": "0.6.57",
+    "gitSha": "de66256e7ee0fe65ef1d01bbd5941c57aa77ddf6"
   },
   "files": {
     "decimal.js": {
@@ -15,8 +15,8 @@
       "bytes": 6754
     },
     "curve.js": {
-      "sha256": "ad339334da280b1c5bc76b92bbe0aef3977dec5a8b8b971f3e24e248d7482f61",
-      "bytes": 9667
+      "sha256": "fa6af707a4ce0b67361dd4ecc48bb570f0801dff31e6cfd92fd9ce5ab2d15407",
+      "bytes": 10151
     },
     "router.js": {
       "sha256": "90e6d6316e23f4175db660e24a8b6fb0eb2cce589855df8a73d9f7f851970d75",
@@ -47,8 +47,8 @@
       "bytes": 4378
     },
     "activity-chain.js": {
-      "sha256": "1607de6eae64f061673d59d53cd45543e8bf9c204519416edb5668f2e7fe6e0a",
-      "bytes": 22468
+      "sha256": "d9179af41ab8db6ff53410104f1182904328246f0cd7b9927ec754260fcecbe9",
+      "bytes": 22617
     },
     "poolmgr.js": {
       "sha256": "736b3e36cb7867553eaea75923ea1ae1877b2f2cf4c04cbc66800ab591bd0b5c",
@@ -59,8 +59,8 @@
       "bytes": 38196
     },
     "service.js": {
-      "sha256": "462c6d841ab01658734dd7a8706399558585f170f2db0ee75c58fe7c2c560776",
-      "bytes": 63536
+      "sha256": "d67abd6b9b0bcd41803acda72d124acd1521c1b8c40d8512edb0de2c69273ae9",
+      "bytes": 63930
     },
     "combined-backup.js": {
       "sha256": "a26de27739c77716db2d99ace88b54944c82ca82d46639c8a9972ff9cceb8561",

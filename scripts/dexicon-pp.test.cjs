@@ -864,3 +864,16 @@ test("0.19.385: PandaPools' Activity rows: a history-only confirmed row is not p
     ["pp:#3", false, false, "POOL · No transaction ID saved"],
     ["pp:" + PK("C5").toLowerCase(), true, false, "POOL"]]);
 });
+
+// 0.20.35 re-review: the main process sends a pool's RAW name; the page labels it once, by id. A pre-labelled name
+// ("(not MxUSD, token …) PANDA") was labelled twice, lost the real name and was flagged as an imitation.
+test("pool names reach the page raw and are labelled once, by id", () => {
+  const fs = require("fs"), path = require("path");
+  const main = fs.readFileSync(path.join(__dirname, "..", "main", "pandapools.js"), "utf8");
+  assert.ok(!/tokName: labelById\(/.test(main), "serializePool / serializeMyPool send the raw name");
+  assert.ok(!/name: labelById\(g\[0\]/.test(main), "aggregateInfo sends the raw name");
+  const FAKE2 = "0x" + "AB".repeat(32);
+  assert.equal(PP.imitates(FAKE2, "PANDA"), false);
+  assert.ok(/PANDA/.test(PP.tokLabel(FAKE2, "PANDA")) && !/\(not MxUSD\)[^P]*\(not MxUSD/.test(PP.tokLabel(FAKE2, "PANDA")), "labelled once, the real name kept");
+  assert.equal(PP.tokLabel("0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90", "USDT"), "MxUSD");
+});

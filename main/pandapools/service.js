@@ -439,6 +439,12 @@ function fund(pools) {
 }
 
 function labelOf(token, tid) {
+    // 0.6.57: the Minima dollar token by its id; any OTHER token whose name reads as it is named by its whole id
+    if (tid && String(tid).toLowerCase() === "0x7d39745fbd29049be29850b55a18bf550e4d442f930f86266e34193d89042a90") return "MxUSD";
+    var n = labelOfRaw(token, tid);
+    return /^(mx)?usdt?$|^mxusd$/i.test(String(n).trim()) ? (tid || "") : n;
+}
+function labelOfRaw(token, tid) {
     if (typeof token === "string") return token;
     if (token && typeof token === "object" && token.name) {
         if (typeof token.name === "object") return token.name.ticker || token.name.name || tid || "";

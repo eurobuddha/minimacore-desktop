@@ -326,7 +326,7 @@ function serializePool(p) {
   var kv = funded ? ctx.Curve.k(p) : D(0);
   return {
     address: p.address, mxaddress: p.mxaddress || "", opk: p.opk, oadr: p.oadr, tok: p.tok, kmin: String(p.kmin),
-    tokName: labelById(p.tok, p.tokName), tokDecimals: p.tokDecimals || 8,
+    tokName: p.tokName || ctx.PP.tokenLabel({ tok: p.tok, tokName: p.tokName }), tokDecimals: p.tokDecimals || 8,
     reserveM: s(p.reserveM), reserveT: s(p.reserveT), coinidM: p.coinidM || "", coinidT: p.coinidT || "",
     reserveBlock: p.reserveBlock || 0, spot: s(spot), k: s(kv),
     feeGrowthPct: funded ? s(ctx.Curve.feeGrowth(p).times(100)) : "0",   // fees accrued (K/KMIN − 1), % — the donor's "fees accrued"
@@ -342,7 +342,7 @@ function serializeMyPool(p, snap) {
   var feesMinima = Number(value) * (1 - 1 / feeMult);
   var kmin = D(p.kmin || 0);
   var out = {
-    address: p.address, tok: p.tok, tokName: labelById(p.tok, p.tokName),
+    address: p.address, tok: p.tok, tokName: p.tokName || ctx.PP.tokenLabel({ tok: p.tok, tokName: p.tokName }),
     tokDecimals: p.tokDecimals || 8, reserveM: s(p.reserveM), reserveT: s(p.reserveT),
     value: s(value), poolPrice: s(ctx.Curve.spotPrice(p)), feesMinima: feesMinima, feesPct: growth * 100,
     kratio: kmin.gt(0) ? Number(k.div(kmin)) : 1,
@@ -473,7 +473,7 @@ function feed() {
     var rows = snap.events.map(function (e) { return { pool: e.pool, kind: e.kind, minimaIn: e.minimaIn, minimaAmt: e.minimaAmt, tokenAmt: e.tokenAmt, tokenLabel: labels[String(e.tokenid).toLowerCase()] || labelById(e.tokenid, ""), txpowid: e.txpowid, ts: e.ts, statusText: e.transaction.statusText, confirmed: e.transaction.confirmed, verifiedAt: e.transaction.verifiedAt }; });
     active.Store.feedList(-1, function (observations) {
       // an observation kept only the token's NAME: labelled by id through its pool when that pool is in the scan, else said to be a name only
-      observations.forEach(function (e) { var p = poolByAddress(e.pool); rows.push({ pool: e.pool, kind: e.kind, minimaAmt: s(e.minimaAmt), tokenAmt: s(e.tokenAmt), tokenLabel: p ? labelById(p.tok, p.tokName) : String(e.tokenLabel || "token") + " (a name only: the token was not identified)", ts: e.ts, observed: true }); });
+      observations.forEach(function (e) { var p = poolByAddress(e.pool); rows.push({ pool: e.pool, kind: e.kind, minimaAmt: s(e.minimaAmt), tokenAmt: s(e.tokenAmt), tokenLabel: p ? labelById(p.tok, p.tokName) : /^(mx)?usdt$/i.test(String(e.tokenLabel || "").trim()) ? "MxUSD" : String(e.tokenLabel || "token") + " (a name only: the token was not identified)", ts: e.ts, observed: true }); });
       resolve(rows);
     });
   }); });
@@ -546,7 +546,7 @@ function aggregateInfo() {
     var price = ctx.Curve.aggregatePrice(g);            // reserve-weighted token per MINIMA
     return {
       tok: g[0].tok,
-      name: labelById(g[0].tok, g[0].tokName),
+      name: ctx.PP.tokenLabel({ tok: g[0].tok, tokName: g[0].tokName }),
       count: g.length,
       totalMinima: s(totM),
       totalToken: s(totM.times(price)),                 // summed token side, derived from the two aggregates

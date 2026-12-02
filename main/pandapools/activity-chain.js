@@ -189,6 +189,7 @@ var ActivityChain = (function () {
             }
             model.summary = parts.join(" · ");
         }
+        if (model.summary) model.summary = String(model.summary).replace(/\b(?:mx)?USDT\b/gi, "MxUSD");   // older receipts stored the on-chain name
         model.ts = row.time;
         model.timeLabel = (h && h.timemilli) || model.transactionTime ? "Transaction" : "Submitted";
         return model;
