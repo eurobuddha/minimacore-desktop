@@ -24,6 +24,7 @@ app.whenReady().then(async()=>{
   await w.loadFile(path.join(root,"index.html"));await until('TRAY_APPS.some(a=>a.id==="salon")');
   await js('running=true;document.getElementById("setup").style.display="none";selectTab("minimall");true');
   await until('document.querySelector("[data-mall=salon]")?.offsetWidth>0');
+  await until('document.getElementById("mallSalonUnread")?.textContent==="3"');
   await js('document.querySelector("[data-mall=salon]").click();true');await until('document.querySelector("#view-salon.view--active .sl-profile h2")?.textContent==="Ada Morrow"');
   const take=async(name)=>{
     if(!process.env.SALON_SHOTS)return;
@@ -41,6 +42,10 @@ app.whenReady().then(async()=>{
     throw Error("Screenshot did not paint the active Salon heading: "+name);
   };
   await take("salon-light-desktop");
+  await js('mcd.fixtureStage("unknown");document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=beacon]")');
+  await js('document.querySelector("[data-sl=beacon]").click();true');await until('document.querySelector(".sl-profile")?.textContent.includes("View published page")');
+  assert(await js('mcd.fixtureCalls().includes("beaconStatus") && !mcd.fixtureCalls().includes("publish")'));
+  await js('mcd.fixtureStage("draft");document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=publish]")');
   await js('document.querySelector("[data-sl=edit]").click();true');await until('document.querySelector("[data-salon-edit]")');
   await js('document.querySelector("input[name=bio]").value="Edited in Linux";document.querySelector("[data-edit=save]").click();true');await until('document.querySelector(".sl-status")?.textContent.includes("Draft saved")');
   await take("salon-editor");await js('document.querySelector("[data-edit=back]").click();true');await until('document.querySelector(".sl-profile-head")?.textContent.includes("Edited in Linux")');
@@ -60,14 +65,15 @@ app.whenReady().then(async()=>{
   await take("salon-dark-profile");
   await js('document.querySelector("[data-sl=tip]").click();true');await until('document.querySelector("input[name=amount]")');
   await js('document.querySelectorAll("[data-money=amount]")[1].click();true');await until('document.querySelector("input[name=amount]").value==="5"');
-  await take("salon-tip");await js('document.querySelector("[data-money=sendTip]").click();true');await until('document.querySelector(".sl-status")?.textContent==="submitted"');
+  await take("salon-tip");await js('document.querySelector("input[name=amount]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}));true');await until('document.querySelector(".sl-status")?.textContent==="submitted"');
   await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=messages]")');
   await js('document.querySelector("[data-sl=messages]").click();true');await until('document.querySelector("[data-money=thread]")');
   await js('document.querySelector("[data-money=thread]").click();true');await until('document.querySelector("textarea[name=body]")');
-  await js('document.querySelector("textarea[name=body]").value="Private fixture note";document.querySelector("[data-money=send]").click();true');
+  await js('document.querySelector("textarea[name=body]").value="Private fixture note";document.querySelector("textarea[name=body]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",metaKey:true,bubbles:true}));true');
   await until('document.querySelector(".sl-post")?.textContent.includes("Private fixture note")');
   await take("salon-thread");await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=settings]")');
   await js('document.querySelector("[data-sl=settings]").click();true');await until('document.querySelector("[data-sl=moneySettings]")');
+  await js('document.querySelector("[data-sl=quickBlossom]").click();true');await until('document.querySelector(".sl-status")?.textContent.includes("Blossom is ready")');
   await js('document.querySelector("[data-sl=moneySettings]").click();true');await until('document.querySelector("[data-money=export]")');
   await take("salon-backup-settings");await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=feed]")');
   w.setSize(520,840);await js('document.querySelector("[data-sl=feed]").click();true');await until('document.querySelector(".sl-content")?.textContent.includes("No posts")');

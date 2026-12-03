@@ -18,10 +18,18 @@
     if(section==="nfts" && p.nfts.length)return '<section><h3>'+esc(tKey("Holdings"))+'</h3><div class="sl-grid">'+p.nfts.map((x,i)=>'<article>'+thumb(x.src,"sl-art",x.name)+'<strong>'+esc(x.name)+'</strong>'+copy(x.tokenid,"Token ID")+(x.editions||[]).map(ed=>'<figure>'+galleryItem({type:"image",src:ed.src,url:ed.url,caption:ed.caption})+'<figcaption>'+esc(ed.caption)+'</figcaption></figure>').join("")+button("holding","Verify holding",key(i))+'</article>').join("")+'</div></section>';
     return "";
   }
+  function publicationAction(s,me){
+    const stage=s.publishing?"publishing":me.publication || me.announcement?.stage || "draft";
+    if(stage==="publishing")return button("busy","Publishing…","disabled",true);
+    if(stage==="submitted" || stage==="unknown")return '<span role="status">'+esc(tKey(stage==="submitted"?"Confirming publication…":"Publication outcome unknown"))+'</span>'+button("beacon","Check publication","",true);
+    if(stage==="published")return '<span role="status">'+esc(tKey("Published"))+'</span>'+button("view","View published page",key(me.identity.tokenid),true);
+    return (stage==="rejected"?'<span role="status">'+esc(tKey("Publication rejected"))+'</span>':"")+button("publish",stage==="rejected"?"Retry publication":"Save and publish","",true);
+  }
+  const quickHosts=()=>'<div class="sl-actions">'+button("quickKeets","Host on this device · 24 MB")+button("quickBlossom","Use Blossom")+'</div>';
   function profilePage(s,profile,link,mine) {
     const p=profile,me=s.account;
     const followed=me.follows.some(x=>x.tokenid.toLowerCase()===link.tokenid?.toLowerCase());
-    const actions=mine?(typeof SalonEditor==="object"?button("edit","Edit my page"):"")+button("publish",me.announcement && ["submitted","unknown"].includes(me.announcement.stage)?"Check publication":"Publish", "",true)
+    const actions=mine?(typeof SalonEditor==="object"?button("edit","Edit my page"):"")+publicationAction(s,me)
       :button("follow",followed?"Unfollow":"Follow","",true)+(typeof SalonMoney==="object"?button("tip","Tip")+button("message","Message"):"");
     return '<div class="sl-profile">'+(thumb(p.bannerSrc,"sl-banner") || phone(p.banner))+'<header class="sl-profile-head">'+(thumb(p.avatarSrc,"sl-avatar") || phone(p.avatar))+'<div><p>@'+esc(p.handle || link.handle)+'</p><h2>'+esc(p.name || link.handle)+'</h2><p>'+esc(p.bio)+'</p></div></header><div class="sl-actions">'+actions+(link.url?button("open","Open in browser")+button("share","Share my page"):"")+'</div>'+
       (p.about?'<section><h3>'+esc(tKey("About"))+'</h3><p>'+esc(p.about)+'</p></section>':"")+["links","gallery","posts","nfts"].map(k=>collection(p,k)).join("")+'</div>';
@@ -40,9 +48,9 @@
     if(a.candidates.length)return '<h2>'+esc(tKey("Choose your Salon"))+'</h2>'+a.candidates.map(c=>button("choose","@"+c.handle,key(c.tokenid))+copy(c.tokenid,"Token ID")).join("");
     if(a.claim?.stage==="submitted")return '<h2>'+esc(tKey("Confirming your identity"))+'</h2><p>'+esc(tKey("The identity mint was submitted. The Salon is watching your balance."))+'</p>'+button("home","Check status");
     return '<h2>'+esc(tKey("Claim your Salon"))+'</h2><p>'+esc(tKey("Your public page is linked to a transferable identity token on Minima."))+'</p><form data-form="claim">'+
-      textField("handle","Handle",a.claim?.handle || "",'maxlength="40" required')+textField("name","Display name",a.profile.name,'maxlength="128" required')+textField("bio","Bio",a.profile.bio,'maxlength="1024"')+
+      textField("handle","Handle",s.claimDraft?.handle || a.claim?.handle || "",'maxlength="40" required')+textField("name","Display name",s.claimDraft?.name || a.profile.name,'maxlength="128" required')+textField("bio","Bio",s.claimDraft?.bio || a.profile.bio,'maxlength="1024"')+
       '<label>'+esc(tKey("Hosting destination"))+'<select name="hostId" required>'+s.hosts.map(p=>'<option value="'+esc(p.id)+'" '+(p.def?"selected":"")+'>'+esc(p.label || p.type)+'</option>').join("")+'</select></label>'+
-      button("hosts","Hosting destinations")+'<button class="sl-btn sl-primary" '+(!s.hosts.length?"disabled":"")+'>'+esc(tKey("Claim identity"))+'</button></form>';
+      button("hosts","Hosting destinations")+quickHosts()+'<button class="sl-btn sl-primary" '+(!s.hosts.length?"disabled":"")+'>'+esc(tKey("Claim identity"))+'</button></form>';
   }
   function discover(s) {return '<h2>'+esc(tKey("Discover"))+'</h2>'+button("refresh","Refresh")+'<div class="sl-grid">'+(s.discovery?.rows||[]).map(r=>'<button class="sl-card" data-sl="view" '+key(r.tokenid)+'>'+thumb(r.profile?.avatarSrc,"sl-avatar")+'<strong>'+esc(r.profile?.name||r.handle)+'</strong><span>@'+esc(r.handle)+'</span><p>'+esc(r.profile?.bio || "")+'</p><small>'+esc(tKey(r.verified?"Verified identity":"Unverified pointer"))+'</small></button>').join("")+'</div>'+(!s.loading && !s.discovery?.rows.length?'<p>'+esc(tKey("No Salons found on the square."))+'</p>':"")+(s.discovery?.next!=null?button("more","Load more"):"");}
   function feed(s){return '<h2>'+esc(tKey("Feed"))+'</h2>'+button("refresh","Refresh")+(s.feed?.rows||[]).map(p=>'<article class="sl-post">'+button("view","@"+p.author.handle,key(p.author.tokenid))+thumb(p.avatarSrc,"sl-avatar")+'<time>'+esc(new Date(p.ts*1000).toLocaleDateString())+'</time><p>'+esc(p.text)+'</p>'+galleryItem({src:p.src,type:p.type,media:p.media})+'</article>').join("")+
@@ -65,12 +73,12 @@
       return (target?'<h2>@'+esc(target.handle)+'</h2>':"")+button("refresh","Try again")+
         (target && /^https?:\/\//i.test(target.url)?button("offlineOpen","Open in browser",key(target.url)):"");
     }
-    if(s.screen==="settings")return '<h2>'+esc(tKey("Settings"))+'</h2>'+button("hosts","Hosting destinations")+(typeof SalonMoney==="object"?button("moneySettings","Identity, messages and backups"):"")+'<label><input type="checkbox" data-keepalive '+(s.account.keepAlive?"checked":"")+'>'+esc(tKey("Keep Salon pointers visible on the square"))+'</label>';
+    if(s.screen==="settings")return '<h2>'+esc(tKey("Settings"))+'</h2>'+button("hosts","Hosting destinations")+quickHosts()+(typeof SalonMoney==="object"?button("moneySettings","Identity, messages and backups"):"")+'<label><input type="checkbox" data-keepalive '+(s.account.keepAlive?"checked":"")+'>'+esc(tKey("Keep Salon pointers visible on the square"))+'</label>';
     return "";
   }
-  function markup(s) {return '<div class="sl-layout"><nav class="sl-nav"><img src="icons/salon.svg" alt=""><h1>'+esc(tKey("The Salon"))+'</h1>'+[["feed","Feed"],["discover","Discover"],["home","My Salon"],["messages","Messages"],["settings","Settings"]].filter(([k])=>k!=="messages" || typeof SalonMoney==="object").map(([k,v])=>button(k,v,s.screen===k?'aria-current="page"':"")).join("")+'</nav><main class="sl-content" aria-busy="'+!!s.loading+'">'+body(s)+'<p class="sl-status" role="status">'+esc(s.message || (s.loading?tKey("Loading…"):""))+'</p></main>'+aside(s)+'</div>';}
+  function markup(s) {return '<div class="sl-layout"><nav class="sl-nav"><img src="icons/salon.svg" alt=""><h1>'+esc(tKey("The Salon"))+'</h1>'+[["feed","Feed"],["discover","Discover"],["home","My Salon"],["messages","Messages"],["settings","Settings"]].filter(([k])=>k!=="messages" || typeof SalonMoney==="object").map(([k,v])=>button(k,k==="messages" && s.account?.unread>0?tKey(v)+" ("+s.account.unread+")":v,s.screen===k?'aria-current="page"':"")).join("")+'</nav><main class="sl-content" aria-busy="'+!!s.loading+'">'+body(s)+'<p class="sl-status" role="status">'+esc(s.message || (s.loading?tKey("Loading…"):""))+'</p></main>'+aside(s)+'</div>';}
   let active=null;
-  function leave(){if(active){active.child?.close();active.player?.remove();active.modal?.remove();clearInterval(active.timer);active.host.onclick=active.host.onsubmit=active.host.onchange=null;}active=null;}
+  function leave(){if(active){active.unsubscribe?.();active.child?.close();active.player?.remove();active.modal?.remove();clearInterval(active.timer);active.host.onclick=active.host.onsubmit=active.host.onchange=null;}active=null;}
   function render(host,api,running) {
     if(active?.host===host){if(active.running!==running){leave();}else return;}
     leave();const s=active={host,api,running,screen:"home",hosts:[],seq:0,busy:false,loading:true};
@@ -80,6 +88,12 @@
       s.lastPresence=Date.now();
       api.salon("presence",s.account.wallet).catch(()=>{});
     }
+    s.unsubscribe=api.onSalonInbox?.(async()=>{
+      if(s.child || active!==s || !s.account)return;
+      const account=s.account;try{const count=await api.salon("unreadCount");if(active!==s || s.account!==account)return;account.unread=count;
+        const nav=host.querySelector('[data-sl="messages"]');if(nav)nav.textContent=tKey("Messages")+(count?" ("+count+")":"");
+      }catch{}
+    });
     async function load(screen=s.screen,force=false,token=s.token) {
       if(!running){s.loading=false;draw();return;}
       const seq=++s.seq;
@@ -135,7 +149,13 @@
         if(k==="more"){const r=await api.salon("discover",a.wallet,s.discovery.next);s.discovery={rows:[...s.discovery.rows,...r.rows],next:r.next};draw();}
         if(k==="choose"){await api.salon("choose",a.wallet,v);await load("home");}
         if(k==="default"){await api.slnHosts.setDefault(v);await load("hosts");}
-        if(k==="publish"){await api.salon("publish",a.wallet,a.revision);await load("home");}
+        if(k==="beacon"){await api.salon("beaconStatus",a.wallet);await load("home");}
+        if(k==="publish"){s.publishing=true;draw();try{await api.salon("publish",a.wallet,a.revision);}finally{s.publishing=false;draw();}await load("home");}
+        if(k==="quickKeets" || k==="quickBlossom"){
+          const form=host.querySelector('form[data-form="claim"]');if(form)s.claimDraft=Object.fromEntries(new FormData(form));
+          const saved=await api.salon("quickHost",a.wallet,k==="quickKeets"?"keets":"blossom");
+          if(!saved.cancelled){await load(s.screen);s.message=tKey(k==="quickKeets"?"Keets is ready":"Blossom is ready");draw();}
+        }
         if(k==="follow"){await api.salon("follow",a.wallet,s.token,!a.follows.some(f=>f.tokenid.toLowerCase()===s.token.toLowerCase()));await load("view");}
         if(k==="share"){const url=s.screen==="view" && s.view?.tokenid===s.token?s.view.url:s.screen==="home"?a.url:"";if(!url)return;await api.clip(url);s.message=tKey("Copied");draw();}
         if(k==="open" || k==="link" || k==="offlineOpen"){await api.salon("open",a.wallet,k==="link" || k==="offlineOpen"?v:s.screen==="view"?s.view.url:a.url);}

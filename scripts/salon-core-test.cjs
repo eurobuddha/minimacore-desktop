@@ -17,9 +17,9 @@ function fixture(t){
   const hosting={list:()=>[{id:"host",type:"webdav",def:true,webdav:{urlPrefix:"https://salon.example"}}],verify:async()=>true,
     async putFile(app,id,x){assert.equal(app,"salon");assert.equal(id,"host");if(state.files.has(x.relPath))throw Error("Already exists");state.files.set(x.relPath,Buffer.from(x.bytes));},
     async putSalonDocument(id,name,b){state.files.set("art/"+name,Buffer.from(b));}};
-  const restart=(overrides={})=>createSalon({dir,safeStorage:vault,platform:"linux",readWallet:async()=>state.wallet,hosting,run,
+  const restart=(overrides={})=>createSalon({confirm:async()=>state.consent!==false,dir,safeStorage:vault,platform:"linux",readWallet:async()=>state.wallet,hosting,run,
     request:async(verb,uri)=>({status:200,body:state.files.get(new URL(uri).pathname.slice(1))||Buffer.from(JSON.stringify(state.profile))}),...overrides});
-  return {restart,state,dir,count:prefix=>state.calls.filter(c=>c.startsWith(prefix)).length};
+  return {restart,state,hosting,dir,count:prefix=>state.calls.filter(c=>c.startsWith(prefix)).length};
 }
 test("unknown mint survives restart, unrelated holdings cannot adopt it, and matching identity announces once",async t=>{
   const {restart,state,count}=fixture(t);let api=restart();
@@ -127,4 +127,23 @@ test("an all-unverified Discover window exposes a continuation until classificat
   const initial=await api.discover(key);assert.deepEqual(initial.rows,[]);assert.ok(initial.next);
   const second=await api.discover(key,initial.next);assert.equal(second.rows.length,24);assert.ok(second.rows.every(r=>!r.verified));
   assert.deepEqual(await api.discover(key,initial.next),second);
+});
+
+test("each publication stage exposes a read-only receipt check and unchanged published content has its own label",async t=>{
+  const {restart,state,count}=fixture(t),api=restart();state.mint={status:true};await api.claim(key,form);state.balance=[coin()];state.beacon={status:false};
+  const rejected=await api.status();assert.equal(rejected.publication,"rejected");const writes=count("send ");
+  await api.beaconStatus(key);assert.equal(count("send "),writes);
+  state.beacon={status:true};const submitted=await api.publish(key,(await api.status()).revision);assert.equal(submitted.publication,"submitted");
+  await api.beaconStatus(key);assert.equal(count("send "),writes+1);
+  state.square=[sq()];const published=await api.beaconStatus(key);assert.equal(published.publication,"published");assert.equal(count("send "),writes+1);
+  const edited=await api.save(key,published.revision,{...published.profile,bio:"Changed",name:"Artist"});assert.equal(edited.publication,"draft");
+});
+test("Keets quick setup requires consent and a readiness check; repeated Blossom setup reuses the endpoint without testing or sending",async t=>{
+  const {restart,state,hosting,count}=fixture(t),rows=[];let reads=0,save=0;
+  hosting.list=()=>rows;hosting.save=async(_,p)=>{save++;const row={...p,id:p.type+"-id"};rows.push(row);return row;};
+  hosting.setDefault=(_,id)=>{for(const row of rows)row.def=row.id===id;};hosting.test=async()=>{reads++;return {ready:true,verified:true,uploaded:false};};
+  const api=restart();state.consent=false;assert.equal((await api.quickHost(key,"keets")).cancelled,true);assert.equal(rows.length,0);
+  const b=await api.quickHost(key,"blossom");assert.equal(b.id,"blossom-id");assert.equal(rows[0].blossom.endpoint,"https://blossom.primal.net");assert.equal(reads,0);
+  await api.quickHost(key,"blossom");assert.equal(save,1);state.consent=true;await api.quickHost(key,"keets");assert.equal(save,2);assert.equal(reads,1);
+  assert.equal((await api.status()).hostId,"keets-id");assert.equal(count("send "),0);
 });

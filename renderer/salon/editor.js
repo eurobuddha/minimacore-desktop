@@ -21,7 +21,7 @@ window.SalonEditor = (() => {
         (postMedia?'<small>'+esc(postMedia.url)+'</small>':"")+["image","video","audio"].map(k=>button("attach",({image:"Attach photo",video:"Attach video",audio:"Attach music"})[k],k)).join("")+button("post","Add post")+
         collection("Showcase",me.profile.nfts,x=>'<strong>'+esc(x.name)+'</strong><div>'+esc(x.tokenid)+'</div>',"unprove")+
         button("assets","Prove a holding")+(assets?assets.map(a=>'<div>'+button("prove",a.name,a.tokenid)+'<small>'+esc(a.tokenid)+'</small></div>').join(""):"")+
-        '<div class="sl-actions">'+button("save","Save draft")+button("publish","Save and publish")+'</div></form><p class="sl-status" role="status">'+esc(error)+'</p></main></div>';
+        '<div class="sl-actions">'+button("save","Save draft")+(me.announcement && ["submitted","unknown"].includes(me.announcement.stage)?button("beacon","Check publication"):button("publish","Save and publish"))+'</div></form><p class="sl-status" role="status">'+esc(error)+'</p></main></div>';
       if(busy)host.querySelectorAll("button,input,textarea").forEach(x=>x.disabled=true);
     }
     function capture() {
@@ -58,6 +58,7 @@ window.SalonEditor = (() => {
           const token=op==="prove"?k:me.profile.nfts[i]?.tokenid;await persist();
           me=await api.salon(op,me.wallet,me.revision,token);draft=structuredClone(me.profile);assets=null;
         }
+        if(op==="beacon"){me=await api.salon("beaconStatus",me.wallet);error=trText(me.announcement?.stage==="confirmed"?"Published":"No matching receipt yet");}
         if(op==="save" || op==="publish"){
           await persist();
           if(op==="publish"){await api.salon("publish",me.wallet,me.revision);onClose();return;}

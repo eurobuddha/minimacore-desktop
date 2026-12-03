@@ -28,7 +28,10 @@ function outcome(reply){if(reply?.pending || reply?.status===true)return "submit
 function init(a){
   a.messages ||= [];a.contacts ||= {};a.tips ||= [];a.tipSeen ||= [];a.spares ||= {};
 }
-function createMoney(core,{confirm,notify=()=>{}}){
+function unread(a,peer) {
+  return (a.messages||[]).reduce((n,m)=>n+(!m.out && m.read===false && (!peer || m.peer===peer)?1:0),0);
+}
+function createMoney(core,{confirm,notify=()=>{},inboxChanged=()=>{}}){
   const {store,cmd,run,same,keys,profiles,linkFor,withWrite,persist,now}=core;
   const confirmation=async(w,title,detail)=>{if(!await confirm(title,detail))throw Error("Cancelled");await same(w);};
   async function authoritative(w,a){
@@ -126,15 +129,23 @@ function createMoney(core,{confirm,notify=()=>{}}){
   },w);}
   function history(a,peer,limit=200) {
     init(a);const num=Math.max(1,Math.min(2000,Number.isInteger(limit)?limit:200));
-    return {contacts:Object.values(a.contacts),tips:a.tips.slice(-200).reverse().map(({fingerprint,...row})=>row),
+    return {contacts:Object.values(a.contacts).map(c=>({...c,unread:unread(a,c.peer)})),unread:unread(a),tips:a.tips.slice(-200).reverse().map(({fingerprint,...row})=>row),
       rows:a.messages.filter(m=>!peer||m.peer===peer).slice(-num).map(({seal,attemptAt,...row})=>({...row,src:row.media?profiles.display(D.projectProfile({avatar:row.media})).avatarSrc:""})),
       hasEarlier:a.messages.filter(m=>!peer||m.peer===peer).length>num,notifications:a.notifications!==false};
+  }
+  async function readThread(w,peer){
+    if(!crypto.isValidPublicId(peer))throw Error("Invalid Salon contact.");
+    return withWrite(async(key,a)=>{
+      if(!unread(a,peer))return unread(a);
+      for(const m of a.messages)if(!m.out && m.read===false && m.peer===peer)m.read=true;
+      await persist(key,a);const count=unread(a);inboxChanged(count);return count;
+    },w);
   }
   async function inbox(w,peer,limit){await same(w);return history(store.load(w),peer,limit);}
   async function poll(w,a){
     init(a);const receive=a.tipAddress||a.profile.tipaddr;if(!addr(receive) || !a.identity)return;
     const coins=await cmd("coins address:"+receive+" order:desc depth:200");if(!Array.isArray(coins))throw Error("The inbox could not be read.");
-    const seed=a.msgseed?await keys(w,a):null,seen=new Set(a.tipSeen), notices=[];let changed=!a.baselined;
+    const seed=a.msgseed?await keys(w,a):null,seen=new Set(a.tipSeen), notices=[];let changed=!a.baselined,received=false;
     for(const coin of coins.slice(0,2000)){
       if(!D.TOKEN(coin.coinid)|| (coin.address && !eq(coin.address,receive)))continue;
       const wire=D.state(coin,99);
@@ -145,7 +156,7 @@ function createMoney(core,{confirm,notify=()=>{}}){
         const id=validId(msg.id)?msg.id:coin.coinid,peer=opened.fromPublicId.toLowerCase();
         if(a.messages.some(m=>m.peer===peer && m.id===id))continue;
         a.contacts[peer]={...a.contacts[peer],peer,handle:String(msg.from).replace(/^@/,""),address:msg.addr};
-        a.messages.push({id,peer,coinid:coin.coinid,body:msg.body,out:false,ts:Number.isSafeInteger(msg.ts)?msg.ts:0,media:D.remoteUrl(msg.media),mime:D.text(msg.mime,128),replybody:D.text(msg.replybody,8192),status:"confirmed"});changed=true;
+        a.messages.push({id,peer,coinid:coin.coinid,body:msg.body,out:false,read:false,ts:Number.isSafeInteger(msg.ts)?msg.ts:0,media:D.remoteUrl(msg.media),mime:D.text(msg.mime,128),replybody:D.text(msg.replybody,8192),status:"confirmed"});changed=true;received=true;
         if(a.baselined)notices.push(["New Salon message",a.contacts[peer].handle]);continue;
       }
       if(seen.has(coin.coinid))continue;
@@ -158,7 +169,7 @@ function createMoney(core,{confirm,notify=()=>{}}){
       const receipt=await scanOutgoing(row);if(receipt){row.status="confirmed";row.coinid=receipt.coinid;changed=true;}
     }
     a.tipSeen=[...seen].slice(-500);a.baselined=true;
-    if(changed){await persist(w,a);if(a.notifications!==false)for(const [title,body]of notices.slice(0,5))notify(title,body);}
+    if(changed){await persist(w,a);if(received)inboxChanged(unread(a));if(a.notifications!==false)for(const [title,body]of notices.slice(0,5))notify(title,body);}
   }
   async function scan(w){return withWrite(async(key,a)=>{await poll(key,a);return history(a);},w);}
   async function notifications(w,on){return withWrite(async(key,a)=>{a.notifications=on===true;await persist(key,a);return a.notifications;},w);}
@@ -177,6 +188,6 @@ function createMoney(core,{confirm,notify=()=>{}}){
       a.spares[id]=outcome(reply);await persist(key,a);if(a.spares[id]!=="submitted")break;sent++;
     }return {sent};
   },w);}
-  return {tipPreview,sendTip,checkTip,peerContact,dm,retryDm,inbox,scan,notifications,burn,poll};
+  return {tipPreview,sendTip,checkTip,peerContact,dm,retryDm,inbox,readThread,scan,notifications,burn,poll};
 }
-module.exports={createMoney,MXUSD,MINIMA,GRAVE,tipCommand,dmCommand,addr,units,decimal};
+module.exports={createMoney,unread,MXUSD,MINIMA,GRAVE,tipCommand,dmCommand,addr,units,decimal};
