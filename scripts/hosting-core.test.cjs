@@ -115,20 +115,22 @@ test("both preload bridges reach only their fixed operations in a running Pandam
   const main=fs.readFileSync(path.join(__dirname,"../main/main.js"),"utf8");
   const section=main.slice(main.indexOf('for (const appId of ["atelier", "salon"])'),main.indexOf("// Classic Web Wallet."));
   const frame={},win={webContents:{mainFrame:frame}},flavor={id:"pandamonium"};
-  const event={sender:win.webContents,senderFrame:frame}; let running=true;
+  const event={sender:win.webContents,senderFrame:frame}; let running=true,locked=false;const node={walletCheck:{held:false}};
   const operations=["list","save","remove","setDefault","test","putFile","putSequence"];
   const hosting=Object.fromEntries(operations.map(op=>[op,(...args)=>calls.push([op,...args])]));
-  vm.runInNewContext(section,{win,flavor,hosting,ipcMain:{handle:(id,f)=>methods.set(id,f)},requireRunning(){ if(!running) throw Error("offline"); }});
+  vm.runInNewContext(section,{win,flavor,hosting,node,freeze:{isFrozen:()=>locked},ipcMain:{handle:(id,f)=>methods.set(id,f)},requireRunning(){ if(!running) throw Error("offline"); }});
   const preload=fs.readFileSync(path.join(__dirname,"../main/preload.js"),"utf8");
   const factory=vm.runInNewContext(preload.slice(preload.indexOf("function hostingBridge"),preload.indexOf('contextBridge.exposeInMainWorld("mcd"'))+";hostingBridge",
     {ipcRenderer:{invoke:(key,...args)=>methods.get(key)(event,...args)}});
   for(const app of ["atelier","salon"]) {
-    const bridge=factory(app);assert.deepEqual(Object.keys(bridge).sort(),(app==="atelier"?operations.concat("backupWallet"):operations).sort());
+    const bridge=factory(app);assert.deepEqual(Object.keys(bridge).sort(),(app==="atelier"?operations.concat("backupWallet"):operations.concat("nostrIdentity")).sort());
     bridge.list(); assert.deepEqual(calls.at(-1),["list",app]);
   }
   const list=methods.get("mcd:atelier:hosting:list");
   assert.throws(()=>list({...event,senderFrame:{}}),/requires/); flavor.id="core"; assert.throws(()=>list(event),/requires/);
-  flavor.id="pandamonium";running=false;assert.throws(()=>list(event),/offline/);
+  flavor.id="pandamonium";locked=true;assert.throws(()=>list(event),/paused/);
+  locked=false;node.walletCheck.held=true;assert.throws(()=>list(event),/paused/);
+  node.walletCheck.held=false;running=false;assert.throws(()=>list(event),/offline/);
 });
 
 test("GitHub propagation verification retries only the read, and reports a partial upload without reposting",async()=>{

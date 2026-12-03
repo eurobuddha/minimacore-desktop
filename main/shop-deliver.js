@@ -44,7 +44,7 @@ const crypto = require("crypto");
 const store = require("./shop-store");
 
 let deps = null;
-/** The node-facing parts, set by main.js (stand-ins in the tests): send, list, transfer, identity, cmd, myId, validAddress, advance, changed, log. */
+/** The node-facing parts, set by main.js (stand-ins in the tests): send, list, transfer, identity, cmd, myId, validAddress, advance, changed, log, nftFrozen. */
 function setDeps(d) { deps = Object.assign({}, deps || {}, d); }
 function need() { if (!deps) throw new Error("NFT delivery is not ready yet."); return deps; }
 
@@ -200,7 +200,10 @@ function reasons(o, line, reads) {
     if (!line.bundle && all.some(x => x.listing === lid && String(x.product).startsWith(prefix) && String(x.product).endsWith("|1"))) r.push("the complete collection of this token was already delivered or is being sent");
     if (delivered + BigInt(line.qty || 0) > stock) r.push("you list " + stock + " of this product and " + delivered + " are already delivered or being sent");
   }
-  if (reads.held == null) r.push("your holdings of token " + line.tokenid + " could not be read");
+  // a piece NFTwallet holds as being sent (its transfer not confirmed yet): the true reason, never "you hold 0"
+  const pend = (line.idx || line.bundle) && Array.isArray(reads.coins) && reads.coins.some(c => c && c.pending && same(c.tokenid, line.tokenid) && c.collection && (line.bundle || Number(c.edition) === line.idx));
+  if (pend) r.push(line.bundle ? "a transfer of a piece of this collection is still being confirmed: send again once it has settled" : "a transfer of edition #" + line.idx + " is still being confirmed: send again once it has settled");
+  else if (reads.held == null) r.push("your holdings of token " + line.tokenid + " could not be read");
   else { const inflight = units(rows(), x => x.state === RESERVED && same(x.token, line.tokenid)); if (inflight + BigInt(line.qty || 0) > reads.held) r.push("you hold " + reads.held + " of token " + line.tokenid + " and " + inflight + " are already being sent"); }
   return r;
 }
@@ -310,6 +313,8 @@ async function resume(o, line, row, reads, auto, checked) {
     if (done.size && left(row, mine, reads.tip, line.bundle)) { row.state = SENT; record(line.key, row); return { sent: true }; }   // gone: delivered
     if (done.size) return { posted: true };
     row.state = RELEASED; record(line.key, row);
+    // a coin NFTwallet holds as being spent is still here: say so, never "not in this wallet"
+    if (mine.some(c => c.pending)) throw new Error(line.bundle ? "A transfer of a piece of this collection is still being confirmed. Send again once it has settled." : "A transfer of edition #" + line.idx + " is still being confirmed. Send again once it has settled.");
     throw new Error(line.bundle ? "No pieces of this collection are in this wallet. Sold or moved?" : "Edition #" + line.idx + " is not in this wallet. Sold or moved?");
   }
   if (!line.bundle && todo.length !== 1) { row.state = RELEASED; record(line.key, row); throw new Error("This wallet holds two coins stamped #" + line.idx + ". Fix it on-chain before delivering."); }
@@ -409,6 +414,7 @@ async function sweep() {
         }
         if (g || !autoOn() || autoTried.has(l.key)) continue;   // a reserved, sent or released line is never sent automatically
         if (!(o.paid && o.commit && !o.noSecret && (o.status === "PAID" || o.status === "CONFIRMED"))) continue;
+        if ((l.idx || l.bundle) && deps.nftFrozen && deps.nftFrozen()) continue;   // a StateNFT piece waits while NFTwallet is frozen (tried again after); a plain NFT goes on
         autoTried.add(l.key);
         try { const r = await deliver(o.ref, l.key, true); if (r && r.waiting && r.only) autoTried.delete(l.key); coins = null; tip = null; }   // only waiting (confirmations, settling): tried again on a later block
         catch (e) { deps.log("miniMall: NFT delivery for " + o.ref + " failed: " + ((e && e.message) || e)); }

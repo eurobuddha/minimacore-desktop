@@ -62,6 +62,11 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     ["FZ_FC_COLLECTS", I18N.N_("{n} collects are posted and not confirmed yet"), { top: false, group: "FREEZE_ITEMS" }],
     ["FZ_FC_QUEUED", I18N.N_("{n} collected coins on an at-risk address are waiting for their sweep"), { top: false, group: "FREEZE_ITEMS" }],
     ["FZ_FC_SWEEPS", I18N.N_("{n} sweeps are under way"), { top: false, group: "FREEZE_ITEMS" }],
+    ["FREEZE_NFT_INFLIGHT", I18N.N_("NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}"), { nest: { list: { split: "\n", sub: ["FREEZE_LINE"] } } }],
+    ["FZ_NFT_UNASKED", I18N.N_("NFTwallet could not be asked about its mints and transfers"), { top: false, group: "FREEZE_ITEMS" }],
+    ["FZ_NFT_MINTS", I18N.N_("{n} collection mints are under way"), { top: false, group: "FREEZE_ITEMS" }],
+    ["FZ_NFT_SENDS", I18N.N_("{n} NFT transfers sent in the last hour are not confirmed yet"), { top: false, group: "FREEZE_ITEMS" }],
+    ["FZ_NFT_DISTS", I18N.N_("{n} distributions are under way"), { top: false, group: "FREEZE_ITEMS" }],
     ["FZ_READ_LATE", I18N.N_("what is in flight could not be read in time"), { top: false, group: "FREEZE_ITEMS" }],
     ["FZ_READ_FAILED", I18N.N_("what is in flight could not be read"), { top: false, group: "FREEZE_ITEMS" }],
 
@@ -358,6 +363,18 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     ["SD_WALLET", I18N.N_("Could not read the node wallet.")],
     ["SD_NO_PIECES", I18N.N_("No pieces of this collection are in this wallet. Sold or moved?")],
     ["SD_NO_EDITION", I18N.N_("Edition #{idx} is not in this wallet. Sold or moved?")],
+    ["SD_PENDING_EDITION", I18N.N_("A transfer of edition #{idx} is still being confirmed. Send again once it has settled.")],   // 0.20.43
+    ["SD_PENDING_PIECE", I18N.N_("A transfer of a piece of this collection is still being confirmed. Send again once it has settled.")],
+    ["NC_CANCEL_UNANSWERED", I18N.N_("The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes).")],   // main/nftcoins.js, Mint again (0.20.43)
+    ["NJ_SINGLE_PENDING", I18N.N_("The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.")],
+    ["NJ_SINGLE_MATCH", I18N.N_("A matching token is in this wallet. Check its token ID before minting again: {token}")],
+    ["NJ_SINGLE_CLOSED", I18N.N_("This mint is no longer pending.")],
+    ["NJ_BALANCE_UNREADABLE", I18N.N_("Could not read the wallet's tokens. Nothing was minted again.")],
+    ["NJ_TIP_UNREADABLE", I18N.N_("Could not read the chain tip. Nothing was minted again.")],
+    ["NJ_RESERVED_UNREADABLE", I18N.N_("Could not verify the reserved coin. The edition is still reserved.")],
+    ["NJ_FROZEN", I18N.N_("NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.")],   // main/nftjobs.js
+    ["NFT_FROZEN", I18N.N_("NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.")],
+    ["NFT_MINTING", I18N.N_("This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent.")],
     ["SD_TWO_COINS", I18N.N_("This wallet holds two coins stamped #{idx}. Fix it on-chain before delivering.")],
     ["SD_PARTIAL", I18N.N_("Some pieces were handed to the node; the others failed ({error}). Send again to retry the rest.")],
     ["SD_NOTHING", I18N.N_("Nothing here may have been sent.")],
@@ -389,6 +406,8 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     ["NFTR_BUNDLE_TAKEN", I18N.N_("the complete collection of this token was already delivered or is being sent"), { top: false, group: "SD_REASONS" }],
     ["NFTR_STOCK", I18N.N_("you list {stock} of this product and {delivered} are already delivered or being sent"), { top: false, group: "SD_REASONS" }],
     ["NFTR_HOLDINGS", I18N.N_("your holdings of token {token} could not be read"), { top: false, group: "SD_REASONS" }],
+    ["NFTR_PENDING_EDITION", I18N.N_("a transfer of edition #{idx} is still being confirmed: send again once it has settled"), { top: false, group: "SD_REASONS" }],   // 0.20.43
+    ["NFTR_PENDING_PIECE", I18N.N_("a transfer of a piece of this collection is still being confirmed: send again once it has settled"), { top: false, group: "SD_REASONS" }],
     ["NFTR_HELD", I18N.N_("you hold {held} of token {token} and {inflight} are already being sent"), { top: false, group: "SD_REASONS" }],
     ["NFTR_CONFLICT", I18N.N_("two buyers sent orders with this reference: nothing is sent for it"), { top: false, group: "SD_REASONS" }],
     ["NFTR_TIP", I18N.N_("the payment is still settling: the chain height could not be read"), { top: false, group: "SD_REASONS" }],
@@ -516,7 +535,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     // ---- The rest of main/main.js (backups, files, the Terminal) ----
     ["MAIN_NODE_DOWN", I18N.N_("node not running")],
     ["MAIN_NO_ORDERS", I18N.N_("No orders to export yet.")],   // 0.20.42: the Inbox's CSV export
-    ["MAIN_MALL_STOPPED", I18N.N_("miniMall is stopped. Nothing was sent.")],   // 0.20.42: an NFT delivery while miniMall or NFTwallet is frozen
+    ["MAIN_MALL_STOPPED", I18N.N_("miniMall is stopped. Nothing was sent.")],   // 0.20.42: an NFT delivery while miniMall is frozen (0.20.43: an NFTwallet freeze stops StateNFT pieces only, NFT_FROZEN)
     ["MAIN_EMPTY", I18N.N_("empty command")],
     ["STOP_BUSY", I18N.N_("The node is already being stopped or restarted, or the question about it is still open. Nothing more was done.")],   // main/inflight.js stopGuard (0.19.313, 0.19.316)
     ["MAIN_NOT_STOPPED", I18N.N_("The node keeps running: nothing was stopped.")],

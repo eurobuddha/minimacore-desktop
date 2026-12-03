@@ -7,7 +7,9 @@
  */
 (function (root) {
   var MINIMA = "0x00";
-  var ARTIMAGE = /<artimage[^>]*>([\s\S]*?)<\/artimage>/i;
+  // closing tag optional, as the phones' IconResolver: StateNFT collections (the shared engine, Atelier) write "<artimage>B64",
+  // the wallet family writes "<artimage>B64</artimage>"; both resolve
+  var ARTIMAGE = /<artimage[^>]*>([\s\S]*?)(?:<\/artimage>|$)/i;
   var DATA_IMG = /^data:image\/(png|jpe?g|gif|webp|svg\+xml|x-icon|bmp);/i;
   var B64 = /^[A-Za-z0-9+/]+={0,2}$/;
 

@@ -22,6 +22,99 @@ async function until(fn, label) {
   while (Date.now() < end) { const value = await fn(); if (value) return value; await nap(1000); }
   throw new Error("Timed out waiting for " + label);
 }
+/** Finding C: discard one ordinary collection create at the local test bridge. The input, blocks, cancellation,
+ * replacement create and edition outputs are all real transactions or observations on this fresh private chain. */
+async function createRecovery({ cmd, ok, jobs, coins, wallet, id }) {
+  const { coinid: input, amount } = await until(async () => (await coins.coins()).find(c => c.eligible && c.tokenid === "0x00"), "confirmed genesis input");
+  const collection = { kind: "Collection", name: "RecoveryFixture", size: 2, mode: "url", base: "https://example.invalid/item", ext: ".png" };
+  const tip = await ok("block"), pow = await ok("txpow txpowid:" + tip.hash);
+  const max = pow.header.magic.currentmaxtxpowsize;
+  assert.ok(Number(max) > 14000, "ordinary fixture fits the private chain's real cap");
+  let testCap = true, intercepted = 0, broadcast = 0;
+  ww._setRunner(async (c, ...rest) => {
+    if (testCap && /^txpow (txpowid|block):/.test(c)) {
+      const raw = await cmd(c);
+      raw.response.header.magic.currentmaxtxpowsize = "10000";   // local read override, ordinary small metadata
+      return raw;
+    }
+    if (c.startsWith("tokencreate ")) {
+      assert.ok(!testCap, "size preflight must refuse before reaching the create bridge");
+      if (intercepted++ === 0) {
+        // This envelope stands in for a lost broadcast. No transaction is built or sent for this first attempt.
+        return { status: true, response: { txpowid: "0x" + "AB".repeat(32), size: 14000, header: { magic: { currentmaxtxpowsize: max } },
+          body: { txn: { inputs: [{ coinid: input }] }, burntxn: { inputs: [] } } } };
+      }
+      assert.equal(++broadcast, 1, "at most one replacement reaches the node");
+    }
+    return cmd(c, ...rest);
+  });
+  try {
+    const failed = (await jobs.mint(id, { ...collection, name: "RefusedFixture" })).job;
+    const status = async job => (await jobs.status()).collections.find(r => r.id === job);
+    await until(async () => { await jobs.tick(); return (await status(failed)).phase === "FAILED"; }, "size preflight refusal");
+    const refusal = await status(failed);
+    assert.match(refusal.error, /over the network's limit of 10000 bytes/);
+    assert.equal(Number(refusal.posted || 0), 0);
+    assert.equal(intercepted, 0);
+    console.log("Size preflight refused an ordinary fixture against a reduced test cap before submission.");
+    testCap = false;
+    const job = (await jobs.mint(id, collection)).job;
+    const row = async () => { await jobs.tick(); return status(job); };
+    const recorded = await until(async () => { const r = await row(); return r.createinputs?.includes(input) && r; }, "discarded create recorded");
+    assert.deepEqual(recorded.createinputs, [input]);
+    await assert.rejects(jobs.mint(id, collection), /already being created/);
+    console.log("Discarded create journaled at block", recorded.postedat, "input", input);
+    const absent = await until(async () => { const r = await row(); return Number(r.notaccepted) > 0 && r; }, "the network absence window");
+    assert.ok(absent.notaccepted - recorded.postedat >= 20);
+    assert.equal(broadcast, 0);
+    assert.equal((await ok("coins relevant:true checkmempool:true coinid:" + input)).length, 1);
+    const ownedTokens = async () => (await ok("balance")).filter(b => b.tokenid !== "0x00").map(b => b.tokenid);
+    assert.deepEqual(await ownedTokens(), []);
+    console.log("First input still unspent at block", absent.notaccepted, "with no token or automatic replacement.");
+    await jobs.recover(id, job, "remint");
+    const cancels = async () => (await jobs.status()).payments.filter(p => p.kind === "cancel" && p.job === job);
+    const [cancel] = await cancels();
+    assert.deepEqual(cancel.inputs, [input]); assert.equal(cancel.status, "submitted");
+    await assert.rejects(jobs.recover(id, job, "remint"), /already|being made impossible|3 confirmations/);
+    assert.equal((await cancels()).length, 1);
+    assert.equal(broadcast, 0);
+    assert.deepEqual(await ok("txnlist"), []);
+    console.log("Same-input cancellation submitted", cancel.id, "receipt", cancel.txpowid);
+    const dead = await until(async () => { const r = await row(); return r.createdead > 0 && r; }, "confirmed cancellation");
+    assert.equal((await ok("coins relevant:true coinid:" + input)).length, 0);
+    const output = cancel.outputs[0];
+    assert.equal(output.address.toLowerCase(), recorded.creatoraddr.toLowerCase());
+    const [returned] = await ok("coins coinage:3 coinid:" + output.coinid);
+    assert.ok(returned, "the exact self-payment output has three confirmations");
+    assert.equal(returned.amount, amount);
+    const receipts = await ok("txpow address:" + recorded.creatoraddr);
+    const receipt = receipts.find(x => x.body?.txn?.outputs?.some(o => o.coinid === returned.coinid));
+    assert.ok(receipt, "the cancellation is present in the node's transaction history");
+    assert.deepEqual(receipt.body.txn.inputs.map(c => c.coinid), [input], "the mined transaction consumed the original create input");
+    const inclusion = await ok("txpow onchain:" + receipt.txpowid);
+    assert.ok(inclusion.found && Number(inclusion.confirmations) >= 3, "the cancellation TxPoW itself is confirmed");
+    assert.deepEqual(await ownedTokens(), []);
+    assert.equal(broadcast, 0);
+    await jobs.recover(id, job, "remint");
+    const rearmed = await status(job);
+    assert.equal(rearmed.phase, "CREATE"); assert.equal(rearmed.posted, 0);
+    console.log("Cancellation confirmed at block", dead.createdead, "output", output.coinid);
+    const finished = await until(async () => {
+      const r = await row();
+      if (r.phase === "FAILED" || r.stuck) throw Error(r.error || "replacement mint stalled");
+      return r.phase === "DONE" && r;
+    }, "two sealed replacement editions");
+    assert.equal(finished.stamped, 2);
+    const editions = (await wallet.list()).filter(c => c.tokenid === finished.tokenid && c.collection);
+    assert.equal(editions.length, 2);
+    await until(async () => (await ok("coins relevant:true coinage:3 tokenid:" + finished.tokenid)).length === 2, "both sealed editions confirmed");
+    assert.deepEqual(await ownedTokens(), [finished.tokenid]);
+    assert.equal(intercepted, 2); assert.equal(broadcast, 1);
+    assert.equal((await cancels()).length, 1); assert.deepEqual(await ok("txnlist"), []);
+    console.log("Verified one replacement token", finished.tokenid, "and two confirmed editions", editions.map(c => c.coinid).join(" "));
+  } finally { ww._setRunner(cmd); }
+}
+
 async function run(port) {
   for (let i = 0; i < 6; i++) await new Promise((resolve, reject) => {
     const s = net.createServer(); s.once("error", reject); s.listen(port + i, "127.0.0.1", () => s.close(resolve));
@@ -33,7 +126,7 @@ async function run(port) {
   fs.closeSync(log);
   const stopped = new Promise(resolve => p.once("exit", resolve));
   const cmd = c => rpc.rpcCall(port + 4, secret, c);
-  const ok = async c => { const r = await cmd(c); assert.equal(r.status, true, r.error); return r.response; };
+  const ok = async c => { const r = await cmd(c); assert.equal(r.status, true, c.split(" ")[0] + ": " + r.error); return r.response; };
   try {
     await until(async () => {
       if (p.exitCode !== null) throw new Error("Test node exited. See " + tmp);
@@ -43,6 +136,7 @@ async function run(port) {
     ww._setRunner(cmd);
     const jobs = require("../main/nftjobs"), wallet = require("../main/nftwallet"), coins = require("../main/nftcoins");
     const id = await jobs.identity();
+    if (process.argv.includes("--create-recovery")) return await createRecovery({cmd, ok, jobs, coins, wallet, id});
     const dest = (await ok("newaddress")).address;
     await until(async () => (await coins.coins()).some(c => c.eligible), "confirmed genesis");
     const pay = await coins.pay(id,{tokenid:"0x00", outputs:[{address:dest,amount:"3"}], split:3});
@@ -94,6 +188,9 @@ async function run(port) {
     await until(async ()=>(await ok("coins relevant:true coinage:3 address:"+dest+" amount:0.25")).length,"consolidation");
     console.log("Confirmed 15 recipients in two batches and consolidation into one owned coin");
 
-  } finally { p.kill("SIGTERM"); const timer=setTimeout(()=>p.kill("SIGKILL"),8000); await stopped;clearTimeout(timer); }
+  } finally { p.kill("SIGTERM"); const timer=setTimeout(()=>p.kill("SIGKILL"),8000); await stopped;clearTimeout(timer);
+  }
 }
-run(41000+Math.floor(Math.random()*9000)).catch(e=>{console.error(e.message,tmp);process.exitCode=1;});
+run(41000+Math.floor(Math.random()*9000)).catch(e=>{console.error(e.message);process.exitCode=1;}).finally(() => {
+  if (process.argv.includes("--create-recovery")) fs.rmSync(tmp, {recursive:true, force:true});
+});

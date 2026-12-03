@@ -350,6 +350,8 @@ function importClassicFloor(addresses, floor) {
 module.exports = { importClassicFloor, reserveWalletRanges, setOnchain, paymentFloor, checkedCommand, nodeHasPubkey,
   emitter, isMegammr, derive, read, send,
   keyusesInfo, ackKeyuses, status, KEY_USES, LAST_USE,
+  // the node's whole reply (status false included) or a rejection whose error says whether the command was ever sent (main/rpc.js notSent)
+  nodeReply: (cmd) => runner(cmd),
   _setRunner: (fn) => { runner0 = fn; },
   // exported for unit tests
   _validators: { looksLikeMinimaAddress, isPhrase, isAmount, isTokenid, isScript }

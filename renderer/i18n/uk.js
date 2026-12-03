@@ -6904,3 +6904,254 @@
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {"Upload permanently": "Завантажити назавжди", "Arweave upload cost": "Вартість завантаження в Arweave", "{files} files · {bytes} bytes. Permanent storage may spend funds from this wallet.": "Файлів: {files} · Байтів: {bytes}. За постійне зберігання можуть списатися кошти з цього гаманця.", "Live estimate unavailable": "Поточна оцінка недоступна"});
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {"Save private Arweave wallet backup":"Зберегти резервну копію приватного гаманця Arweave"});
+// 0.20.43: NFTwallet freeze (the shared mint engine) and the mint screen's Recover / choose-a-token actions
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}": "NFTwallet ще випускає або надсилає NFT. Його можна заморозити, коли їх буде завершено.\n\n{list}",
+  "NFTwallet could not be asked about its mints and transfers": "Не вдалося запитати NFTwallet про його випуски й перекази",
+  "{n} collection mints are under way": {
+    "one": "{n} випуск колекції ще триває",
+    "few": "{n} випуски колекцій ще тривають",
+    "many": "{n} випусків колекцій ще тривають",
+    "other": "{n} випуску колекцій ще тривають"
+  },
+  "{n} NFT transfers sent in the last hour are not confirmed yet": {
+    "one": "{n} переказ NFT, надісланий за останню годину, ще не підтверджено",
+    "few": "{n} перекази NFT, надіслані за останню годину, ще не підтверджено",
+    "many": "{n} переказів NFT, надісланих за останню годину, ще не підтверджено",
+    "other": "{n} переказу NFT, надісланих за останню годину, ще не підтверджено"
+  },
+  "{n} distributions are under way": {
+    "one": "{n} розсилка ще триває",
+    "few": "{n} розсилки ще тривають",
+    "many": "{n} розсилок ще тривають",
+    "other": "{n} розсилки ще тривають"
+  },
+  "Use this token": "Використати цей токен",
+  "Recover mint": "Відновити випуск"
+}, { review: [
+  "NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}",
+  "NFTwallet could not be asked about its mints and transfers",
+  "{n} collection mints are under way",
+  "{n} NFT transfers sent in the last hour are not confirmed yet",
+  "{n} distributions are under way",
+  "Use this token",
+  "Recover mint"
+] });
+// 0.20.43 audit: StateNFT pieces held while a mint is under way or NFTwallet is frozen
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "A transfer of edition #{idx} is still being confirmed. Send again once it has settled.": "Переказ примірника #{idx} ще підтверджується. Надішліть знову, коли його буде завершено.",
+  "A transfer of a piece of this collection is still being confirmed. Send again once it has settled.": "Переказ одного з примірників цієї колекції ще підтверджується. Надішліть знову, коли його буде завершено.",
+  "NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.": "NFTwallet заморожено: жоден NFT колекції StateNFT не залишить гаманець, доки його не розморожять на вкладці «Застосунки». Нічого не надіслано.",
+  "This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent.": "Ця колекція ще випускається: жоден її примірник не може залишити гаманець до завершення випуску. Нічого не надіслано."
+}, { review: [
+  "A transfer of edition #{idx} is still being confirmed. Send again once it has settled.",
+  "A transfer of a piece of this collection is still being confirmed. Send again once it has settled.",
+  "NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.",
+  "This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent."
+] });
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "a transfer of edition #{idx} is still being confirmed: send again once it has settled": "переказ примірника #{idx} ще підтверджується: надішліть знову, коли його буде завершено",
+  "a transfer of a piece of this collection is still being confirmed: send again once it has settled": "переказ одного з примірників цієї колекції ще підтверджується: надішліть знову, коли його буде завершено"
+}, { review: [
+  "a transfer of edition #{idx} is still being confirmed: send again once it has settled",
+  "a transfer of a piece of this collection is still being confirmed: send again once it has settled"
+] });
+// 0.20.43 re-audit: "Release edition #k" for a reservation whose coin left the wallet
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Release edition #{k}": "Звільнити примірник #{k}",
+  "Release": "Звільнити",
+  "Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate.": "Примірник #{k} було зарезервовано на монеті, яка залишила цей гаманець. Звільняйте його, лише якщо впевнені, що цю монету ніколи не було запечатано номером #{k}, наприклад тому що її надіслали з гаманця як непозначену одиницю. Якщо її було запечатано, повторний випуск #{k} створить постійний дублікат."
+}, { review: [
+  "Release edition #{k}",
+  "Release",
+  "Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate."
+] });
+// 0.20.43 live run (finding C) and its audit: a create the network did not accept; Mint again kills it by consensus first
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The network did not accept this collection's creation: nothing was minted. Its coins were never spent.": "Мережа не прийняла створення цієї колекції: нічого не випущено. Її монети так і не були витрачені.",
+  "Mint again": "Випустити знову",
+  "The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted.": "Перше створення більше не може бути здобуте (монету, яку воно витрачає, уже витрачено в ланцюжку): нічого не випущено.",
+  "The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.": "Перше створення робиться неможливим для здобуття: натисніть «Випустити знову», коли його транзакція матиме {n} підтвердження.",
+  "The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.": "Перше створення більше не може бути здобуте: монету, яку воно витрачає, витрачено в ланцюжку вже {n} блоки тому. «Випустити знову» надсилає одне нове створення для цього завдання. Якщо токен від першого створення є в цьому гаманці, «Випустити знову» буде відхилено, і його забере «Відновити випуск».",
+  "Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.": "«Випустити знову» спершу робить перше створення неможливим для здобуття: окремою транзакцією монета першого створення {coin} надсилається назад на вашу власну адресу {address}. На цьому кроці нічого не випускається. Коли ця транзакція матиме {n} підтвердження, а токен від першого створення так і не з’явиться, натисніть «Випустити знову» ще раз: буде надіслано одне нове створення для цього завдання.",
+  "A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.": "У цьому гаманці є токен, який може бути від першого створення, тому нічого не випускається знову. Скористайтеся ним нижче або скористайтеся «Відновити випуск».",
+  "NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.": "NFTwallet заморожено: з нього нічого не надсилається, доки його не розморозять на вкладці «Застосунки». Нічого не надіслано.",
+  "The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes).": "Вузол не відповів: витрату монети {coin} могло бути надіслано. «Випустити знову» чекає, доки її підтвердять або вона спливе (30 хвилин)."
+}, { review: [
+  "The network did not accept this collection's creation: nothing was minted. Its coins were never spent.",
+  "Mint again",
+  "The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted.",
+  "The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.",
+  "The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.",
+  "Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.",
+  "A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.",
+  "NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.",
+  "The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes)."
+] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Outcome unknown": "Результат невідомий",
+  "Review pending mint": "Перевірити випуск",
+  "Clear record": "Зняти блокування",
+  "Clear the pending record for {name}? The original mint could still confirm. Minting again could create a duplicate.": "Зняти блокування випуску «{name}»? Перший випуск ще може підтвердитися. Повторний випуск може створити дублікат.",
+  "The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.": "Результат випуску ще невідомий. Через 20 блоків запис можна перевірити та зняти блокування в історії випуску.",
+  "A matching token is in this wallet. Check its token ID before minting again: {token}": "У гаманці є відповідний токен. Перед повторним випуском перевірте його ID: {token}",
+  "This mint is no longer pending.": "Цей випуск більше не очікує підтвердження.",
+  "Could not read the wallet's tokens. Nothing was minted again.": "Не вдалося прочитати список токенів гаманця. Повторного випуску не було.",
+  "Could not read the chain tip. Nothing was minted again.": "Не вдалося отримати висоту ланцюга. Повторного випуску не було.",
+  "Could not verify the reserved coin. The edition is still reserved.": "Не вдалося перевірити зарезервовану монету. Примірник залишається зарезервованим."
+}, { review: [
+  "Outcome unknown",
+  "Review pending mint",
+  "Clear record",
+  "Clear the pending record for {name}? The original mint could still confirm. Minting again could create a duplicate.",
+  "The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.",
+  "A matching token is in this wallet. Check its token ID before minting again: {token}",
+  "This mint is no longer pending.",
+  "Could not read the wallet's tokens. Nothing was minted again.",
+  "Could not read the chain tip. Nothing was minted again.",
+  "Could not verify the reserved coin. The edition is still reserved."
+] });
+
+// Atelier Studio and shared hosting management.
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Single NFT": "Окремий NFT",
+  "Custom token": "Власний токен",
+  "Studio": "Студія",
+  "Draft": "Чернетка",
+  "Discard draft": "Видалити чернетку",
+  "Discard this draft?": "Видалити цю чернетку?",
+  "Generative": "Генеративне мистецтво",
+  "Photo Cartoon": "Фото в малюнок",
+  "Hosting destinations": "Місця розміщення",
+  "The art room is unavailable.": "Художній редактор недоступний.",
+  "Metadata {n} B · image room {room} B": "Метадані {n} Б · Для зображення {room} Б",
+  "Plate room": "Редактор аркуша",
+  "Rotate": "Поворот",
+  "Crop": "Кадрування",
+  "Tone": "Тон",
+  "Apply": "Застосувати",
+  "Traits": "Ознаки",
+  "Custom fields": "Власні поля",
+  "Value": "Значення",
+  "Add trait": "Додати ознаку",
+  "Add field": "Додати поле",
+  "Choose one file per plate in edition order.": "Виберіть по файлу для кожного аркуша за порядком випуску.",
+  "The upload batch is too large.": "Набір файлів завеликий.",
+  "Add a hosting destination first.": "Спершу додайте місце розміщення.",
+  "All plates need the same image format.": "Усі аркуші мають бути в одному форматі зображення.",
+  "Plate {n}": "Аркуш {n}",
+  "Choose image": "Вибрати зображення",
+  "Image mode": "Режим зображення",
+  "Hosted URLs": "Посилання на хостингу",
+  "Embed on-chain": "Вбудувати в блокчейн",
+  "Editions": "Кількість примірників",
+  "Extension": "Розширення файлу",
+  "Upload plates in edition order": "Завантажити аркуші за порядком випуску",
+  "Restore uploaded base URL": "Відновити базову URL-адресу завантаження",
+  "Preview plates": "Переглянути аркуші",
+  "Enter an HTTPS base URL.": "Введіть базову HTTPS-адресу.",
+  "Automatic web validation": "Автоматична вебперевірка",
+  "Artist / owner": "Автор / власник",
+  "Artwork URL": "URL твору",
+  "Icon URL": "URL піктограми",
+  "External URL": "Зовнішня URL-адреса",
+  "Web-validation URL": "URL вебперевірки",
+  "Host artwork": "Розмістити твір",
+  "Host icon": "Розмістити піктограму",
+  "Host full-resolution artwork": "Розмістити оригінал твору",
+  "The upload exceeds 60 MB.": "Файл перевищує 60 МБ.",
+  "Artwork": "Твір",
+  "Clear artwork": "Прибрати твір",
+  "Choose artwork": "Вибрати твір",
+  "Choose icon": "Вибрати піктограму",
+  "Signed record": "Підписаний запис",
+  "Save draft": "Зберегти чернетку",
+  "Draft saved": "Чернетку збережено",
+  "Mint job {n} queued": "Випуск {n} додано до черги",
+  "Mint submitted": "Випуск надіслано",
+  "Icon removed to fit": "Піктограму прибрано через розмір",
+  "Icon resized to fit": "Розмір піктограми зменшено",
+  "Upload endpoint": "Адреса завантаження",
+  "Public URL prefix": "Префікс публічної URL-адреси",
+  "Username": "Ім’я користувача",
+  "Host": "Сервер",
+  "Port": "Порт",
+  "Authentication": "Автентифікація",
+  "Remote directory": "Каталог на сервері",
+  "API URL": "Адреса API",
+  "Gateway": "Шлюз",
+  "Repository owner": "Власник репозиторію",
+  "Repository": "Репозиторій",
+  "Branch": "Гілка",
+  "Access token": "Токен доступу",
+  "Pinata JWT": "JWT для Pinata",
+  "Serving mode": "Режим роздачі",
+  "Pages URL prefix": "Префікс URL для Pages",
+  "Arweave wallet JWK": "JWK гаманця Arweave",
+  "Add destination": "Додати місце розміщення",
+  "Make default": "Зробити основним",
+  "Test": "Перевірити",
+  "Keets is ready": "Keets готовий",
+  "Uploaded and verified": "Завантажено й перевірено",
+  "Turbo receipt received": "Отримано квитанцію Turbo",
+  "Uploaded. Public URL verification is pending.": "Завантажено. Очікується перевірка публічного URL.",
+  "Delete this hosting destination?": "Вилучити це місце розміщення?",
+  "Edit destination": "Змінити місце розміщення",
+  "Provider": "Сервіс",
+  "Saved credential": "Дані збережено",
+  "Back up wallet": "Створити копію гаманця",
+  "Wallet backup saved": "Копію гаманця збережено",
+  "Generate wallet": "Створити гаманець",
+  "File path template": "Шаблон шляху до файлу",
+  "Directory template": "Шаблон каталогу",
+  "Pin uploaded content": "Закріплювати завантажені дані",
+  "Quantity": "Кількість",
+  "These plates were uploaded elsewhere. Check the base URL before minting.": "Ці аркуші завантажено в іншому місці. Перед випуском перевірте базову URL-адресу.",
+  "Check status": "Перевірити стан",
+  "Mint this signed record?": "Випустити цей підписаний запис?"
+});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {"Remove saved credential":"Вилучити збережені дані","Save and test":"Зберегти й перевірити"});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {"Metadata size":"Розмір метаданих"});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Unknown Studio lane.": "Невідомий розділ студії.",
+  "Invalid Studio draft.": "Некоректна чернетка студії.",
+  "Invalid Studio draft entries.": "Некоректні записи в чернетці.",
+  "Invalid Studio draft field.": "Некоректне поле чернетки.",
+  "Studio draft field is too large.": "Поле чернетки завелике.",
+  "Invalid Studio artwork draft.": "Некоректна чернетка твору.",
+  "Invalid Studio draft attributes.": "Некоректні атрибути чернетки.",
+  "Invalid Studio edition traits.": "Некоректні ознаки примірника.",
+  "The draft changed. Reopen it to continue.": "Чернетка змінилася. Відкрийте її знову.",
+  "Choose 2 to 20 plates in edition order.": "Виберіть від 2 до 20 аркушів за порядком випуску.",
+  "Choose one image format for this edition.": "Виберіть єдиний формат зображень для накладу.",
+  "Invalid artwork upload.": "Некоректний файл твору.",
+  "Choose a file with an extension.": "Виберіть файл із розширенням.",
+  "Choose a stable hosting destination for automatic web validation.": "Для автоматичної вебперевірки виберіть хостинг із постійною адресою.",
+  "The validation destination changed.": "Місце розміщення перевірки змінилося.",
+  "A mint is already under review or the selection changed.": "Випуск уже перевіряється або вибір змінився.",
+  "Save the current draft before minting.": "Перед випуском збережіть поточну чернетку.",
+  "Invalid prepared wallet icon.": "Підготовлена піктограма гаманця некоректна.",
+  "Invalid prepared edition artwork.": "Підготовлене зображення примірника некоректне.",
+  "Enter a valid artwork name.": "Введіть коректну назву твору.",
+  "Check the collection description and edition count.": "Перевірте опис колекції та кількість примірників.",
+  "Hosted plates need an HTTPS base URL and a file extension.": "Для аркушів на хостингу потрібні базова HTTPS-адреса та розширення файлу.",
+  "Choose 1 to 1000 NFT editions.": "Вкажіть від 1 до 1000 примірників NFT.",
+  "The draft changed while the mint was being reviewed.": "Чернетка змінилася під час перевірки випуску.",
+  "Choose a unique custom field name.": "Укажіть унікальну назву додаткового поля.",
+  "The signed metadata uses {bytes} bytes. The limit is {limit}.": "Підписані метадані займають {bytes} Б. Межа — {limit}.",
+  "Choose artwork for plate {n}.": "Виберіть зображення для аркуша {n}.",
+  "Plate {n} uses {bytes} bytes. The signed record leaves {room} bytes.": "Аркуш {n} займає {bytes} Б. У підписаному записі залишилося {room} Б.",
+  "The signed artwork and metadata use {bytes} bytes. The limit is {limit}.": "Твір і метадані з підписом займають {bytes} Б. Межа — {limit}.",
+  "Choose an image smaller than 24 MB.": "Виберіть зображення менше за 24 МБ.",
+  "The SVG file is too large.": "Файл SVG завеликий.",
+  "Choose a drawing without document declarations.": "Виберіть малюнок без оголошення типу документа.",
+  "Invalid SVG drawing.": "Некоректний малюнок SVG.",
+  "The SVG drawing exceeds the plate room.": "Малюнок SVG не вміщується на аркуші.",
+  "The image could not be fitted into the artwork budget.": "Не вдалося зменшити зображення до допустимого розміру.",
+  "Could not read the artwork.": "Не вдалося прочитати твір.",
+  "Could not fit the edited plate.": "Відредагований аркуш не вміщується."
+});

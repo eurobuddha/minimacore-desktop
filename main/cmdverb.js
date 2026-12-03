@@ -223,7 +223,13 @@ function oneCommand(command) {
 const UNSAFE = "This command holds \";\", a line break or a NUL character. The node runs what follows a \";\" as another command: send the commands one at a time. Nothing was sent.";
 let refusedListener = () => {};
 function refuse(source, command) {
-  if (!/[;\r\n\u0000]/.test(String(command))) return "";
+  // 0.20.43: a command that moves funds or keys, or builds commands of its own, naming a parameter twice (the node keeps the
+  // LAST: "tokencreate amount:1 amount:2" mints 2), from every caller; the Terminal's seedgate refused it for some already
+  if (!/[;\r\n\u0000]/.test(String(command))) {
+    const twice = parts(command).flatMap(p => verbs(p).some(v => SENSITIVE.test(v) || BUILDERS.test(v)) ? repeated(p) : []);
+    // a text the node reads otherwise than it looks is refused for that, the more basic reason (its names may not be what they seem)
+    return twice.length ? unclear(command) || "This command names " + twice.join(", ") + " more than once (the node would use only the last). Write each once. Nothing was run." : "";
+  }
   try { console.error("[security] refused a node command from " + (source || "the wallet or Terminal") + " holding \";\", a line break or NUL: " + JSON.stringify(String(command))); } catch (e) {}
   try { refusedListener(source || "", String(command)); } catch (e) {}
   return UNSAFE;

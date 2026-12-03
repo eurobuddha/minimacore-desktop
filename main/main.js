@@ -494,6 +494,8 @@ const freeze = require("./freeze").create({
     // Future Cash Next: frozen, it makes no pass and holds no store open; never while a collect or a sweep is under way
     futurecash: { start: whenRunning(() => futurecash.start()), stop: () => futurecash.stop(), blockers: async () => require("./freeze").futurecashBlockers(await Promise.resolve().then(fcWork).catch(() => null)) },
     chat: { start: whenRunning(() => { if (node.keetsEnabled()) chat.startLoop(); }), stop: () => chat.stopLoop() },
+    // NFTwallet: frozen, its mint engine does not tick (the timer below); never while a mint, a transfer or a distribution is under way
+    nftwallet: { blockers: async () => require("./freeze").nftwalletBlockers(await require("./nftjobs").activeWork().catch(() => null)) },
     // The hold a wallet replacement uses; by the time start runs it is no longer in the frozen list. gate: before what is
     // in flight is read, nothing new can start (AtomiX and PandaPools held with their engines up; the Exchange takes no new command).
     dexicon: { gate: async () => { dexicon.gate(); await Promise.all([atomix.hold(), pandapools.hold()]); }, start: () => node.onEnginesRelease(), stop: () => node.onEnginesHold() }
@@ -787,7 +789,8 @@ ipcMain.handle("mcd:shopAddShop", (_e, cfg) => shop.addShop(cfg));
 ipcMain.handle("mcd:shopRemoveAdded", (_e, shopId, vendorPublicId) => shop.removeAddedShop(shopId, vendorPublicId));
 ipcMain.handle("mcd:shopEnquire", (_e, cfg, text) => { requireRunning(); return shop.enquire(cfg, text); });
 ipcMain.handle("mcd:shopNftState", (_e, ref) => shopDeliver.state(ref));
-ipcMain.handle("mcd:shopNftSend", (_e, ref, key) => { requireRunning(); if (freeze.isFrozen("minimall") || freeze.isFrozen("nftwallet") || node.walletCheck?.held) throw new Error("miniMall is stopped. Nothing was sent."); return shopDeliver.deliver(ref, key); });
+// NFTwallet frozen: a StateNFT piece is refused by main/nftwallet.js move itself (it says so); a plain NFT (shop.sendPayment) still goes
+ipcMain.handle("mcd:shopNftSend", (_e, ref, key) => { requireRunning(); if (freeze.isFrozen("minimall") || node.walletCheck?.held) throw new Error("miniMall is stopped. Nothing was sent."); return shopDeliver.deliver(ref, key); });
 ipcMain.handle("mcd:shopNftNotSent", (_e, ref, key) => shopDeliver.notSent(ref, key));
 ipcMain.handle("mcd:shopNftWasSent", (_e, ref, key) => shopDeliver.wasSent(ref, key));
 ipcMain.handle("mcd:shopNftRecordFirst", (_e, ref, choose) => { requireRunning(); return shopDeliver.recordFirst(ref, choose === true); });   // P3: the evidence, or the vendor's choice
@@ -924,10 +927,12 @@ shop.emitter.on("update", () => { if (win && !win.isDestroyed()) win.webContents
 shopDeliver.setDeps({ send: (...a) => shop.sendPayment(...a), validAddress: (a) => shop.looksLikeMinimaAddress(a), advance: (ref, st) => shop.advanceStatus(ref, st),
   cmd: (c) => webwallet.checkedCommand(c), myId: async () => { await shop.init(); return (shop.myIdentity() || {}).publicId || ""; },
   list: () => require("./nftwallet").list(), transfer: (c, to, id) => require("./nftwallet").transfer(c, to, id), identity: () => require("./nftjobs").identity(),
-  changed: () => { if (win && !win.isDestroyed()) win.webContents.send("mcd:shop"); }, log: (m) => node.log("[app] " + m) });
+  changed: () => { if (win && !win.isDestroyed()) win.webContents.send("mcd:shop"); }, log: (m) => node.log("[app] " + m), nftFrozen: () => freeze.isFrozen("nftwallet") });
+require("./nftwallet").setFrozenCheck(() => freeze.isFrozen("nftwallet"));
 // Every new block, as the phone Inbox checks each block (0.20.42): on a quiet chain a scan changes nothing and emits no "update", so an order
 // still settling, or a sent coin waiting to leave the wallet, was never looked at again. Debounced; the sweep itself never runs twice at once.
-const deliverOk = () => node.state === "running" && !freeze.isFrozen("minimall") && !freeze.isFrozen("nftwallet") && !node.walletCheck?.held;
+// 0.20.43: an NFTwallet freeze holds StateNFT pieces only (shopDeliver nftFrozen, and main/nftwallet.js move itself); plain NFTs go on
+const deliverOk = () => node.state === "running" && !freeze.isFrozen("minimall") && !node.walletCheck?.held;
 const deliverOnBlock = shopDeliver.blockTicker(deliverOk, 3000);
 node.on("status", (s) => { if (s.state === "running") deliverOnBlock(s.health && s.health.block); });
 // A transfer or payment the NFTwallet journal recorded as built may have left its txn in the node when the app stopped mid-way: deleted once the
@@ -937,7 +942,7 @@ node.on("status", (s) => { if (s.state !== "running") { orphansCleaned = false; 
 let deliverTimer = null;
 shop.emitter.on("update", () => {
   if (deliverTimer) return;
-  deliverTimer = setTimeout(() => { deliverTimer = null; if (node.state === "running" && !freeze.isFrozen("minimall") && !freeze.isFrozen("nftwallet") && !node.walletCheck?.held) shopDeliver.sweep().catch(() => {}); }, 3000);
+  deliverTimer = setTimeout(() => { deliverTimer = null; if (node.state === "running" && !freeze.isFrozen("minimall") && !node.walletCheck?.held) shopDeliver.sweep().catch(() => {}); }, 3000);
 });
 shop.emitter.on("incoming", (info) => {
   try {
@@ -1192,12 +1197,13 @@ const hosting = require("./hosting").createHosting({
 });
 for (const appId of ["atelier", "salon"]) {
   const operations=["list", "save", "remove", "setDefault", "test", "putFile", "putSequence"];
-  if(appId==="atelier") operations.push("backupWallet");
+  if(appId==="atelier") operations.push("backupWallet");else operations.push("nostrIdentity");
   for (const operation of operations) {
     ipcMain.handle("mcd:" + appId + ":hosting:" + operation, (event, ...args) => {
       if (flavor.id !== "pandamonium" || !win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
         throw new Error("Hosting requires the Pandamonium window.");
       requireRunning();
+      if(freeze.isFrozen(appId) || node.walletCheck?.held) throw Error("Hosting is paused while this app or wallet is unavailable.");
       return hosting[operation](appId, ...args);
     });
   }
@@ -1216,6 +1222,38 @@ for (const operation of ["status", "mint", "recover"]) {
     return nftJobs[operation](...args);
   });
 }
+function studioActive() {
+  requireRunning();
+  if(freeze.isFrozen("atelier") || freeze.isFrozen("nftwallet") || node.walletCheck?.held) throw Error("Atelier is paused while this wallet is unavailable.");
+}
+const atelierStudio=require("./atelier-studio").createStudio({jobs:require("./nftjobs"),hosting,active:studioActive,
+  async review(details) {
+    const recovery=details.kind==="recovery";
+    const lines=[details.name];
+    if(!recovery) {
+      lines.push(lang.t(details.kind==="NFT"?"Single NFT":details.kind==="Token"?"Custom token":"Collection"),lang.t("Quantity")+" "+details.amount);
+      lines.push(lang.t("Metadata size")+" "+details.metadataBytes+" B");
+      if(details.iconRemoved)lines.push(lang.t("Icon removed to fit"));
+      lines.push(lang.t("Wallet")+" "+details.walletId);
+      if(details.kind==="Token")lines.push(lang.t("Decimals")+" "+details.decimals,details.ticker);
+      if(details.foreign)lines.push(lang.t("These plates were uploaded elsewhere. Check the base URL before minting."));
+      lines.push(details.base,details.external,details.webvalidate);
+    }
+    const result=await dialog.showMessageBox(win,{type:"question",noLink:true,buttons:[lang.t("Cancel"),recovery?lang.t("Check status"):lang.t("Mint")],defaultId:0,cancelId:0,
+      message:recovery?lang.t("Review pending mint"):lang.t("Mint this signed record?"),detail:lines.filter(Boolean).join("\n")});
+    return result.response===1;
+  }
+});
+require("./nftjobs").setValidationUploader(atelierStudio.validationUpload);
+for(const op of ["read","save","upload","uploadAsset","mint","recover"]) {
+  ipcMain.handle("mcd:atelierStudio:"+op,(event,walletId,...args)=>{
+    if(flavor.id!=="pandamonium" || !win || event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame)
+      throw Error("Studio requires the Pandamonium window.");
+    if(typeof walletId!=="string" || !/^0x[0-9a-f]{64}$/i.test(walletId))throw Error("Select the active wallet.");
+    studioActive();return atelierStudio[op](walletId,...args);
+  });
+}
+
 const nftCoins = require("./nftcoins");
 for (const operation of ["coins", "pay", "distribute"]) {
   ipcMain.handle("mcd:nftCoins:" + operation, (_event, ...args) => {

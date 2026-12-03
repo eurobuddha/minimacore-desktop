@@ -6891,3 +6891,245 @@
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {"Upload permanently": "永久上传", "Arweave upload cost": "Arweave 上传费用", "{files} files · {bytes} bytes. Permanent storage may spend funds from this wallet.": "{files} 个文件 · {bytes} 字节。永久存储可能会从此钱包扣费。", "Live estimate unavailable": "无法获取实时报价"});
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {"Save private Arweave wallet backup":"保存 Arweave 私密钱包备份"});
+// 0.20.43: NFTwallet freeze (the shared mint engine) and the mint screen's Recover / choose-a-token actions
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}": "NFTwallet 仍在铸造或发送 NFT。待其完成后即可冻结。\n\n{list}",
+  "NFTwallet could not be asked about its mints and transfers": "无法向 NFTwallet 查询其铸造和转移情况",
+  "{n} collection mints are under way": {
+    "other": "{n} 个收藏集正在铸造中"
+  },
+  "{n} NFT transfers sent in the last hour are not confirmed yet": {
+    "other": "过去一小时内发送的 {n} 笔 NFT 转移尚未确认"
+  },
+  "{n} distributions are under way": {
+    "other": "{n} 项分发正在进行中"
+  },
+  "Use this token": "使用此代币",
+  "Recover mint": "恢复铸造"
+}, { review: [
+  "NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}",
+  "NFTwallet could not be asked about its mints and transfers",
+  "{n} collection mints are under way",
+  "{n} NFT transfers sent in the last hour are not confirmed yet",
+  "{n} distributions are under way",
+  "Use this token",
+  "Recover mint"
+] });
+// 0.20.43 audit: StateNFT pieces held while a mint is under way or NFTwallet is frozen
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "A transfer of edition #{idx} is still being confirmed. Send again once it has settled.": "第 #{idx} 版的转移仍在确认中。待其完成后再发送。",
+  "A transfer of a piece of this collection is still being confirmed. Send again once it has settled.": "此收藏集中一件作品的转移仍在确认中。待其完成后再发送。",
+  "NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.": "NFTwallet 已冻结：在“应用”标签页解冻之前，StateNFT 收藏集的任何 NFT 都不会离开钱包。未发送任何内容。",
+  "This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent.": "此收藏集仍在铸造中：铸造完成之前，其任何版本都不能离开钱包。未发送任何内容。"
+}, { review: [
+  "A transfer of edition #{idx} is still being confirmed. Send again once it has settled.",
+  "A transfer of a piece of this collection is still being confirmed. Send again once it has settled.",
+  "NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.",
+  "This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent."
+] });
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "a transfer of edition #{idx} is still being confirmed: send again once it has settled": "第 #{idx} 版的转移仍在确认中：待其完成后再发送",
+  "a transfer of a piece of this collection is still being confirmed: send again once it has settled": "此收藏集中一件作品的转移仍在确认中：待其完成后再发送"
+}, { review: [
+  "a transfer of edition #{idx} is still being confirmed: send again once it has settled",
+  "a transfer of a piece of this collection is still being confirmed: send again once it has settled"
+] });
+// 0.20.43 re-audit: "Release edition #k" for a reservation whose coin left the wallet
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Release edition #{k}": "释放第 #{k} 版",
+  "Release": "释放",
+  "Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate.": "第 #{k} 版被预留在一枚已离开此钱包的币上。只有在你确定该币从未以 #{k} 封印时才释放它，例如它是作为未盖印的单位从钱包发出的。如果它已被封印，再次铸造 #{k} 会产生永久的重复。"
+}, { review: [
+  "Release edition #{k}",
+  "Release",
+  "Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate."
+] });
+// 0.20.43 live run (finding C) and its audit: a create the network did not accept; Mint again kills it by consensus first
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The network did not accept this collection's creation: nothing was minted. Its coins were never spent.": "网络没有接受此收藏系列的创建：没有铸造任何内容。它的币从未被花费。",
+  "Mint again": "再次铸造",
+  "The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted.": "第一次创建已无法再被挖出（它要花费的一枚币已在链上被花费）：没有铸造任何内容。",
+  "The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.": "正在使第一次创建无法被挖出：其交易获得 {n} 个确认后，请再按一次“再次铸造”。",
+  "The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.": "第一次创建已无法再被挖出：它要花费的一枚币已在链上被花费了 {n} 个区块。“再次铸造”会为此任务发送一次新的创建。如果钱包中有来自第一次创建的代币，“再次铸造”会被拒绝，由“恢复铸造”接管它。",
+  "Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.": "“再次铸造”会先让第一次创建无法被挖出：它在一笔单独的交易中把第一次创建的币 {coin} 发回你自己的地址 {address}。此步骤不会铸造任何内容。该交易获得 {n} 个确认、且没有出现来自第一次创建的代币之后，请再按一次“再次铸造”：它会为此任务发送一次新的创建。",
+  "A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.": "钱包中有一个可能来自第一次创建的代币，因此不会再次铸造。请在下方使用它，或使用“恢复铸造”。",
+  "NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.": "NFTwallet 已冻结：在“应用”标签页解冻之前，不会从它发送任何内容。未发送任何内容。",
+  "The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes).": "节点没有回应：花费币 {coin} 的交易可能已经发出。“再次铸造”会等待它确认或失效（30 分钟）。"
+}, { review: [
+  "The network did not accept this collection's creation: nothing was minted. Its coins were never spent.",
+  "Mint again",
+  "The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted.",
+  "The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.",
+  "The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.",
+  "Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.",
+  "A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.",
+  "NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.",
+  "The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes)."
+] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Outcome unknown": "结果未知",
+  "Review pending mint": "查看待确认的铸造",
+  "Clear record": "清除记录",
+  "Clear the pending record for {name}? The original mint could still confirm. Minting again could create a duplicate.": "清除 {name} 的待确认记录？原来的铸造仍有可能确认，再次铸造可能产生重复代币。",
+  "The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.": "铸造结果仍未确定。经过 20 个区块后，你可以在铸造记录中查看并清除这条记录。",
+  "A matching token is in this wallet. Check its token ID before minting again: {token}": "钱包中已有匹配的代币。再次铸造前请核对其代币 ID：{token}",
+  "This mint is no longer pending.": "这条铸造记录已不再等待确认。",
+  "Could not read the wallet's tokens. Nothing was minted again.": "无法读取钱包中的代币。未再次铸造。",
+  "Could not read the chain tip. Nothing was minted again.": "无法读取当前区块高度。未再次铸造。",
+  "Could not verify the reserved coin. The edition is still reserved.": "无法核实预留的币。该版次仍保持预留。"
+}, { review: [
+  "Outcome unknown",
+  "Review pending mint",
+  "Clear record",
+  "Clear the pending record for {name}? The original mint could still confirm. Minting again could create a duplicate.",
+  "The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.",
+  "A matching token is in this wallet. Check its token ID before minting again: {token}",
+  "This mint is no longer pending.",
+  "Could not read the wallet's tokens. Nothing was minted again.",
+  "Could not read the chain tip. Nothing was minted again.",
+  "Could not verify the reserved coin. The edition is still reserved."
+] });
+
+// Atelier Studio and shared hosting management.
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Single NFT": "单枚 NFT",
+  "Custom token": "自定义代币",
+  "Studio": "工作室",
+  "Draft": "草稿",
+  "Discard draft": "丢弃草稿",
+  "Discard this draft?": "丢弃此草稿？",
+  "Generative": "生成艺术",
+  "Photo Cartoon": "照片漫画",
+  "Hosting destinations": "托管目的地",
+  "The art room is unavailable.": "艺术编辑室不可用。",
+  "Metadata {n} B · image room {room} B": "元数据 {n} 字节 · 图像可用 {room} 字节",
+  "Plate room": "图版编辑室",
+  "Rotate": "旋转",
+  "Crop": "裁切",
+  "Tone": "色调",
+  "Apply": "应用",
+  "Traits": "特征",
+  "Custom fields": "自定义字段",
+  "Value": "值",
+  "Add trait": "添加特征",
+  "Add field": "添加字段",
+  "Choose one file per plate in edition order.": "请按版次顺序为每张图版选择一个文件。",
+  "The upload batch is too large.": "本批上传文件过大。",
+  "Add a hosting destination first.": "请先添加托管目的地。",
+  "All plates need the same image format.": "所有图版必须使用相同的图像格式。",
+  "Plate {n}": "图版 {n}",
+  "Choose image": "选择图像",
+  "Image mode": "图像模式",
+  "Hosted URLs": "托管网址",
+  "Embed on-chain": "嵌入链上",
+  "Editions": "版数",
+  "Extension": "扩展名",
+  "Upload plates in edition order": "按版次顺序上传图版",
+  "Restore uploaded base URL": "恢复上传后的基础网址",
+  "Preview plates": "预览图版",
+  "Enter an HTTPS base URL.": "请输入 HTTPS 基础网址。",
+  "Automatic web validation": "自动网络验证",
+  "Artist / owner": "艺术家 / 所有者",
+  "Artwork URL": "作品网址",
+  "Icon URL": "图标网址",
+  "External URL": "外部网址",
+  "Web-validation URL": "网络验证网址",
+  "Host artwork": "托管作品",
+  "Host icon": "托管图标",
+  "Host full-resolution artwork": "托管全分辨率作品",
+  "The upload exceeds 60 MB.": "上传文件超过 60 MB。",
+  "Artwork": "作品",
+  "Clear artwork": "清除作品",
+  "Choose artwork": "选择作品",
+  "Choose icon": "选择图标",
+  "Signed record": "已签名记录",
+  "Save draft": "保存草稿",
+  "Draft saved": "草稿已保存",
+  "Mint job {n} queued": "铸造任务 {n} 已排队",
+  "Mint submitted": "已提交铸造",
+  "Icon removed to fit": "已移除图标以符合限制",
+  "Icon resized to fit": "已调整图标大小",
+  "Upload endpoint": "上传端点",
+  "Public URL prefix": "公共网址前缀",
+  "Username": "用户名",
+  "Host": "主机",
+  "Port": "端口",
+  "Authentication": "身份验证",
+  "Remote directory": "远程目录",
+  "API URL": "API 地址",
+  "Gateway": "网关",
+  "Repository owner": "仓库所有者",
+  "Repository": "仓库",
+  "Branch": "分支",
+  "Access token": "访问令牌",
+  "Pinata JWT": "Pinata 的 JWT",
+  "Serving mode": "访问方式",
+  "Pages URL prefix": "Pages 网址前缀",
+  "Arweave wallet JWK": "Arweave 钱包 JWK",
+  "Add destination": "添加目的地",
+  "Make default": "设为默认",
+  "Test": "测试",
+  "Keets is ready": "Keets 已就绪",
+  "Uploaded and verified": "已上传并验证",
+  "Turbo receipt received": "已收到 Turbo 回执",
+  "Uploaded. Public URL verification is pending.": "已上传。等待公共网址验证。",
+  "Delete this hosting destination?": "删除此托管目的地？",
+  "Edit destination": "编辑目的地",
+  "Provider": "服务提供方",
+  "Saved credential": "已保存的凭据",
+  "Back up wallet": "备份钱包",
+  "Wallet backup saved": "钱包备份已保存",
+  "Generate wallet": "生成钱包",
+  "File path template": "文件路径模板",
+  "Directory template": "目录模板",
+  "Pin uploaded content": "固定上传内容",
+  "Quantity": "数量",
+  "These plates were uploaded elsewhere. Check the base URL before minting.": "这些图版在其他地方上传。铸造前请检查基础网址。",
+  "Check status": "检查状态",
+  "Mint this signed record?": "铸造此签名记录？"
+});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {"Remove saved credential":"移除已保存的凭据","Save and test":"保存并测试"});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {"Metadata size":"元数据大小"});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Unknown Studio lane.": "未知的工作室类别。",
+  "Invalid Studio draft.": "工作室草稿无效。",
+  "Invalid Studio draft entries.": "工作室草稿条目无效。",
+  "Invalid Studio draft field.": "工作室草稿字段无效。",
+  "Studio draft field is too large.": "工作室草稿字段过大。",
+  "Invalid Studio artwork draft.": "工作室作品草稿无效。",
+  "Invalid Studio draft attributes.": "工作室草稿属性无效。",
+  "Invalid Studio edition traits.": "工作室版次特征无效。",
+  "The draft changed. Reopen it to continue.": "草稿已更改。请重新打开以继续。",
+  "Choose 2 to 20 plates in edition order.": "请按版次顺序选择 2 到 20 张图版。",
+  "Choose one image format for this edition.": "此版次请选择一种图像格式。",
+  "Invalid artwork upload.": "作品上传无效。",
+  "Choose a file with an extension.": "请选择含有扩展名的文件。",
+  "Choose a stable hosting destination for automatic web validation.": "请为自动网络验证选择固定网址的托管目的地。",
+  "The validation destination changed.": "验证目的地已更改。",
+  "A mint is already under review or the selection changed.": "已有铸造正在核对，或选择已更改。",
+  "Save the current draft before minting.": "请先保存当前草稿再铸造。",
+  "Invalid prepared wallet icon.": "准备好的钱包图标无效。",
+  "Invalid prepared edition artwork.": "准备好的版次作品无效。",
+  "Enter a valid artwork name.": "请输入有效的作品名称。",
+  "Check the collection description and edition count.": "请检查收藏描述和版数。",
+  "Hosted plates need an HTTPS base URL and a file extension.": "托管图版需要 HTTPS 基础网址和文件扩展名。",
+  "Choose 1 to 1000 NFT editions.": "请选择 1 到 1000 个 NFT 版次。",
+  "The draft changed while the mint was being reviewed.": "核对铸造时草稿已更改。",
+  "Choose a unique custom field name.": "请为自定义字段选择唯一名称。",
+  "The signed metadata uses {bytes} bytes. The limit is {limit}.": "签名元数据占用 {bytes} 字节。上限为 {limit}。",
+  "Choose artwork for plate {n}.": "请为图版 {n} 选择作品。",
+  "Plate {n} uses {bytes} bytes. The signed record leaves {room} bytes.": "图版 {n} 占用 {bytes} 字节。签名记录剩余 {room} 字节。",
+  "The signed artwork and metadata use {bytes} bytes. The limit is {limit}.": "签名作品和元数据占用 {bytes} 字节。上限为 {limit}。",
+  "Choose an image smaller than 24 MB.": "请选择小于 24 MB 的图像。",
+  "The SVG file is too large.": "SVG 文件过大。",
+  "Choose a drawing without document declarations.": "请选择不含文档声明的绘图。",
+  "Invalid SVG drawing.": "SVG 图像无效。",
+  "The SVG drawing exceeds the plate room.": "SVG 图像超出图版容量。",
+  "The image could not be fitted into the artwork budget.": "图像无法缩小至作品容量限制。",
+  "Could not read the artwork.": "无法读取作品。",
+  "Could not fit the edited plate.": "编辑后的图版超过容量限制。"
+});

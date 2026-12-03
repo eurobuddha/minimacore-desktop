@@ -53,6 +53,9 @@ test("Freeze: every refusal and every reason in its list", async () => {
   for (const w of [null, { ready: false, hasStore: true }, { ready: true, collects: ["a"], queued: ["b"], sweeps: ["c"] }, { ready: true, collects: ["a", "b"], queued: ["c", "d"], sweeps: ["e", "f"] }])
     check(await rejected(fc(w).set("futurecash", true)));
   check(await rejected(freeze.create({ load: () => [], save() {}, engines: { futurecash: { start() {}, stop() {}, blockers: () => new Promise(() => {}) } }, readMs: 30 }).set("futurecash", true)));
+  // NFTwallet (0.20.43): the shared mint engine's refusal and reasons (main/freeze.js nftwalletBlockers)
+  const nft = (w) => freeze.create({ load: () => [], save() {}, engines: { nftwallet: { blockers: async () => freeze.nftwalletBlockers(w) } }, readMs: 30 });
+  for (const w of [null, { mints: 1, sends: 1, distributions: 1 }, { mints: 2, sends: 3, distributions: 5 }]) check(await rejected(nft(w).set("nftwallet", true)));
   for (const c of MS.codes().filter(c => /^(FREEZE|FZ)_/.test(c))) assert.ok(seen.has(c), "never said by main/freeze.js: " + c);
 });
 
@@ -212,7 +215,7 @@ test("the coin guard: every refusal, run through main/reserve.js in front of the
 const TERMINAL_CHECKS = new Set(["MAIN_EMPTY", "MAIN_CONTROL_CHAR", "MAIN_SEND_REPEATED", "MAIN_CMD_REPEATED", "MAIN_OPENS_NODE", "MAIN_UNC_FILE", "MAIN_MDS_ACCEPT", "MAIN_MULTISIG_SPEND", "MAIN_REPLACES_KEYS"]);
 test("ETH Wallet, miniMall, Vestr, Web Wallet, Faucet, Explorer, KeyUses, updates, main.js: each listed sentence is in its file, and is said in each language", async () => {
   const fs = require("fs"), path = require("path"), read = (f) => fs.readFileSync(path.join(__dirname, "..", "main", f), "utf8");
-  const SRC = { EW_: "ethwallet.js", SHOP_: "shop.js", SD_: "shop-deliver.js", VESTR_: "vestr.js", WW_: "webwallet.js", FAUCET_: "faucet.js", EXPLORER_: "explorer.js", KU_: "keyuses.js", UPD_: "updater.js", MAIN_: "main.js", SL_: "shop-listing.js", SS_: "shop-store.js", SG_: "seedgate.js", SC_: "syscheck.js", RPC_: "cmdverb.js", CHAT_: "chat.js", AXRPC_: "atomix.js", MAIL_: "mail.js" };
+  const SRC = { EW_: "ethwallet.js", SHOP_: "shop.js", SD_: "shop-deliver.js", VESTR_: "vestr.js", WW_: "webwallet.js", FAUCET_: "faucet.js", EXPLORER_: "explorer.js", KU_: "keyuses.js", UPD_: "updater.js", MAIN_: "main.js", SL_: "shop-listing.js", SS_: "shop-store.js", SG_: "seedgate.js", SC_: "syscheck.js", RPC_: "cmdverb.js", CHAT_: "chat.js", AXRPC_: "atomix.js", MAIL_: "mail.js", NC_: "nftcoins.js", NJ_: "nftjobs.js" };
   const unq = (s) => s.replace(/\\"/g, '"').replace(/\\'/g, "'").replace(/\\\\/g, "\\");
   let n = 0;
   for (const code of MS.codes()) {
