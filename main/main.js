@@ -36,7 +36,9 @@ dexicon.setConfirm(async (title, detail) => {
   return r.response === 1;
 });
 const dexiconRoom = require("./dexicon-room");
-dexiconRoom.register(require("electron"));   // dxroom://exchange/: the Dexicon page for its hidden, sandboxed frame
+const atelierRoom = require("./atelier-room");
+dexiconRoom.register(require("electron"), [atelierRoom.scheme]);
+atelierRoom.register(require("electron"));
 const ethwallet = require("./ethwallet");
 const shop = require("./shop");
 const shopDeliver = require("./shop-deliver");   // the Inbox's NFT delivery (0.20.42)
