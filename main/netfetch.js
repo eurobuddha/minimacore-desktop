@@ -277,4 +277,69 @@ async function postText(url, body, opts) {
   } finally { if (shared) release(); }
 }
 
-module.exports = { vetHost, connectPin, tokenIcon, fetchJson, postText, isBlockedHost, READ_TIMEOUT_MS };
+/** A bounded binary request for a configured hosting destination. Every hop uses the vetted address.
+ * Credential-bearing requests and all writes terminate at the first response. */
+async function request(method, address, opts={}) {
+  const allowed=["GET","HEAD","MKCOL","POST","PUT"];
+  if (!allowed.includes(method)) throw Error("Unsupported hosting request.");
+  const headers=Object.assign({"User-Agent":"Pandamonium-Desktop"},opts.headers);
+  const authenticated=Object.keys(headers).some(k=>k.toLowerCase()==="authorization");
+  const redirects=method==="GET" && !authenticated ? Math.max(0,Math.min(3,Number(opts.redirects)||0)) : 0;
+  const limit=Math.max(1,Math.min(MAX_BYTES,Number(opts.maxBytes)||65536));
+  const chunks=opts.body==null ? [] : Array.isArray(opts.body) ? opts.body : [opts.body];
+  if (chunks.some(b=>!Buffer.isBuffer(b) && typeof b!=="string")) throw Error("Invalid hosting request data.");
+  const size=chunks.reduce((n,b)=>n+Buffer.byteLength(b),0);
+  if (size>96*1024*1024) throw Error("Hosting upload is too large.");
+  if (chunks.length) headers["Content-Length"]=size;
+  await acquire();
+  try {
+    let next=address;
+    for(let hop=0;;hop++) {
+      let url;
+      try { url=new URL(next); } catch { throw Error("Invalid hosting address."); }
+      if (!["http:","https:"].includes(url.protocol) || url.username || url.password || url.hash) throw Error("Invalid hosting address.");
+      if (authenticated && url.protocol!=="https:") throw Error("Saved hosting credentials require an HTTPS destination.");
+      const response=await new Promise((resolve,reject)=>{
+        let req,finished=false;
+        function stop(err,value) {
+          if (finished) return;
+          finished=true; clearTimeout(timer);
+          if (err) { if (req) req.destroy(); reject(Error(err)); } else resolve(value);
+        }
+        const timer=setTimeout(()=>stop("Hosting request timed out."),45000);
+        vetHost(url.hostname).then(pin=>{
+          if (finished) return;
+          if (!pin) return stop("Hosting address is not publicly reachable.");
+          const client=url.protocol==="https:" ? https : http;
+          // No pooled socket from another lookup. The TLS SNI/Host remains the named host.
+          req=client.request(url,{method,headers,lookup:connectPin(pin),agent:false},res=>{
+            const status=res.statusCode, location=res.headers.location;
+            const result=body=>({status,location,etag:res.headers.etag,body});
+            if (opts.statusOnly || method==="HEAD" || status<200 || status>=300) {
+              stop(null,result(Buffer.alloc(0))); res.destroy(); return;
+            }
+            let length=0; const parts=[];
+            res.on("error",()=>stop("Hosting response failed."));
+            res.on("aborted",()=>stop("Hosting response was interrupted."));
+            res.on("data",b=>{
+              if (opts.sample && b.length) { stop(null,result(b.subarray(0,1))); res.destroy(); return; }
+              length+=b.length;
+              if (length>limit) { stop("Hosting response is too large."); return; }
+              parts.push(b);
+            });
+            res.on("end",()=>stop(null,result(Buffer.concat(parts))));
+          });
+          req.on("error",()=>stop("Hosting connection failed."));
+          req.setTimeout(READ_TIMEOUT_MS,()=>stop("Hosting request timed out."));
+          if (chunks.length<=1) req.end(chunks[0]);
+          else require("node:stream").Readable.from(chunks).pipe(req);
+        }).catch(()=>stop("Hosting connection failed."));
+      });
+      if (!redirects || ![301,302,303,307,308].includes(response.status)) return response;
+      if (hop>=redirects || !response.location) throw Error("Hosting redirect could not be followed.");
+      try { next=new URL(response.location,url).href; } catch { throw Error("Invalid hosting redirect."); }
+    }
+  } finally { release(); }
+}
+
+module.exports = { request, vetHost, connectPin, tokenIcon, fetchJson, postText, isBlockedHost, READ_TIMEOUT_MS };
