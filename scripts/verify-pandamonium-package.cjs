@@ -18,7 +18,8 @@ const sha = bytes => crypto.createHash("sha256").update(bytes).digest("hex");
 
 async function verify(resources) {
   const archive=path.join(resources,"app.asar");
-  const read=name=>asar.extractFile(archive,name);
+  // Git returns slash-separated paths on Windows as well. ASAR walks its header using the host separator.
+  const read=name=>asar.extractFile(archive,path.normalize(name));
   const data=name=>JSON.parse(read(name));
   const installed=data("package.json");
   assert.equal(installed.productName,pkg.flavors.pandamonium.productName);
