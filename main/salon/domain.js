@@ -78,7 +78,7 @@ function projectProfile(source) {
     return row;
   });
   profile.nfts=(Array.isArray(source.nfts)?source.nfts:[]).slice(0,300).filter(plain).filter(x=>TOKEN(x.tokenid) && TOKEN(x.coinid)).map(x=>{
-    const row={}; for (const k of ["tokenid","coinid","coinproof","script","publickey","sig","name","image"]) row[k]=text(x[k],k==="coinproof"?480000:16384);
+    const row={}; for (const k of ["tokenid","coinid","coinproof","script","publickey","sig","name","image"]) row[k]=text(x[k],(k==="sig" || k==="coinproof")?1048576:16384);
     if (Array.isArray(x.editions)) row.editions=x.editions.slice(0,120).filter(plain).filter(e=>typeof e.url==="string" && e.url.length<1024 && remoteUrl(e.url)).map(e=>({url:e.url,caption:text(e.caption,256)}));
     return row;
   });

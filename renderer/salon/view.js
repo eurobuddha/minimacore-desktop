@@ -7,7 +7,7 @@
   const key=k=>'data-key="'+esc(k)+'"';
   const textField=(name,title,value="",attrs="")=>'<label>'+esc(tKey(title))+'<input name="'+esc(name)+'" value="'+esc(value)+'" '+attrs+'></label>';
   const thumb=(src,cls,alt="")=>typeof src==="string" && /^salonmedia:\/\/profile\/[a-f\d]{64}$/.test(src)?'<img class="'+cls+'" src="'+esc(src)+'" alt="'+esc(alt)+'" loading="lazy">':"";
-  const galleryItem=x=>x.type==="image" ? thumb(x.src,"sl-art",x.caption) : x.src && ["video","audio"].includes(x.type)?'<'+x.type+' controls preload="none" src="'+esc(x.src)+'"></'+x.type+'>':"";
+  const galleryItem=x=>x.type==="image" && x.src ? '<button type="button" class="sl-photo" data-sl="zoom" '+key(x.src)+'>'+thumb(x.src,"sl-art",x.caption)+'</button>' : x.type==="audio" && x.src?button("play","Play audio",key(x.src)): x.src && ["video"].includes(x.type)?'<'+x.type+' controls preload="none" src="'+esc(x.src)+'"></'+x.type+'>':"";
   const links=p=>p.links.map(l=>button("link",l.label || l.url,key(l.url))).join("");
   const copy=(v,title)=>v?'<div class="sl-meta"><span>'+esc(tKey(title))+'</span><button data-copy="'+esc(v)+'">'+esc(v)+'</button></div>':"";
   function collection(p,section) {
@@ -63,7 +63,7 @@
   }
   function markup(s) {return '<div class="sl-layout"><nav class="sl-nav"><img src="icons/salon.svg" alt=""><h1>'+esc(tKey("The Salon"))+'</h1>'+[["feed","Feed"],["discover","Discover"],["home","My Salon"],["messages","Messages"],["settings","Settings"]].filter(([k])=>k!=="messages" || typeof SalonMoney==="object").map(([k,v])=>button(k,v,s.screen===k?'aria-current="page"':"")).join("")+'</nav><main class="sl-content" aria-busy="'+!!s.loading+'">'+body(s)+'<p class="sl-status" role="status">'+esc(s.message || (s.loading?tKey("Loading…"):""))+'</p></main>'+aside(s)+'</div>';}
   let active=null;
-  function leave(){if(active){active.child?.close();clearInterval(active.timer);active.host.onclick=active.host.onsubmit=active.host.onchange=null;}active=null;}
+  function leave(){if(active){active.child?.close();active.player?.remove();active.modal?.remove();clearInterval(active.timer);active.host.onclick=active.host.onsubmit=active.host.onchange=null;}active=null;}
   function render(host,api,running) {
     if(active?.host===host){if(active.running!==running){leave();}else return;}
     leave();const s=active={host,api,running,screen:"home",hosts:[],seq:0,busy:false,loading:true};
@@ -89,13 +89,32 @@
     host.onclick=e=>{
       const b=e.target.closest("[data-sl]");if(!b || !host.contains(b))return;
       const k=b.dataset.sl,v=b.dataset.key,a=s.account;
+      if(k==="edit" && a && typeof SalonEditor==="object"){
+        s.child=SalonEditor.open(host,{api,account:a,onClose(){s.child?.close();s.child=null;leave();render(host,api,running);}});return;
+      }
       if(k==="hosts" && a && typeof AtelierHosts==="object"){
         s.child=AtelierHosts.open(host,{walletId:a.wallet,app:"salon",onClose(){s.child=null;load("home");}});return;
       }
       if(["home","discover","feed","settings","hosts"].includes(k))return load(k);
       if(k==="refresh")return load(s.screen,true);if(k==="view")return load("view",false,v);
+      if(k==="zoom" || k==="play"){
+        if(!/^salonmedia:\/\/profile\/[a-f0-9]{64}$/.test(v))return;
+        if(k==="play"){
+          s.player?.remove();const bar=document.createElement("div");bar.className="sl-player";const audio=document.createElement("audio");audio.controls=true;audio.src=v;
+          const stop=document.createElement("button");stop.textContent=tKey("Stop");stop.onclick=()=>{audio.pause();bar.remove();};bar.append(audio,stop);host.after(bar);s.player=bar;audio.play().catch(()=>{});return;
+        }
+        s.modal?.remove();const dlg=document.createElement("dialog");dlg.className="sl-media-dialog";
+        const images=Array.from(host.querySelectorAll("[data-sl=zoom]"),b=>b.dataset.key),img=document.createElement("img");let i=images.indexOf(v);img.src=v;
+        const nav=(label,fn)=>{const b=document.createElement("button");b.textContent=tKey(label);b.onclick=fn;return b;};
+        dlg.append(img,nav("Previous",()=>{i=(i-1+images.length)%images.length;img.src=images[i];}),nav("Next",()=>{i=(i+1)%images.length;img.src=images[i];}),nav("Close",()=>dlg.close()));
+        dlg.onclose=()=>dlg.remove();host.after(dlg);s.modal=dlg;dlg.showModal();return;
+      }
       if(!a)return;
       return action(async()=>{
+        if(k==="holding") {
+          const token=s.screen==="view"?s.view.tokenid:a.identity?.tokenid;
+          const result=await api.salon("holding",a.wallet,token,Number(v),true);s.message=tKey(result.reason);draw();
+        }
         if(k==="more"){const r=await api.salon("discover",a.wallet,s.discovery.next);s.discovery={rows:[...s.discovery.rows,...r.rows],next:r.next};draw();}
         if(k==="choose"){await api.salon("choose",a.wallet,v);await load("home");}
         if(k==="default"){await api.slnHosts.setDefault(v);await load("hosts");}

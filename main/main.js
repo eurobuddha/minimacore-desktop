@@ -1227,6 +1227,18 @@ function salonGuard() {
 const salon = require("./salon").createSalon({
   dir: path.join(app.getPath("userData"), "salon"), safeStorage: require("electron").safeStorage, hosting,
   readWallet: () => require("./nftjobs").identity(), request: netfetch.request, guard: salonGuard, language: currentLang,
+  pickFile: async kind => {
+    const extensions=kind==="audio"?["mp3","ogg","m4a","wav"]:kind==="video"?["mp4","webm"]:["jpeg","jpg","png","webp","gif"];
+    const result=await dialog.showOpenDialog(win,{properties:["openFile"],filters:[{name:kind,extensions}]});
+    return result.canceled ? null : result.filePaths[0];
+  },
+  resizeJpeg: (bytes,edge) => {
+    let image=nativeImage.createFromBuffer(bytes);if(image.isEmpty())throw Error("This image could not be read.");
+    const {width,height}=image.getSize();
+    if(width<=0 || height<=0)throw Error("Invalid image dimensions.");
+    if(Math.max(width,height)>edge) image=image.resize(width>=height?{width:edge,quality:"best"}:{height:edge,quality:"best"});
+    return image.toJPEG(86);
+  },
   openPublic: async url => { if (await netfetch.isBlockedHost(new URL(url).hostname)) throw Error("This Salon link is unavailable."); await shell.openExternal(url); },
   run: async command => {
     const checkedRun = cmd => { salonGuard(); return rpc.rpcCall(node.rpcPort(), config.rpcSecret(), cmd); };

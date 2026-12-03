@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.55 · Salon profile editor and holdings
+
+Edit the public page, attach media to posts and gallery items, and add holdings with proofs tied to the Salon identity. Visitors can verify a holding on their own node.
+
 ## 0.20.54 · The Salon in miniMall
 
 Claim or adopt a Salon identity, publish its profile, discover other Salons and follow their posts. Pending identity mints and announcements survive a restart.
