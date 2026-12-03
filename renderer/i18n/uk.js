@@ -6900,3 +6900,7 @@
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", { "EASIEST": "НАЙПРОСТІШЕ" });
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", { "Trust host key": "Довіряти ключу сервера", "Verify the SFTP server fingerprint": "Перевірте відбиток сервера SFTP" });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {"Upload permanently": "Завантажити назавжди", "Arweave upload cost": "Вартість завантаження в Arweave", "{files} files · {bytes} bytes. Permanent storage may spend funds from this wallet.": "Файлів: {files} · Байтів: {bytes}. За постійне зберігання можуть списатися кошти з цього гаманця.", "Live estimate unavailable": "Поточна оцінка недоступна"});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {"Save private Arweave wallet backup":"Зберегти резервну копію приватного гаманця Arweave"});

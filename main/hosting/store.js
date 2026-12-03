@@ -1,6 +1,6 @@
 "use strict";
 const fs=require("node:fs"), path=require("node:path"), {randomUUID}=require("node:crypto");
-const {appName,clean,SECRET,credentialSite}=require("./policy");
+const {appName,clean,SECRET,credentialSite,supported}=require("./policy");
 
 function createStore(file,safeStorage,platform=process.platform) {
   function secure() {
@@ -51,16 +51,21 @@ function createStore(file,safeStorage,platform=process.platform) {
     if (!current) throw Error("The hosting destination no longer exists.");
     return current;
   }
+  function eligible(db,app) {return db.profiles.filter(p=>supported(app,p.type));}
+  function currentDefault(db,app) {const rows=eligible(db,app);return rows.find(p=>p.id===db.defaults[app])?.id || rows[0]?.id;}
+  function access(app,type) {if (!supported(app,type)) throw Error("This hosting provider is unavailable for this app.");}
   function masked(db,p,app) {
     const copy=clean(p);
     if (p.type==="sftp" && p.sftp.hostKeyFp) copy.sftp.hostKeyFp=p.sftp.hostKeyFp;
-    return Object.assign(copy,{id:p.id,def:(db.defaults[app] || db.profiles[0]?.id)===p.id,revision:p.revision,
+    return Object.assign(copy,{id:p.id,def:currentDefault(db,app)===p.id,revision:p.revision,
       savedSecrets:SECRET[p.type].filter(k=>Boolean(p.secrets[k]))});
   }
-  function list(app) { appName(app); const db=load(); return db.profiles.map(p=>masked(db,p,app)); }
+  function list(app) { appName(app); const db=load(); return eligible(db,app).map(p=>masked(db,p,app)); }
   function save(app,input) {
     appName(app);
     const next=clean(input), db=load(), old=input.id ? row(db,input.id) : null;
+    access(app,next.type);
+    if (old) access(app,old.type);
     if (old && input.revision!==old.revision) throw Error("The destination changed. Reopen it before saving.");
     const keep=old && credentialSite(old)===credentialSite(next), previous=old?.secrets || {};
     const changes=input[next.type] || {}, secrets={};
@@ -72,6 +77,12 @@ function createStore(file,safeStorage,platform=process.platform) {
     }
     if (old?.type==="sftp" && next.type==="sftp" && old.sftp.host===next.sftp.host && old.sftp.port===next.sftp.port && old.sftp.hostKeyFp)
       next.sftp.hostKeyFp=old.sftp.hostKeyFp;
+    if (next.type==="arweave") {
+      const jwk=changes.jwk;
+      if (jwk) next.arweave.address=require("./ans104").wallet(jwk).address;
+      else if (old?.arweave?.address && secrets.jwk) next.arweave.address=old.arweave.address;
+      else delete next.arweave.address;
+    }
     let created=Date.now();
     if (!old) while (db.profiles.some(p=>p.id==="hp_"+created)) created++;
     next.id=old?.id || "hp_"+created; next.revision=randomUUID(); next.secrets=secrets;
@@ -80,15 +91,17 @@ function createStore(file,safeStorage,platform=process.platform) {
     write(db); return masked(db,next,app);
   }
   function resolve(app,id) {
-    appName(app); const db=load(), p=row(db,id || db.defaults[app] || db.profiles[0]?.id);
+    appName(app); const db=load(), p=row(db,id || currentDefault(db,app));
+    access(app,p.type);
     const result=Object.assign(clean(p),{id:p.id,revision:p.revision});
     if (p.type==="sftp" && p.sftp.hostKeyFp) result.sftp.hostKeyFp=p.sftp.hostKeyFp;
     for (const k of SECRET[p.type]) if (p.secrets[k]) result[p.type][k]=open(p.secrets[k]);
     return result;
   }
-  function setDefault(app,id) { appName(app); const db=load(); row(db,id); db.defaults[app]=id; write(db); return list(app); }
+  function setDefault(app,id) { appName(app); const db=load(); access(app,row(db,id).type); db.defaults[app]=id; write(db); return list(app); }
   function remove(app,id,revision) {
     appName(app); const db=load(), p=row(db,id);
+    access(app,p.type);
     if (revision!==p.revision) throw Error("The destination changed. Reopen it before deleting.");
     db.profiles.splice(db.profiles.indexOf(p),1);
     for (const kind of ["atelier","salon"]) if (db.defaults[kind]===id) delete db.defaults[kind];

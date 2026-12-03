@@ -1170,6 +1170,20 @@ node.on("status", (s) => { if (s.state === "running") { vestrStarted = true; fre
 // Atelier and Salon use the same saved destinations, but choose defaults independently.
 const hosting = require("./hosting").createHosting({
   file: path.join(app.getPath("userData"), "hosting-destinations.json"), safeStorage: require("electron").safeStorage,
+  async nodeCmd(command) {
+    const reply=await rpc.rpcCall(node.rpcPort(),config.rpcSecret(),command);
+    if (reply?.status!==true) throw Error("Keets did not respond. Check that your node is running.");
+    return reply.response;
+  },
+  async chooseWalletBackup(address) {
+    const result=await dialog.showSaveDialog(win,{title:lang.t("Save private Arweave wallet backup"),defaultPath:"arweave-"+address+".json",filters:[{name:"JSON",extensions:["json"]}]});
+    return result.canceled ? null : result.filePath;
+  },
+  async confirmSpend({total,count,estimate,address}) {
+    const answer=await dialog.showMessageBox(win,{type:"warning",buttons:[lang.t("Cancel"),lang.t("Upload permanently")],defaultId:0,cancelId:0,noLink:true,
+      message:lang.t("Arweave upload cost"),detail:lang.t("{files} files · {bytes} bytes. Permanent storage may spend funds from this wallet.",{files:count,bytes:total})+"\n"+address+"\n"+(estimate || lang.t("Live estimate unavailable"))});
+    return answer.response===1;
+  },
   async confirmHostKey({host,port,fingerprint}) {
     const answer=await dialog.showMessageBox(win,{type:"warning",buttons:[lang.t("Cancel"),lang.t("Trust host key")],defaultId:0,cancelId:0,noLink:true,
       message:lang.t("Verify the SFTP server fingerprint"),detail:host+":"+port+"\n"+fingerprint});
@@ -1177,7 +1191,9 @@ const hosting = require("./hosting").createHosting({
   }
 });
 for (const appId of ["atelier", "salon"]) {
-  for (const operation of ["list", "save", "remove", "setDefault", "test", "putFile", "putSequence"]) {
+  const operations=["list", "save", "remove", "setDefault", "test", "putFile", "putSequence"];
+  if(appId==="atelier") operations.push("backupWallet");
+  for (const operation of operations) {
     ipcMain.handle("mcd:" + appId + ":hosting:" + operation, (event, ...args) => {
       if (flavor.id !== "pandamonium" || !win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
         throw new Error("Hosting requires the Pandamonium window.");

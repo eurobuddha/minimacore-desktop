@@ -1,8 +1,9 @@
 "use strict";
 const { vetHost } = require("../netfetch");
-const TYPES = Object.freeze(["webdav","kubo","pinata","github","sftp"]);
-const SECRET = Object.freeze({webdav:["password"], kubo:["password"], pinata:["jwt"], github:["token"], sftp:["password","privateKey"]});
+const TYPES = Object.freeze(["webdav","kubo","pinata","github","sftp","arweave","keets","blossom"]);
+const SECRET = Object.freeze({webdav:["password"], kubo:["password"], pinata:["jwt"], github:["token"], sftp:["password","privateKey"], arweave:["jwk"], blossom:[], keets:[]});
 const FIELDS = Object.freeze({
+  arweave:["endpoint","gateway","address"], blossom:["endpoint"], keets:[],
   sftp:["host","user","auth","remoteRoot","urlPrefix"],
   webdav:["endpoint","urlPrefix","user"], kubo:["apiUrl","gateway","user","pin"],
   pinata:["gateway"], github:["owner","repo","branch","serve","pagesPrefix"]
@@ -10,6 +11,10 @@ const FIELDS = Object.freeze({
 function appName(value) {
   if (value !== "atelier" && value !== "salon") throw Error("Unknown hosting app.");
   return value;
+}
+function supported(app,type) {
+  appName(app);
+  return type==="arweave" ? app==="atelier" : type==="keets" || type==="blossom" ? app==="salon" : TYPES.includes(type);
 }
 function checkedUrl(value) {
   let u;
@@ -37,6 +42,7 @@ function text(value,max) {
   return value;
 }
 function clean(profile) {
+  if (profile?.type==="relay") throw Error("Encrypted relay hosting is retired. Choose an available hosting destination.");
   if (!profile || !TYPES.includes(profile.type)) throw Error("Unsupported hosting destination.");
   const type=profile.type, raw=profile[type] || {}, config={};
   for (const k of FIELDS[type]) {
@@ -44,9 +50,15 @@ function clean(profile) {
     const value=text(raw[k],2048);
     if (value) config[k]=value;
   }
+  if (type==="arweave") {
+    config.endpoint ||= "https://upload.ardrive.io";config.gateway ||= "https://arweave.net";
+    if (config.address && !/^[a-zA-Z0-9_-]{43}$/.test(config.address)) throw Error("Invalid Arweave address.");
+  }
+  if (type==="blossom") config.endpoint ||= "https://blossom.primal.net";
   for (const k of ["endpoint","urlPrefix","apiUrl","gateway","pagesPrefix"]) {
     if (!config[k]) continue;
     const url=checkedUrl(config[k]);
+    if (["arweave","blossom"].includes(type) && k==="endpoint" && url.protocol!=="https:") throw Error("This upload destination requires HTTPS.");
     if (url.search) throw Error("Hosting addresses cannot include query parameters.");
     config[k]=url.href.replace(/\/$/,"");
   }
@@ -85,4 +97,4 @@ function credentialSite(p) {
     default: return p.type;
   }
 }
-module.exports={TYPES,SECRET,appName,checkedUrl,publicHost,relative,encoded,clean,credentialSite};
+module.exports={TYPES,SECRET,supported,appName,checkedUrl,publicHost,relative,encoded,clean,credentialSite};

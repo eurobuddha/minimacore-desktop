@@ -10,6 +10,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 function hostingBridge(appId) {
   const host = "mcd:" + appId + ":hosting:";
   return {
+    ...(appId==="atelier" ? {backupWallet:id=>ipcRenderer.invoke(host+"backupWallet",id)} : {}),
     list: () => ipcRenderer.invoke(host+"list"),
     save: profile => ipcRenderer.invoke(host+"save", profile),
     remove: (id,revision) => ipcRenderer.invoke(host+"remove", id, revision),

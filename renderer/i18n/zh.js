@@ -6887,3 +6887,7 @@
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", { "EASIEST": "最简单" });
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", { "Trust host key": "信任主机密钥", "Verify the SFTP server fingerprint": "核对 SFTP 服务器指纹" });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {"Upload permanently": "永久上传", "Arweave upload cost": "Arweave 上传费用", "{files} files · {bytes} bytes. Permanent storage may spend funds from this wallet.": "{files} 个文件 · {bytes} 字节。永久存储可能会从此钱包扣费。", "Live estimate unavailable": "无法获取实时报价"});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {"Save private Arweave wallet backup":"保存 Arweave 私密钱包备份"});

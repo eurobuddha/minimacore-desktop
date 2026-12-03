@@ -123,7 +123,7 @@ test("both preload bridges reach only their fixed operations in a running Pandam
   const factory=vm.runInNewContext(preload.slice(preload.indexOf("function hostingBridge"),preload.indexOf('contextBridge.exposeInMainWorld("mcd"'))+";hostingBridge",
     {ipcRenderer:{invoke:(key,...args)=>methods.get(key)(event,...args)}});
   for(const app of ["atelier","salon"]) {
-    const bridge=factory(app);assert.deepEqual(Object.keys(bridge).sort(),operations.slice().sort());
+    const bridge=factory(app);assert.deepEqual(Object.keys(bridge).sort(),(app==="atelier"?operations.concat("backupWallet"):operations).sort());
     bridge.list(); assert.deepEqual(calls.at(-1),["list",app]);
   }
   const list=methods.get("mcd:atelier:hosting:list");

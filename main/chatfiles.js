@@ -412,6 +412,17 @@ function mediaClient(port, token, http) {
       if (!validRef(url) || !Number.isInteger(max) || max < 1 || max > FETCH_MAX) throw new Error("Invalid Keets media request");
       return request("GET", "/media?url=" + urlEncode(url) + "&maxbytes=" + max, null, max);
     },
+    async salonInfo() { return JSON.parse((await request("GET","/info",null,4096)).toString("utf8")); },
+    async salonPut(path, bytes) {
+      if (!/^\/salon\/[a-z0-9-]{1,40}\/(?:profile\.json|media\/[1-9][0-9]{0,7}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|mp4|mp3))$/.test(path) ||
+          !Buffer.isBuffer(bytes) || !bytes.length || bytes.length>24*1024*1024) throw Error("Invalid Salon media upload");
+      return JSON.parse((await request("POST","/media"+path,bytes,4096)).toString("utf8"));
+    },
+    async salonFetch(ref, max) {
+      if (!/^keets:\/\/[a-f0-9]{64}\/salon\/[a-z0-9-]{1,40}\/(?:profile\.json(?:\?hash=[a-f0-9]{64})?|media\/[1-9][0-9]{0,7}-[a-f0-9]{64}\.(?:jpg|png|webp|gif|mp4|mp3)\?hash=[a-f0-9]{64})$/.test(ref) ||
+          !Number.isInteger(max) || max<1 || max>24*1024*1024) throw Error("Invalid Salon media request");
+      return request("GET","/media?url="+urlEncode(ref)+"&maxbytes="+max,null,max);
+    },
     async sharing(file, enabled) {
       validate(file);
       const body = Buffer.from(jsonWrite([["url", file.torrent], ["sharing", "" + !!enabled]]), "utf8");
