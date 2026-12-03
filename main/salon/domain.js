@@ -26,6 +26,16 @@ function remoteUrl(v) {
   } catch {}
   return "";
 }
+function webLink(value) {
+  if (typeof value!=="string") return "";
+  const text=value.trim();
+  if (/^https?:\/\//i.test(text)) return remoteUrl(text);
+  // MainActivity.openUrl uses http for bare domains. Other schemes and local addresses stay unavailable.
+  if (!/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z](?:[a-z0-9-]*[a-z0-9])?(?::[0-9]+)?(?:[/?#].*)?$/i.test(text)) return "";
+  const url=remoteUrl("http://"+text);
+  if (!url || /(?:\.local|\.localhost|\.internal|\.home\.arpa)$/.test(new URL(url).hostname)) return "";
+  return url;
+}
 function httpUrl(v) {
   if (!remoteUrl(v)) throw Error("This Salon address is not publicly reachable.");
   if (/^https?:\/\//i.test(v)) return v;
@@ -74,7 +84,7 @@ function projectProfile(source) {
     tipaddr:looksLikeMinimaAddress(source.tipaddr) ? source.tipaddr : "",msgpk:isValidPublicId(source.msgpk) ? source.msgpk : ""};
   if (typeof source.mxaddr === "string" && source.mxaddr.length <= 16384) profile.mxaddr=source.mxaddr;
   profile.updated = String(source.updated || "");
-  profile.links=(Array.isArray(source.links)?source.links:[]).slice(0,300).filter(plain).map(x=>({label:text(x.label,256),url:remoteUrl(x.url)})).filter(x=>x.url);
+  profile.links=(Array.isArray(source.links)?source.links:[]).slice(0,300).filter(plain).map(x=>({label:text(x.label,256),url:webLink(x.url)})).filter(x=>x.url);
   profile.gallery=(Array.isArray(source.gallery)?source.gallery:[]).slice(0,500).filter(plain).map(x=>({type:x.type,url:mediaUrl(x.url),caption:text(x.caption,1024)})).filter(x=>x.url && ["image","video","audio"].includes(x.type));
   profile.posts=(Array.isArray(source.posts)?source.posts:[]).slice(0,1000).filter(plain).map(x=>{
     const row={ts:Number.isSafeInteger(Number(x.ts)) ? Number(x.ts) : 0,text:text(x.text,8192)};
@@ -109,4 +119,4 @@ function createCommand(claim, signer) {
   if (parsed.error || parsed.verb!=="tokencreate" || names.join(",")!=="name,amount,decimals,signtoken") throw Error("The identity metadata cannot be used in a node command.");
   return cmd;
 }
-module.exports={SQUARE,DUST,ID,TOKEN,HANDLE,plain,text,meta,hex,unhex,remoteUrl,mediaUrl,httpUrl,state,entries,identities,projectProfile,claimFields,announceCommand,createCommand,fields};
+module.exports={SQUARE,DUST,ID,TOKEN,HANDLE,plain,text,meta,hex,unhex,webLink,remoteUrl,mediaUrl,httpUrl,state,entries,identities,projectProfile,claimFields,announceCommand,createCommand,fields};

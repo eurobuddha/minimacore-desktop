@@ -5,7 +5,25 @@
  * main-process RPC proxy — it never learns the RPC password or the port), read/save config, drive the node
  * lifecycle, and subscribe to status/log pushes. contextIsolation is on; no Node globals leak.
  */
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
+
+// Only a genuine OS drop inside this Salon editor grants the isolated preload a one-use file.
+let salonDrop = null;
+if (typeof window !== "undefined") window.addEventListener("drop", event => {
+  salonDrop=null;
+  const target=event.target?.closest?.("#salonBody [data-salon-drop]");
+  const files=event.dataTransfer?.files;
+  if (!event.isTrusted || !target || files?.length!==1) return;
+  const path=webUtils.getPathForFile(files[0]);
+  if (path) salonDrop={path,slot:target.dataset.salonDrop,until:Date.now()+3000};
+},true);
+function uploadDroppedSalonFile(wallet,revision,kind,host) {
+  const file=salonDrop;
+  salonDrop=null;
+  if (!file || file.until<Date.now() || !(file.slot===kind || file.slot==="gallery" && ["image","audio","video"].includes(kind)))
+    return Promise.reject(Error("Choose one media file."));
+  return ipcRenderer.invoke("mcd:salon:droppedFile",wallet,revision,kind,host,file.path);
+}
 
 function hostingBridge(appId) {
   const host = "mcd:" + appId + ":hosting:";
@@ -24,6 +42,7 @@ function hostingBridge(appId) {
 contextBridge.exposeInMainWorld("mcd", {
   atelierStudio: Object.fromEntries(["read","save","upload","uploadAsset","mint","recover"].map(op=>[op,(...args)=>ipcRenderer.invoke("mcd:atelierStudio:"+op,...args)])),
   atlHosts: hostingBridge("atelier"),
+  salonUploadDrop: uploadDroppedSalonFile,
   onSalonInbox: fn => {
     const handler=()=>fn();ipcRenderer.on("mcd:salonInbox",handler);
     return ()=>ipcRenderer.removeListener("mcd:salonInbox",handler);

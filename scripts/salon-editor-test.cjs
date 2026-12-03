@@ -43,5 +43,16 @@ test("file dialog media upload uses owned profile path, enforces selected type, 
   const service=createEditor({withWrite:cb=>cb(key,a),cmd:async()=>[{tokenid:salon,confirmed:"1",token:{salon:"1",handle:"art",url:"https://host.example/art/profile.json"}}],same:async()=>{},
     hosting:{list:()=>[{id:"host",type:"webdav"}],putFile:async(scope,host,entry)=>{uploaded=entry;return "https://host.example/"+entry.relPath;}}},{pickFile:async()=>f,resizeJpeg:(b,edge)=>{limit=edge;return Buffer.from("ffd8ff","hex");}});
   const r=await service.upload(key,3,"avatar","host");assert.equal(r.type,"image");assert.equal(limit,640);assert.match(uploaded.relPath,/^art\/media\/avatar-.*\.jpg$/);assert.equal(mime(uploaded.bytes,"image"),"image/jpeg");
+  const dropped=await service.uploadDropped(key,3,"banner","host",f);assert.equal(dropped.type,"image");assert.equal(limit,1400);
+  await assert.rejects(service.uploadDropped(key,2,"banner","host",f),/changed/);
+  await assert.rejects(service.uploadDropped(key,3,"audio","host",f),/match/);
   await assert.rejects(service.upload(key,2,"avatar","host"),/changed/);await assert.rejects(service.upload(key,3,"video","host"),/match/);
+});
+
+test("bare public-domain profile links use the phone's http default and round-trip through preview",()=>{
+  const D=require("../main/salon/domain");
+  assert.equal(D.webLink("art.example/path"),"http://art.example/path");
+  assert.equal(D.projectProfile({links:[{label:"Site",url:"art.example/path"}]}).links[0].url,"http://art.example/path");
+  assert.equal(D.webLink("https://art.example/path"),"https://art.example/path");
+  for(const value of ["localhost:9001","192.168.0.1","file:///tmp/photo","site.local/profile"])assert.equal(D.webLink(value),"");
 });

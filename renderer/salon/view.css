@@ -22,3 +22,53 @@
 @container (max-width:700px) {.sl-layout {display:block;}.sl-nav {border:0;border-bottom:2px solid currentColor;flex-direction:row;align-items:center;flex-wrap:wrap;margin-bottom:1rem;padding-bottom:.6rem;}.sl-nav h1{margin:.4rem}.sl-nav img{width:2rem;height:2rem;}}
 
 .sl-content fieldset {min-width:0;border:0;border-top:2px solid currentColor;margin:1.5rem 0 .5rem;padding:1rem 0 0}.sl-content legend {font-weight:700;padding-right:.75rem}.sl-editor-row {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(10rem,100%),1fr));gap:.5rem;align-items:end;margin-bottom:.75rem}.sl-editor-row small {overflow-wrap:anywhere}.sl-content textarea {width:100%;min-height:5rem;box-sizing:border-box;background:var(--sl-paper);color:inherit;font:inherit}.sl-media-dialog {width:min(94vw,70rem);max-height:92vh;background:var(--bg,#fff);color:inherit}.sl-media-dialog img {max-width:100%;max-height:72vh;object-fit:contain}.sl-player {display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;position:sticky;bottom:0;background:var(--surface,#fff);padding:.4rem;border-top:1px solid currentColor;z-index:2}
+
+/* Salon's columns follow the app pane, including when the desktop tray is open. */
+#view-salon {--sl-ground:#f2f1ec;--sl-paper:#fcfbf7;--sl-ink:#141310;--sl-rule:#deddd6;background:var(--sl-ground);color:var(--sl-ink)}
+[data-theme=dark] #view-salon {--sl-ground:var(--bg,#0f1114);--sl-paper:var(--surface,#16181c);--sl-ink:var(--text,#f4f6f8);--sl-rule:var(--border,#373a40)}
+.sl-layout {--sl-paper:inherit;--sl-ink:inherit;max-width:2200px;box-sizing:border-box}
+.sl-layout input:focus-visible,.sl-layout textarea:focus-visible,.sl-layout select:focus-visible,.sl-meta button:focus-visible,.sl-photo:focus-visible,.sl-player button:focus-visible {outline:3px solid var(--sl-accent,#e63312);outline-offset:2px}
+.sl-btn:hover:not(:disabled),.sl-card:hover,.sl-photo:hover {box-shadow:2px 2px 0 currentColor}
+.sl-primary,.sl-btn[aria-current] {background:#b82a12}
+.sl-stats {display:flex;flex-wrap:wrap;gap:.5rem 1.2rem;margin:.6rem 0 1rem}
+.sl-stats div {display:flex;gap:.35rem}.sl-stats dd {margin:0;font-weight:700}
+.sl-meta {min-width:0}.sl-meta button {display:block;max-width:100%;width:fit-content;white-space:nowrap;overflow-x:auto;overflow-y:hidden}
+.sl-identity,.sl-works,.sl-edit-preview {min-width:0}.sl-identity .sl-avatar {width:7.5rem;height:7.5rem}.sl-banner {display:block;height:220px;max-height:35vh}
+.sl-post {max-width:680px}.sl-works .sl-grid {grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.sl-search {display:flex;align-items:end;gap:.7rem;flex-wrap:wrap;margin:1rem 0}.sl-search label {flex:1;min-width:12rem}
+.sl-card[hidden] {display:none}.sl-following {justify-self:start;border:1px solid currentColor;padding:.1rem .4rem}
+.sl-edit-preview {border-top:2px solid currentColor}.sl-edit-preview h2 {margin:.75rem 0}
+.sl-drop {border:1px dashed var(--sl-rule);padding:.75rem;margin:.35rem 0}
+.sl-drop:focus-within {border-color:currentColor}
+.sl-player {display:flex;align-items:center;gap:.7rem;background:var(--sl-paper);color:var(--sl-ink)}
+.sl-player audio {flex:1;min-width:8rem}.sl-player span {max-width:25ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sl-media-dialog .sl-media-viewport {max-height:72vh;overflow:auto}
+.sl-media-dialog .sl-media-viewport img {display:block;max-width:none;margin:0 auto;object-fit:contain}
+.sl-media-dialog .sl-actions {margin-top:.65rem}
+
+@container (min-width:1280px) {
+  .sl-layout {grid-template-columns:minmax(150px,215px) minmax(0,1fr) minmax(200px,300px)}
+  .sl-home,.sl-view,.sl-edit {grid-template-columns:minmax(160px,215px) minmax(0,1fr)}
+  .sl-profile-grid {display:grid;grid-template-columns:minmax(240px,340px) minmax(0,1fr);gap:clamp(1.2rem,3cqw,4rem)}
+  .sl-profile-head {align-items:start;flex-direction:column}
+  .sl-edit {grid-template-columns:minmax(145px,200px) minmax(0,1fr) minmax(0,1fr)}
+  .sl-edit .sl-profile-grid {display:block}.sl-edit-preview {align-self:start;position:sticky;top:0;max-height:85vh;overflow:auto}
+  .sl-edit .sl-profile-head {display:block}
+  .sl-discover .sl-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container (min-width:1600px) {.sl-discover .sl-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container (min-width:900px) and (max-width:1279px) {
+  .sl-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,30%);gap:1.2rem}
+  .sl-layout .sl-nav {grid-column:1/-1}.sl-layout .sl-aside {grid-column:auto}
+  .sl-home .sl-content,.sl-view .sl-content,.sl-settings .sl-content {grid-column:1/-1}
+  .sl-profile-grid {display:grid;grid-template-columns:minmax(200px,30%) minmax(0,1fr);gap:1.4rem}
+  .sl-edit .sl-profile-grid {display:block}
+}
+@container (max-width:1279px) {
+  .sl-layout .sl-nav {border:0;border-bottom:2px solid currentColor;flex-direction:row;align-items:center;flex-wrap:wrap;margin-bottom:1rem;padding:0 0 .6rem}
+  .sl-nav h1 {margin:.4rem}.sl-nav img {width:2rem;height:2rem}
+}
+@container (max-width:899px) {
+  .sl-layout {display:block}.sl-profile-head .sl-avatar {width:4.5rem;height:4.5rem}
+  .sl-edit-preview {position:static}
+}

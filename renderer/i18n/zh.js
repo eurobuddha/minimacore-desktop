@@ -7485,3 +7485,18 @@
   "A Salon operation is in progress. Wait for its result before replacing this wallet.": "沙龙正在执行操作。请等待操作结果，再替换钱包。",
   "A Salon operation is in progress. Wait for its result before stopping the node.": "沙龙正在执行操作。请等待操作结果，再停止节点。"
 }, { review: ["A Salon operation is in progress. Wait for its result before replacing this wallet.", "A Salon operation is in progress. Wait for its result before stopping the node."] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Following": "关注中",
+  "Preview": "预览",
+  "Zoom in": "放大",
+  "Zoom out": "缩小",
+  "Choose one media file.": "请选择一个媒体文件。"
+});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The Salon": "沙龙",
+  "Profiles, posts and collections": "个人资料、动态和藏集",
+  "A Salon operation is in progress. Wait for its result before stopping the node.": "沙龙正在执行操作。请等待操作结果，再停止节点。",
+  "Salon backup": "沙龙备份"
+});

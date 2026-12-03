@@ -77,6 +77,6 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     for(const [key,entry] of cache) if(key===url || entry.profile.links.some(x=>x.url===url)) return true;
     return false;
   }
-  return {get,display,serve,hasLink,clear(){epoch++;relay.clear();reading.clear();cache.clear();media.clear();weight=0;}};
+  return {get,display,mediaSrc,serve,hasLink,clear(){epoch++;relay.clear();reading.clear();cache.clear();media.clear();weight=0;}};
 }
 module.exports={createProfiles};

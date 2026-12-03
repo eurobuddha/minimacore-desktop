@@ -7507,3 +7507,18 @@
   "A Salon operation is in progress. Wait for its result before replacing this wallet.": "Салон выполняет операцию. Дождитесь результата перед заменой кошелька.",
   "A Salon operation is in progress. Wait for its result before stopping the node.": "Салон выполняет операцию. Дождитесь результата перед остановкой узла."
 }, { review: ["A Salon operation is in progress. Wait for its result before replacing this wallet.", "A Salon operation is in progress. Wait for its result before stopping the node."] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Following": "Подписки",
+  "Preview": "Предпросмотр",
+  "Zoom in": "Увеличить",
+  "Zoom out": "Уменьшить",
+  "Choose one media file.": "Выберите один медиафайл."
+});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "The Salon": "Салон",
+  "Profiles, posts and collections": "Профили, публикации и коллекции",
+  "A Salon operation is in progress. Wait for its result before stopping the node.": "Салон выполняет операцию. Дождитесь результата перед остановкой узла.",
+  "Salon backup": "Резервная копия Салона"
+});
