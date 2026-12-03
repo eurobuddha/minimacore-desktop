@@ -46,7 +46,7 @@ async function post(state,persist,opts,onIntent) {
   const token=opts.tokenid;
   if(token!==ZERO && !HEX.test(token))throw Error("Invalid token id");
   const rows=await command("coins relevant:true own:true checkmempool:true coinage:3 simplestate:false tokenid:"+token);
-  const reserved=new Set(state.payments.filter(r=>["submitting","unknown","submitted"].includes(r.status)).flatMap(r=>r.inputs || []));
+  const reserved=new Set(state.payments.filter(r=>["building","submitting","unknown","submitted"].includes(r.status)).flatMap(r=>r.inputs || []));
   for (const job of state.distributions) {
     if (job.id===opts.distribution || job.status==="complete") continue;
     const payment=state.payments.find(p=>p.id===job.payment);
@@ -86,24 +86,29 @@ async function post(state,persist,opts,onIntent) {
     change=outputs.length;outputs.push({address:normalized,amount:fromUnits(total-needed)});
   }
   const id=randomUUID();
-  await command("txncreate id:"+id);
+  // Journal first (0.20.42): "building" until the line before txnpost, as nftwallet.move.
+  const record={id,kind:"payment",time:Date.now(),status:"building",burn:fromUnits(burn),token,inputs:inputs.map(c=>c.coinid),change};
+  state.payments.push(record);persist();
+  let posting=false;
   try {
+    await command("txncreate id:"+id);
     for (const c of inputs) await command("txninput id:"+id+" coinid:"+c.coinid);
     for (const o of outputs) await command("txnoutput id:"+id+" address:"+o.address+" amount:"+o.amount+" tokenid:"+token+" storestate:false");
     const draft=(await command("txnlist id:"+id)).transaction;
     compareDraft(draft,inputs,outputs,token);
     await command("txnsign id:"+id+" publickey:auto");await command("txnbasics id:"+id);
     if((await command("txncheck id:"+id)).validtransaction!==true) throw Error("The node could not validate the payment.");
-    const record={id,transactionid:draft.transactionid,kind:"payment",time:Date.now(),status:"submitting",burn:fromUnits(burn),token,inputs:inputs.map(c=>c.coinid),
-      outputs:draft.outputs.map((c,i)=>({...outputs[i],coinid:c.coinid})),change};
-    state.payments.push(record);if(onIntent)onIntent(record);persist();
     await jobs.assertIdentity(opts.wallet);
+    Object.assign(record,{transactionid:draft.transactionid,status:"submitting",postedAt:Date.now(),outputs:draft.outputs.map((c,i)=>({...outputs[i],coinid:c.coinid}))});
+    if(onIntent)onIntent(record);persist();
+    posting=true;   // only now can the payment have gone
     let posted;
     try{posted=await command("txnpost id:"+id+" mine:false"+(companionBurn?" burn:"+fromUnits(companionBurn):""));}
     catch(e){record.status="unknown";persist();throw Error("Check History and your balance before trying this payment again.");}
     record.txpowid=posted?.txpowid;
     record.status=HEX.test(record.txpowid)?"submitted":"unknown";persist();return record;
-  } finally {await command("txndelete id:"+id).catch(()=>{});}
+  } catch(e){if(!posting){record.status="notsent";persist();}throw e;}   // a throw before txnpost (a "submitting" that could not be saved too): nothing went
+  finally {await command("txndelete id:"+id).catch(()=>{});}
 }
 async function pay(id,opts,confirmBurn) {
   await jobs.assertIdentity(id);
@@ -153,6 +158,10 @@ async function advance(state,persist,id) {
     if(j.status==="waiting") {
       const r=state.payments.find(x=>x.id===j.payment);
       if(!r)throw Error("Distribution is missing its transaction record.");
+      // Not sent (a throw before txnpost, or known dead): the batch is pinned to that row's own coins, so a resume spends exactly them. The
+      // txpow of a known-dead row may still sit with a peer: a batch built from other coins could land beside it and pay twice. Spent, the
+      // resume refuses ("A selected coin is unavailable.") and stays paused.
+      if(r.status==="notsent"){j.inputs=r.inputs;j.status="paused";j.error="The last batch was not sent. Resume to send it again.";persist();continue;}
       const output=r.outputs[r.change<0?0:r.change];
       const observed=await command("coins coinid:"+output.coinid+" coinage:3");
       const landed=r.status==="confirmed" && j.next+j.batch>=j.recipients.length;
@@ -183,17 +192,40 @@ async function confirmedReceipt(record, txpows) {
   return true;
 }
 async function reconcile(state,persist) {
-  const pending=state.payments.filter(r=>HEX.test(r.transactionid) && r.status!=="confirmed");
+  const pending=state.payments.filter(r=>HEX.test(r.transactionid) && !["confirmed","notsent"].includes(r.status));
   if (!pending.length)return;
   const history=await command("history relevant:true max:8");
   for(const r of pending) {
     if(await confirmedReceipt(r,history.txpows || [])){r.status="confirmed";persist();}
   }
+  await releaseDead(state,persist);
   for(const row of state.collections) {
     if(row.phase!=="BURY" || !row.burialInputs?.length)continue;
     if(row.burialInputs.every(id=>state.payments.some(p=>p.kind==="burial" && p.status==="confirmed" && p.inputs?.includes(id)))){
       row.phase="BURIED";persist();
     }
+  }
+}
+/** A transfer or payment that may have gone ("submitting" or "unknown") holds its coins until it is known dead, by main/reserve.js's rule
+ *  (0.20.42): its txn deleted from the node (nftjobs.txnGone), DEAD_BLOCKS past the tip first seen after the post and DEAD_MS after the post,
+ *  and every input still unspent with nothing in the mempool spending it. Then it is "notsent" and its coins are free; a new send spends
+ *  them again, so at most one of the two can land. Rows with no inputs (mints) are not judged. */
+async function releaseDead(state,persist) {
+  const open=state.payments.filter(r=>["submitting","unknown"].includes(r.status) && HEX.test(r.transactionid) && Array.isArray(r.inputs) && r.inputs.length);
+  if(!open.length)return;
+  const tip=Number((await command("block"))?.block);
+  if(!Number.isSafeInteger(tip) || tip<=0)return;   // no tip: nothing is decided
+  const {DEAD_BLOCKS,DEAD_MS}=require("./reserve");
+  for(const r of open) {
+    if(!r.txnDeleted){ if(await jobs.txnGone(r))persist(); else continue; }
+    if(!r.postedBlock){r.postedBlock=tip;if(!(r.postedAt>0))r.postedAt=Date.now();persist();continue;}
+    if(tip-r.postedBlock<DEAD_BLOCKS || Date.now()-r.postedAt<DEAD_MS)continue;
+    let free=true;
+    for(const id of r.inputs){
+      const rows=await command("coins relevant:true checkmempool:true coinid:"+id).catch(()=>null);
+      if(!Array.isArray(rows) || !rows.some(c=>String(c.coinid).toLowerCase()===id.toLowerCase() && c.spent!==true)){free=false;break;}   // spent, being spent, or not read: still held
+    }
+    if(free){r.status="notsent";r.deadAt=tip;persist();}
   }
 }
 module.exports.reconcile=reconcile;

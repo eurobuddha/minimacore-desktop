@@ -203,6 +203,17 @@ contextBridge.exposeInMainWorld("mcd", {
   shopInvalidate: () => ipcRenderer.invoke("mcd:shopInvalidate"),
   shopExport: (json, name) => ipcRenderer.invoke("mcd:shopExport", json, name),
   shopImport: () => ipcRenderer.invoke("mcd:shopImport"),
+  shopAdded: () => ipcRenderer.invoke("mcd:shopAdded"),
+  shopAddShop: (cfg) => ipcRenderer.invoke("mcd:shopAddShop", cfg),
+  shopRemoveAdded: (shopId, vendorPublicId) => ipcRenderer.invoke("mcd:shopRemoveAdded", shopId, vendorPublicId),
+  shopEnquire: (cfg, text) => ipcRenderer.invoke("mcd:shopEnquire", cfg, text),
+  shopNftState: (ref) => ipcRenderer.invoke("mcd:shopNftState", ref),
+  shopNftSend: (ref, key) => ipcRenderer.invoke("mcd:shopNftSend", ref, key),
+  shopNftNotSent: (ref, key) => ipcRenderer.invoke("mcd:shopNftNotSent", ref, key),
+  shopNftWasSent: (ref, key) => ipcRenderer.invoke("mcd:shopNftWasSent", ref, key),
+  shopNftRecordFirst: (ref, choose) => ipcRenderer.invoke("mcd:shopNftRecordFirst", ref, choose),
+  shopNftAuto: (on) => ipcRenderer.invoke("mcd:shopNftAuto", on),
+  shopCsv: () => ipcRenderer.invoke("mcd:shopCsv"),
   onShop: (fn) => { const h = () => fn(); ipcRenderer.on("mcd:shop", h); return () => ipcRenderer.removeListener("mcd:shop", h); },
 
   // PandaPools (AMM)

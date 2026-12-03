@@ -39,6 +39,7 @@ const dexiconRoom = require("./dexicon-room");
 dexiconRoom.register(require("electron"));   // dxroom://exchange/: the Dexicon page for its hidden, sandboxed frame
 const ethwallet = require("./ethwallet");
 const shop = require("./shop");
+const shopDeliver = require("./shop-deliver");   // the Inbox's NFT delivery (0.20.42)
 require("./shop-store").setLog((m) => node.log("[app] " + m));
 require("./mail-store").setLog((m) => node.log(m));   // the same for Mail's store (0.19.169)   // a miniMall store that cannot be saved, or a coin that cannot be read, is said in the Logs view
 const vestr = require("./vestr");
@@ -780,6 +781,25 @@ ipcMain.handle("mcd:shopVendorCheck", (_e, ref) => shop.vendorCheck(ref));   // 
 ipcMain.handle("mcd:shopReply", (_e, ref, text) => shop.reply(ref, text));
 ipcMain.handle("mcd:shopScan", () => shop.scanOnce());
 ipcMain.handle("mcd:shopInvalidate", () => { shop.invalidateIdentity(); return true; });
+// 0.20.42: the buyer's added shops kept across restarts, a storefront enquiry, the Inbox's NFT delivery and CSV export (phone parity)
+ipcMain.handle("mcd:shopAdded", () => shop.addedShops());
+ipcMain.handle("mcd:shopAddShop", (_e, cfg) => shop.addShop(cfg));
+ipcMain.handle("mcd:shopRemoveAdded", (_e, shopId, vendorPublicId) => shop.removeAddedShop(shopId, vendorPublicId));
+ipcMain.handle("mcd:shopEnquire", (_e, cfg, text) => { requireRunning(); return shop.enquire(cfg, text); });
+ipcMain.handle("mcd:shopNftState", (_e, ref) => shopDeliver.state(ref));
+ipcMain.handle("mcd:shopNftSend", (_e, ref, key) => { requireRunning(); if (freeze.isFrozen("minimall") || freeze.isFrozen("nftwallet") || node.walletCheck?.held) throw new Error("miniMall is stopped. Nothing was sent."); return shopDeliver.deliver(ref, key); });
+ipcMain.handle("mcd:shopNftNotSent", (_e, ref, key) => shopDeliver.notSent(ref, key));
+ipcMain.handle("mcd:shopNftWasSent", (_e, ref, key) => shopDeliver.wasSent(ref, key));
+ipcMain.handle("mcd:shopNftRecordFirst", (_e, ref, choose) => { requireRunning(); return shopDeliver.recordFirst(ref, choose === true); });   // P3: the evidence, or the vendor's choice
+ipcMain.handle("mcd:shopNftAuto", (_e, on) => (on === undefined ? { auto: shopDeliver.autoOn() } : shopDeliver.setAuto(on === true)));
+ipcMain.handle("mcd:shopCsv", async () => {
+  const rows = require("./shop-store").orders().filter(o => o.role === "sell").sort((a, b) => (a.date || 0) - (b.date || 0));
+  if (!rows.length) throw new Error("No orders to export yet.");
+  const r = await dialog.showSaveDialog(win, { defaultPath: "orders-" + Date.now() + ".csv", filters: [{ name: "CSV", extensions: ["csv"] }] });
+  if (r.canceled || !r.filePath) return null;
+  fs.writeFileSync(r.filePath, require("../renderer/apps-act.js").shop.csv(rows), "utf8");
+  return { path: r.filePath, count: rows.length };
+});
 // Chat backup (.kbak) — the same file the bears write (apks/base ChatBackup.java): keets keypair +
 // every chat contact and message. The keypair never reaches the renderer; addresses travel IN FULL.
 const chatbackup = require("./chatbackup");
@@ -899,6 +919,26 @@ chat.emitter.on("incoming", (info) => {
 });
 // miniMall: order feed → renderer; OS notification on a new incoming order (vendor) when unfocused
 shop.emitter.on("update", () => { if (win && !win.isDestroyed()) win.webContents.send("mcd:shop"); });
+// The Inbox's NFT delivery (0.20.42, main/shop-deliver.js): after each scan, pieces that left the wallet are delivered, and what automatic
+// delivery may send is sent; never while the node is down, miniMall or NFTwallet frozen, or the wallet check holds the engines
+shopDeliver.setDeps({ send: (...a) => shop.sendPayment(...a), validAddress: (a) => shop.looksLikeMinimaAddress(a), advance: (ref, st) => shop.advanceStatus(ref, st),
+  cmd: (c) => webwallet.checkedCommand(c), myId: async () => { await shop.init(); return (shop.myIdentity() || {}).publicId || ""; },
+  list: () => require("./nftwallet").list(), transfer: (c, to, id) => require("./nftwallet").transfer(c, to, id), identity: () => require("./nftjobs").identity(),
+  changed: () => { if (win && !win.isDestroyed()) win.webContents.send("mcd:shop"); }, log: (m) => node.log("[app] " + m) });
+// Every new block, as the phone Inbox checks each block (0.20.42): on a quiet chain a scan changes nothing and emits no "update", so an order
+// still settling, or a sent coin waiting to leave the wallet, was never looked at again. Debounced; the sweep itself never runs twice at once.
+const deliverOk = () => node.state === "running" && !freeze.isFrozen("minimall") && !freeze.isFrozen("nftwallet") && !node.walletCheck?.held;
+const deliverOnBlock = shopDeliver.blockTicker(deliverOk, 3000);
+node.on("status", (s) => { if (s.state === "running") deliverOnBlock(s.health && s.health.block); });
+// A transfer or payment the NFTwallet journal recorded as built may have left its txn in the node when the app stopped mid-way: deleted once the
+// node runs after a start (main/nftjobs.js cleanBuilt; and after every recover)
+let orphansCleaned = false;
+node.on("status", (s) => { if (s.state !== "running") { orphansCleaned = false; return; } if (orphansCleaned || freeze.isFrozen("nftwallet") || node.walletCheck?.held) return; orphansCleaned = true; require("./nftjobs").cleanBuilt().catch(() => { orphansCleaned = false; }); });
+let deliverTimer = null;
+shop.emitter.on("update", () => {
+  if (deliverTimer) return;
+  deliverTimer = setTimeout(() => { deliverTimer = null; if (node.state === "running" && !freeze.isFrozen("minimall") && !freeze.isFrozen("nftwallet") && !node.walletCheck?.held) shopDeliver.sweep().catch(() => {}); }, 3000);
+});
 shop.emitter.on("incoming", (info) => {
   try {
     if (!info || (win && !win.isDestroyed() && win.isFocused())) return;
@@ -1210,13 +1250,17 @@ ipcMain.handle("mcd:importJson", async () => {
 ipcMain.handle("mcd:shopExport", async (_e, json, name) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: (name || "shop") + ".shop", filters: [{ name: lang.t("miniMall shop"), extensions: ["shop"] }] });
   if (r.canceled || !r.filePath) return null;
-  fs.writeFileSync(r.filePath, String(json == null ? "" : json), "utf8");
+  // one of my shops goes out with its signed listing (0.20.42), which the vendor's phone Inbox imports as theirs; anything else as it came
+  let text = String(json == null ? "" : json);
+  try { const c = JSON.parse(text), sealed = await shop.sealListing(c); if (sealed) { c.listingSealed = sealed; text = JSON.stringify(c, null, 2); } } catch (e) {}
+  fs.writeFileSync(r.filePath, text, "utf8");
   return r.filePath;
 });
 ipcMain.handle("mcd:shopImport", async () => {
   const r = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: [{ name: lang.t("miniMall shop"), extensions: ["shop", "json"] }] });
   if (r.canceled || !r.filePaths || !r.filePaths[0]) return null;
   let cfg; try { cfg = JSON.parse(fs.readFileSync(r.filePaths[0], "utf8")); } catch (e) { throw new Error("Not a valid .shop file."); }
+  const k = shop.cleanReport(cfg); cfg = k.shop; if (k.dropped.length) cfg.droppedPictures = k.dropped;   // 0.20.42
   return shop.checkImported(cfg);   // the vendor's file: currency and token must agree, prices plain, pictures inline or none
 });
 

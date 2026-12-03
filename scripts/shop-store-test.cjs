@@ -104,13 +104,17 @@ test("listing.check: every way an order departs from the listing is a problem, e
   const nft = { shopId: "n", currency: "Minima", shipping: [], products: [{ name: "Art", price: "5", nftTokenId: "0xAA", nftStateIdx: 2 }] };
   assert.deepEqual(P([{ product: "Art", quantity: 1, unitPrice: "5", nftTokenId: "0xaa", nftStateIdx: 2 }], "digital", null, nft), [], "an edition matches by name, token id and index");
   assert.match(got(P([{ product: "Art", quantity: 2, unitPrice: "5", nftTokenId: "0xAA", nftStateIdx: 2 }], "digital", null, nft)), /more than you list \(1\)/, "one of an edition");
+  // 0.20.42 (the phone Inbox's L6 and L1): one product's lines together within its stock; a complete collection never with more of its token
+  assert.match(got(P(tea({ quantity: 6 }).concat(tea({ quantity: 5 })))), /the order's lines together ask for 11, more than you list \(10\)/);
+  const col = { shopId: "n", currency: "Minima", shipping: [], products: [{ name: "All", price: "9", nftTokenId: "0xAA", nftBundle: 1 }, { name: "Art", price: "5", nftTokenId: "0xAA", nftStateIdx: 2 }] };
+  assert.match(got(P([{ product: "All", quantity: 1, unitPrice: "9", nftTokenId: "0xAA", nftBundle: 1 }, { product: "Art", quantity: 1, unitPrice: "5", nftTokenId: "0xAA", nftStateIdx: 2 }], "digital", null, col)), /the complete collection of token 0xaa and for more of the same token/);
   // every problem main gives is a listed sentence (renderer/mainsaid.js SL_*), said whole in each language
   const I18N = require("../renderer/i18n.js"); for (const c of ["zh", "ru", "uk"]) require("../renderer/i18n/" + c + ".js");
   const MS = require("../renderer/mainsaid.js"), codes = new Set();
   try {
     for (const p of all) {
       I18N.set("en"); const r = MS.read(p); assert.ok(r && /^SL_/.test(r.code), "not a listed sentence: " + p); codes.add(r.code); assert.equal(MS.say(p), p);
-      for (const c of ["zh", "ru", "uk"]) { I18N.set(c); const s = MS.say(p); assert.notEqual(s, p, c + ": " + p); assert.ok(!/is not in your listing|is not your price|whole number|more than you list|not one of your shops|can be read|cannot be read|listed more than once|plain number/.test(s), c + ": " + s); }
+      for (const c of ["zh", "ru", "uk"]) { I18N.set(c); const s = MS.say(p); assert.notEqual(s, p, c + ": " + p); assert.ok(!/is not in your listing|is not your price|whole number|more than you list|not one of your shops|can be read|cannot be read|listed more than once|plain number|lines together|complete collection/.test(s), c + ": " + s); }
     }
   } finally { I18N.set("en"); }
   assert.deepEqual([...codes].sort(), MS.codes().filter(c => /^SL_/.test(c)).sort(), "each listed sentence is one main gives");

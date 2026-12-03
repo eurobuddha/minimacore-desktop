@@ -156,5 +156,10 @@ node scripts/build-flavor.cjs pandamonium
 
 (The 21 Nov folder holds more than one `minima*.jar`, so `--jars` on it refuses; a folder with only the two jars works.)
 
+A Pandamonium Desktop DMG that leaves this Mac is `npm run dist:pandamonium:signed` (0.20.42): the Keets test with
+`KEETS_REQUIRE_DEPS=1` first (the sidecar's modules must be there, as for `dist:mac:signed`), then the same build with `--notarize`
+(electron-builder notarizes the .app and staples its ticket before the DMG is made, keychain profile `minimadesk`), then
+`scripts/notarize-dmg.sh` on the DMG and `scripts/verify-mac.sh <dmg> <app>`, which must print ALL OK (both tickets stapled).
+
 `--jars <dir>` copies the two jars into `resources-pandamonium/` (not in git); the build refuses a jar whose sha256 is
 not the one pinned for the flavour. `--stage-only` stops after that check; `--adhoc` signs without a certificate.

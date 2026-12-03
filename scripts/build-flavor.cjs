@@ -5,12 +5,15 @@
  *   --jars <dir>   copy <dir>/minima*.jar and <dir>/parlons-node*.jar into the flavour's own resources folder first
  *   --stage-only   stop after the jars are staged and checked (nothing is built)
  *   --adhoc        sign ad hoc (no certificate), when the Developer ID identity cannot be used
+ *   --notarize     notarize the .app and staple its ticket BEFORE it goes into the DMG (electron-builder, keychain profile
+ *                  $APPLE_KEYCHAIN_PROFILE or minimadesk), as the released app's dist:mac:signed does. The release build is
+ *                  `npm run dist:pandamonium:signed`: this, then scripts/notarize-dmg.sh on the DMG and scripts/verify-mac.sh (0.20.42).
  *
  * What it does, and nothing else: checks the flavour is a whole separate identity (flavor.resolve), checks the
  * flavour's two node jars against the sha256 pinned for it in package.json (a jar that differs is a refusal), and
  * runs electron-builder with a config derived from package.json "build": the flavour's name, bundle id and artifact
  * names, its own app icons (package.json flavors.<id>.icons), `"flavor": "<id>"` written into the PACKAGED package.json (extraMetadata; the source file is not touched),
- * the flavour's jars as resources/minima.jar and resources/parlons-node.jar, and NO notarization.
+ * the flavour's jars as resources/minima.jar and resources/parlons-node.jar, and no notarization unless --notarize.
  *
  * It downloads nothing: Electron comes from node_modules/electron/dist, native modules are not rebuilt, and nothing is
  * published. The released app's build (`npm run dist:mac:signed`) and its jar pins are not touched by any of this.
@@ -32,7 +35,8 @@ function builderConfig(pkg, id, opts = {}) {
   cfg.electronDist = "node_modules/electron/dist";   // the Electron already installed: nothing is downloaded
   cfg.npmRebuild = false;
   cfg.publish = null;
-  cfg.mac = Object.assign({}, cfg.mac, { notarize: false, bundleShortVersion: pkg.version, bundleVersion: pkg.version, artifactName: F.artifact + "-" + pkg.version + "-${arch}.${ext}" });
+  if (opts.notarize && opts.adhoc) throw new Error("an ad hoc signature cannot be notarized: --notarize needs the Developer ID identity");
+  cfg.mac = Object.assign({}, cfg.mac, { notarize: !!opts.notarize, bundleShortVersion: pkg.version, bundleVersion: pkg.version, artifactName: F.artifact + "-" + pkg.version + "-${arch}.${ext}" });
   // the questions macOS asks for the camera and the microphone name the app that asks, not the released one
   const released = require(path.join(ROOT, "main", "flavor.js")).RELEASED.windowTitle;
   for (const [k, v] of Object.entries(cfg.mac.extendInfo || {})) if (typeof v === "string") cfg.mac.extendInfo[k] = v.split(released).join(F.productName);
@@ -61,7 +65,8 @@ function jarProblem(dir, J) {
 if (require.main === module) {
   const args = process.argv.slice(2), id = args.find(a => !a.startsWith("--") && args[args.indexOf(a) - 1] !== "--jars") || "";
   const jarsFrom = args.includes("--jars") ? args[args.indexOf("--jars") + 1] : "";
-  let built; try { built = builderConfig(pkg, id, { adhoc: args.includes("--adhoc") }); } catch (e) { stop(e.message); }
+  const notarize = args.includes("--notarize");
+  let built; try { built = builderConfig(pkg, id, { adhoc: args.includes("--adhoc"), notarize }); } catch (e) { stop(e.message); }
   const { F, J, cfg } = built, dir = path.join(ROOT, J.dir);
   if (jarsFrom) {
     fs.mkdirSync(dir, { recursive: true });
@@ -84,7 +89,8 @@ if (require.main === module) {
   const file = path.join(ROOT, "dist", "flavor-" + F.id + ".builder.json");
   fs.writeFileSync(file, JSON.stringify(cfg, null, 2));
   const env = Object.assign({}, process.env, { CSC_IDENTITY_AUTO_DISCOVERY: args.includes("--adhoc") ? "false" : "true" });
-  delete env.APPLE_KEYCHAIN_PROFILE; delete env.APPLE_ID; delete env.APPLE_APP_SPECIFIC_PASSWORD; delete env.APPLE_API_KEY;   // never notarized from here
+  delete env.APPLE_KEYCHAIN_PROFILE; delete env.APPLE_ID; delete env.APPLE_APP_SPECIFIC_PASSWORD; delete env.APPLE_API_KEY;   // only the keychain profile, and only with --notarize
+  if (notarize) env.APPLE_KEYCHAIN_PROFILE = process.env.APPLE_KEYCHAIN_PROFILE || "minimadesk";
   const r = spawnSync(process.execPath, [path.join(ROOT, "node_modules", "electron-builder", "cli.js"), "--mac", "--arm64", "--config", file, "--publish", "never"], { cwd: ROOT, stdio: "inherit", env });
   process.exit(r.status == null ? 1 : r.status);
 }

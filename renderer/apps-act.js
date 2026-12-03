@@ -82,7 +82,9 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
      *  so they stay English (as every other app writes them) and are translated only where shown (shipName). */
     standardShipping: function () { return [{ id: "digital", label: I18N.N_("Digital"), fee: "0" }, { id: "domestic", label: I18N.N_("Domestic"), fee: "0" }, { id: "international", label: I18N.N_("International"), fee: "0" }]; },
     /** A delivery method's label as shown: one of the three standard English labels in the app's language; a vendor's own as written. */
-    shipName: function (label) { label = String(label == null ? "" : label); return label === "Digital" || label === "Domestic" || label === "International" ? I18N.t(label) : label; },
+    shipName: function (label) { label = String(label == null ? "" : label); var std = { digital: "Digital", domestic: "Domestic", international: "International" };
+      if (Object.hasOwn(std, label)) label = std[label];   // an order names its method by id since 0.20.42: the standard ids are shown as their labels
+      return label === "Digital" || label === "Domestic" || label === "International" ? I18N.t(label) : label; },
     normalizeShipping: function (list) { var by = {}; (list || []).forEach(function (s) { if (s && s.id) by[s.id] = s; }); return shop.standardShipping().map(function (std) { return { id: std.id, label: std.label, fee: std.id === "digital" ? "0" : String((by[std.id] && by[std.id].fee) || "0") }; }); },
     shipOf: function (s, shipId) { if (!s || !s.shipping || !s.shipping.length) return null; return s.shipping.find(function (x) { return x.id === shipId; }) || s.shipping[0]; },
     /** The token a shop is paid in, from its CURRENCY alone (0.19.118). A .shop file is the vendor's: one that says "Minima" and
@@ -96,6 +98,39 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     },
     /** A product picture from a .shop: an inline picture or nothing. Any other URL (file://host/… opens an SMB connection on Windows) is no picture. */
     image: function (src) { return typeof src === "string" && /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+\/]+=*$/.test(src) ? src : ""; },
+    /** A picture as a .shop carries it (0.20.42): the phone's Studio writes BARE base64 (a JPEG), this app wrote an inline data: URL.
+     *  Either becomes an inline picture (its type read from its first bytes) or nothing; then image() decides as before. */
+    imageIn: function (src) {
+      if (typeof src !== "string" || /^data:/.test(src) || !/^[A-Za-z0-9+\/]{16,}=*$/.test(src)) return shop.image(src);
+      var type = /^\/9j\//.test(src) ? "jpeg" : /^iVBORw0KGgo/.test(src) ? "png" : /^R0lGOD/.test(src) ? "gif" : /^UklGR/.test(src) ? "webp" : "";
+      return type ? shop.image("data:image/" + type + ";base64," + src) : "";
+    },
+    /** A picture as a .shop is WRITTEN (0.20.42): bare base64, which the phone's miniMall decodes (it cannot read a data: URL). */
+    imageOut: function (src) { var ok = shop.image(src); return ok ? ok.slice(ok.indexOf(",") + 1) : ""; },
+    /** The text of an exported .shop: the saved shop with every picture as the phone reads it. */
+    exportJson: function (cfg) {
+      var c = JSON.parse(JSON.stringify(cfg));
+      (c.products || []).forEach(function (p) { if (p && typeof p === "object" && p.image != null) p.image = shop.imageOut(p.image); });
+      (c.nftCollections || []).forEach(function (k) { if (k && typeof k === "object" && k.icon != null) k.icon = shop.imageOut(k.icon); });
+      return JSON.stringify(c, null, 2);
+    },
+    /** A listing that is an NFT (the phone Studio's schema v3): it names the token it sells. */
+    isNft: function (p) { return !!(p && typeof p.nftTokenId === "string" && /^0x[0-9A-Fa-f]{64}$/.test(p.nftTokenId)); },
+    /** The edition chip a listing shows, as the phone's Shop draws it. */
+    nftChip: function (p) {
+      if (!shop.isNft(p)) return "";
+      var pieces = Number(p.nftPieces) || 0, idx = Number(p.nftStateIdx) || 0, supply = Number(p.nftSupply) || 0;
+      if (Number(p.nftBundle) > 0) return pieces > 0 ? I18N.t("◈ complete collection · {n} pieces", { n: pieces }) : I18N.t("◈ complete collection");
+      if (idx > 0) return supply > 0 ? "◈ #" + idx + " / " + supply : "◈ #" + idx;
+      if (supply === 1 || (!supply && Number(p.maxUnits) === 1)) return I18N.t("◈ 1 of 1");
+      return I18N.t("◈ {n} editions", { n: supply || Number(p.maxUnits) || 1 });
+    },
+    /** A cart that holds only NFTs: delivered on-chain to the buyer's own address, so no postal address is asked for. */
+    nftOnly: function (s, cart) {
+      var any = false;
+      for (var i = 0; i < ((s && s.products) || []).length; i++) { var p = s.products[i]; if (!cart[p.id]) continue; if (!shop.isNft(p)) return false; any = true; }
+      return any;
+    },
     /** What is wrong with a shop, before it is opened, saved or ordered from; "" = nothing. */
     problem: function (s) {
       if (!s || typeof s !== "object" || !s.shopName || !Array.isArray(s.products)) return I18N.t("That doesn't look like a valid .shop file.");
@@ -123,7 +158,11 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
         if (!Number.isSafeInteger(q) || q < 1) return { err: I18N.t("The quantity of \"") + String(p.name).slice(0, 60) + "\" is not a whole number above zero." };
         lines.push([p, q]); dp = Math.max(dp, decimals(String(p.price)));
       }
-      var sum = 0n, items = lines.map(function (l) { var line = units(String(l[0].price), dp) * BigInt(l[1]); sum += line; return { product: l[0].name, quantity: l[1], unitPrice: String(l[0].price), lineTotal: figure(line, dp) }; });
+      var sum = 0n, items = lines.map(function (l) { var line = units(String(l[0].price), dp) * BigInt(l[1]); sum += line; var it = { product: l[0].name, quantity: l[1], unitPrice: String(l[0].price), lineTotal: figure(line, dp) };
+        // an NFT line names its token, and a piece its edition or the whole collection (0.20.42, the phone Shop's order line): the vendor's
+        // listing check matches on them, and the vendor's Inbox sends exactly that token to the buyer
+        if (shop.isNft(l[0])) { it.nftTokenId = l[0].nftTokenId; if (Number(l[0].nftStateIdx) > 0) it.nftStateIdx = Number(l[0].nftStateIdx); if (Number(l[0].nftBundle) > 0) it.nftBundle = 1; }
+        return it; });
       return { items: items, itemsTotal: figure(sum, dp), fee: figure(units(fee, dp), dp), total: figure(sum + units(fee, dp), dp), zero: sum + units(fee, dp) === 0n };
     },
     cartTotal: function (s, cart, shipId) { return shop.totals(s, cart, shipId).total || "0.000000"; },
@@ -131,17 +170,23 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     /** Checkout. ui.confirm(title, text) -> bool (the original's "Pay …?" question, then what is sent, to whom and in which token, each whole
      *  on its own line). The amount shown is the string that is sent. → { ref, payError } | { cancelled } | { err[, refused] }. */
     place: function (api, ui, s, cart, shipId, delivery, note) {
-      var t = shop.totals(s || {}, cart, shipId);
+      // an NFT-only cart (0.20.42, as the phone Shop): delivered on-chain to this node's own address, which the order carries; the shop's
+      // Digital row is its delivery method (none when the shop lists none) and no postal address is asked for
+      var nftOnly = shop.nftOnly(s || {}, cart), digital = nftOnly ? ((s.shipping || []).find(function (x) { return x && x.id === "digital"; }) || null) : null;
+      if (nftOnly && (s.shipping || []).length && !digital) return Promise.resolve({ err: I18N.t("This shop has no Digital delivery for NFTs. Ask the vendor for a corrected .shop file."), refused: true });
+      var t = shop.totals(s || {}, cart, nftOnly ? (digital ? digital.id : "none") : shipId);
       if (t.err) return Promise.resolve({ err: t.err, refused: true });
       if (!t.items.length) return Promise.resolve({ err: I18N.t("Cart is empty."), refused: true });
       delivery = text(delivery); note = text(note);
-      if (!delivery) return Promise.resolve({ err: I18N.t("Add a delivery address."), refused: true });
+      if (!delivery && !nftOnly) return Promise.resolve({ err: I18N.t("Add a delivery address."), refused: true });
       if (t.zero) return Promise.resolve({ err: I18N.t("The total is zero. Nothing was sent."), refused: true });
-      var ship = shop.shipOf(s, shipId), total = t.total, tok = shop.token(s), cur = tok.name;
+      var ship = nftOnly ? digital : shop.shipOf(s, shipId), total = t.total, tok = shop.token(s), cur = tok.name;
       return Promise.resolve(ui.confirm(I18N.t("Pay {total} {cur}?", { total: total, cur: cur }), I18N.t("This sends your encrypted order to {shopName} and pays {total} {cur}. Payment is final.\n\nAmount sent\n{total2}\n\nToken: {cur2}\n{tokenid}\n\nVendor's payment address\n{vendorAddress}", { shopName: s.shopName, total: total, cur: cur, total2: total, cur2: cur, tokenid: tok.tokenid, vendorAddress: String(s.vendorAddress) }))).then(function (yes) {
         if (!yes) return { cancelled: true };
         if (ui.busy) ui.busy();
-        return api.shopPlaceOrder(s, t.items, total, ship ? ship.label : "", delivery, note).catch(errOf);
+        // the delivery method by its ID (0.20.42), as the phone Shop sends it: the phone Inbox (0.5.67) matches a method by id only, so an
+        // order naming its label landed UNCHECKED there; every desktop vendor (main/shop-listing.js) reads an id or a label
+        return api.shopPlaceOrder(s, t.items, total, nftOnly ? "digital" : ship ? String(ship.id) : "", delivery, note).catch(errOf);
       });
     },
     /** Retry after a payment the node refused (0.19.241): the same "Pay …?" review as checkout, from the order as stored (the
@@ -176,22 +221,101 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     advance: function (api, ref, status) { return api.shopAdvance(ref, status).then(function () { return { ok: true }; }, errOf); },
     /** → null when there is nothing to send. */
     reply: function (api, ref, typed) { var t = text(typed); if (!t) return Promise.resolve(null); return api.shopReply(ref, t).then(function () { return { ok: true }; }, errOf); },
-    /** The .shop a Studio draft becomes. */
+    /** A saved or imported shop as a Studio draft: typed products and NFT listings apart (an NFT listing keyed as the phone keys it:
+     *  token, token#edition, token#ALL), each NFT product kept whole (orig) so a save writes back every field it had; a shop whose
+     *  delivery rows are not this app's three (a phone Studio's uk / intl / digital, with their own labels) keeps its own rows. */
+    draftOf: function (src) {
+      var c = JSON.parse(JSON.stringify(src)), std = ["digital", "domestic", "international"], rowsIds = (c.shipping || []).map(function (x) { return x && x.id; });
+      var own = rowsIds.length && rowsIds.join() !== std.join() && !(rowsIds.length === 1 && rowsIds[0] === "digital");
+      var d = { shopId: c.shopId, shopName: c.shopName || "", about: c.about || "", currency: c.currency, vendorPublicId: c.vendorPublicId, vendorAddress: c.vendorAddress,
+        shipping: own ? c.shipping.filter(function (x) { return x && typeof x === "object"; }).map(function (x) { return { id: String(x.id), label: String(x.label == null ? "" : x.label), fee: String(x.fee == null ? "0" : x.fee) }; }) : shop.normalizeShipping(c.shipping),
+        keepShipping: !!own, products: [], nfts: {}, nftCols: {}, tab: "products", walletRead: false };
+      (c.products || []).forEach(function (p) {
+        if (!shop.isNft(p)) { d.products.push(p); return; }
+        var idx = Number(p.nftStateIdx) || 0, bundle = Number(p.nftBundle) > 0, key = p.nftTokenId + (bundle ? "#ALL" : idx > 0 ? "#" + idx : "");
+        d.nfts[key] = { key: key, id: p.id, tokenid: p.nftTokenId, idx: bundle ? 0 : idx, bundle: bundle, name: p.name, description: p.description || "", price: String(p.price), units: String(p.maxUnits || 1), listed: true, image: shop.image(p.image),
+          supply: Number(p.nftSupply) || 0, ticker: p.nftTicker || "", ext: p.nftExternalUrl || "", collection: p.nftCollection || "", pieces: Number(p.nftPieces) || 0, orig: p };
+      });
+      (c.nftCollections || []).forEach(function (k) { if (k && k.tokenid) d.nftCols[k.tokenid] = { name: k.name || "", size: Number(k.size) || 0, icon: shop.image(k.icon) }; });
+      if (Object.keys(d.nfts).length && !d.products.length) d.tab = "nfts";
+      return d;
+    },
+    /** The NFT listings of a Studio draft that go into its shop, in the order they were listed. */
+    nftListed: function (d) { return Object.keys((d && d.nfts) || {}).map(function (k) { return d.nfts[k]; }).filter(function (l) { return l && l.listed; }); },
+    /** One NFT listing as the phone Studio's schema-v3 product (MainActivity.captureExport): the token it sells, and a StateNFT piece's
+     *  edition (nftStateIdx) or the complete collection (nftBundle, nftPieces), with the collection's name and size. Counts are numbers. */
+    nftProduct: function (l) {
+      var p = { id: l.id, name: l.name, description: l.description || "", mode: "units", price: String(l.price), maxUnits: 1, image: l.image || "", nftTokenId: l.tokenid };
+      var ext = /^https?:\/\//.test(String(l.ext || "")) ? String(l.ext) : "";
+      if (l.bundle) { p.nftBundle = 1; p.nftPieces = Number(l.pieces) || 0; p.nftCollection = String(l.collection || ""); p.nftSupply = Number(l.supply) || 0; }
+      else if (Number(l.idx) > 0) { p.nftStateIdx = Number(l.idx); p.nftCollection = String(l.collection || ""); p.nftSupply = Number(l.supply) || 0; }
+      else { p.maxUnits = Math.max(1, Number(l.units) || 1); p.nftSupply = Number(l.supply) || 0; if (l.ticker) p.nftTicker = String(l.ticker); }
+      if (ext) p.nftExternalUrl = ext;
+      if (l.orig && typeof l.orig === "object") { var o = JSON.parse(JSON.stringify(l.orig)); delete o.image; return Object.assign(o, p); }   // a field this app does not edit is written back as it came
+      return p;
+    },
+    /** The .shop a Studio draft becomes. A shop of regular goods only is written exactly as before; one with NFT listings is the phone
+     *  Studio's schema 3 (0.20.42): NFT-only is shopType "nft" with the one "Digital / on-chain delivery" row (the phone's), a mixed one
+     *  keeps the three delivery rows; nftCollections names each StateNFT collection a listing sells from. About only when written. */
     cfgOf: function (d) {
-      return { shopName: d.shopName, shopId: d.shopId || shop.slug(d.shopName), vendorPublicId: d.vendorPublicId, vendorAddress: d.vendorAddress,
+      var nfts = shop.nftListed(d), typed = d.products.filter(function (p) { return p.name && Number(p.price) > 0; });
+      var cfg = { shopName: d.shopName, shopId: d.shopId || shop.slug(d.shopName), vendorPublicId: d.vendorPublicId, vendorAddress: d.vendorAddress,
         currency: d.currency, tokenid: d.currency === "Minima" ? "0x00" : MXUSD,
-        shipping: shop.normalizeShipping(d.shipping),
-        products: d.products.filter(function (p) { return p.name && Number(p.price) > 0; }).map(function (p) { return { id: p.id, name: p.name, description: p.description || "", mode: "units", price: String(p.price), maxUnits: String(Number(p.maxUnits) || 10), image: p.image || "" }; }) };
+        shipping: nfts.length && !typed.length ? [{ id: "digital", label: "Digital / on-chain delivery", fee: "0" }] : d.keepShipping ? d.shipping.map(function (x) { return { id: x.id, label: x.label, fee: String(x.fee == null || x.fee === "" ? "0" : x.fee) }; }) : shop.normalizeShipping(d.shipping),
+        products: typed.map(function (p) { return { id: p.id, name: p.name, description: p.description || "", mode: "units", price: String(p.price), maxUnits: String(Number(p.maxUnits) || 10), image: p.image || "" }; }) };
+      if (text(d.about)) cfg.about = text(d.about);
+      if (nfts.length) {
+        cfg.schema = 3; if (!typed.length) cfg.shopType = "nft";
+        cfg.products = cfg.products.concat(nfts.map(shop.nftProduct));
+        var seen = {}, cols = [];
+        nfts.forEach(function (l) { if ((l.bundle || Number(l.idx) > 0) && !seen[l.tokenid]) { seen[l.tokenid] = 1; var c = (d.nftCols && d.nftCols[l.tokenid]) || {}; cols.push({ tokenid: l.tokenid, name: String(c.name || l.collection || ""), size: Number(c.size || l.supply) || 0, icon: c.icon || "" }); } });
+        if (cols.length) cfg.nftCollections = cols;
+      }
+      return cfg;
+    },
+    /** What is wrong with a draft's NFT listings before it is saved; "" = nothing (the phone Studio's export refusals). */
+    nftProblem: function (d) {
+      var nfts = shop.nftListed(d);
+      if (nfts.length && !d.walletRead) return I18N.t("Refresh your wallet before saving NFT listings.");
+      for (var i = 0; i < nfts.length; i++) {
+        var l = nfts[i];
+        if (!plain(String(l.price)) || !/[1-9]/.test(String(l.price))) return I18N.t("Set a price for {name}.", { name: String(l.name).slice(0, 80) });
+        if ((l.bundle || Number(l.idx) > 0) && !(Number(l.supply) > 0)) return I18N.t("{name} has no edition size. Refresh the gallery.", { name: String(l.name).slice(0, 80) });
+        if (l.bundle && !(Number(l.pieces) > 0)) return I18N.t("{name} has no pieces left. Refresh the gallery.", { name: String(l.name).slice(0, 80) });
+      }
+      return "";
+    },
+    /** Studio's Import .shop (0.20.42; the phone Inbox's "import the .shop you published"): one of MY shops, made here or on the phone,
+     *  saved as it is (every field kept; the earlier signature dropped: an export signs again). Another vendor's file is refused. */
+    importOwn: function (api, cfg, myId) {
+      if (!cfg) return Promise.resolve({ cancelled: true });
+      if (!myId || String(cfg.vendorPublicId || "").toLowerCase() !== String(myId).toLowerCase()) return Promise.resolve({ err: I18N.t("This .shop is not one of your shops: its vendor key is not this node's shop key."), refused: true });
+      var why = shop.problem(cfg); if (why) return Promise.resolve({ err: why, refused: true });
+      var c = JSON.parse(JSON.stringify(cfg)); delete c.listingSealed;
+      return api.shopSave(c).then(function (r) { return { ok: true, shop: c, dropped: (r && r.droppedPictures) || cfg.droppedPictures || [] }; }, errOf);
     },
     save: function (api, d) {
       if (!d.shopName) return Promise.resolve({ err: I18N.t("Give the shop a name") });
-      if (!d.products.length) return Promise.resolve({ err: I18N.t("Add at least one product") });
+      if (!d.products.length && !shop.nftListed(d).length) return Promise.resolve({ err: I18N.t("Add at least one product") });
+      var nftWhy = shop.nftProblem(d); if (nftWhy) return Promise.resolve({ err: nftWhy });
       var cfg = shop.cfgOf(d), wasNew = !d.shopId, why = shop.problem(cfg);
       if (why) return Promise.resolve({ err: why });
-      return api.shopSave(cfg).then(function () {
-        if (!wasNew) return { ok: true };
-        return api.shopExport(JSON.stringify(cfg, null, 2), cfg.shopId).then(function (p) { return { ok: true, exported: p || "" }; });
+      return api.shopSave(cfg).then(function (r) {
+        var dropped = (r && r.droppedPictures) || [];   // a picture over its size is removed whole and named (0.20.42)
+        if (!wasNew) return dropped.length ? { ok: true, dropped: dropped } : { ok: true };
+        return api.shopExport(shop.exportJson(cfg), cfg.shopId).then(function (p) { return dropped.length ? { ok: true, exported: p || "", dropped: dropped } : { ok: true, exported: p || "" }; });
       }).catch(errOf);
+    },
+    /** The Inbox's orders as a CSV file, the phone Inbox's columns (MainActivity.writeCsv). A cell that a spreadsheet would read as a
+     *  formula (= + - @ first) is written with a ' before it. Date: yyyy-mm-dd hh:mm, local time. */
+    csv: function (orders) {
+      var cell = function (v) { var s = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      var two = function (n) { return (n < 10 ? "0" : "") + n; };
+      var when = function (ms) { var d = new Date(Number(ms) || 0); return Number(ms) > 0 ? d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) + " " + two(d.getHours()) + ":" + two(d.getMinutes()) : ""; };
+      var product = function (o) { return (o.items || []).filter(Boolean).map(function (i) { return String(i.product) + (Number(i.quantity) > 1 ? " x" + i.quantity : ""); }).join(", "); };
+      var rows = ["ref,status,product,total,currency,paid,paidAmount,shipping,delivery,buyerKey,date"];
+      (orders || []).forEach(function (o) { rows.push([o.ref, o.status, product(o), o.amount, shop.cur(o.currency), o.paid ? "yes" : "no", o.paidAmount || "", o.shipping || "", o.delivery || "", o.counterparty || "", when(o.date)].map(cell).join(",")); });
+      return rows.join("\n") + "\n";
     }
   };
 

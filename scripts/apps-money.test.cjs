@@ -263,7 +263,8 @@ const OLD_SHOP = {   // renderer/app.js 0.19.107: shopCartTotal, shopSelectedShi
     const items = (s.products || []).filter(p => cart[p.id]).map(p => ({ product: p.name, quantity: cart[p.id], unitPrice: String(p.price), lineTotal: (cart[p.id] * Number(p.price)).toFixed(6) }));
     if (!items.length) return;
     const ship = OLD_SHOP.ship(s, shipId), total = OLD_SHOP.total(s, cart, shipId).toFixed(6);
-    await api.shopPlaceOrder(s, items, total, ship ? ship.label : "", deliveryField.trim() || "", noteField.trim() || "").catch(() => {});
+    // CHANGED on purpose (0.20.42): the method by its id, as the phone Shop sends it (the phone Inbox 0.5.67 matches by id only); the old screen sent its label
+    await api.shopPlaceOrder(s, items, total, ship ? ship.id : "", deliveryField.trim() || "", noteField.trim() || "").catch(() => {});
   },
   advanceRow: (o) => { if (o.status === "INQUIRY") return null; if (!o.paid) return null; const flow = ["CONFIRMED", "SHIPPED", "DELIVERED"], rank = { PAID: -1, CONFIRMED: 0, SHIPPED: 1, DELIVERED: 2 }; const cur = rank[o.status] != null ? rank[o.status] : -1; return flow[cur + 1] || null; },
   slug: (s) => String(s || "shop").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "shop",
@@ -341,7 +342,7 @@ test("miniMall: delivery labels are saved and sent in English in every language,
       await both({ shopSave: (c) => c, shopExport: "/tmp/x.shop" }, (api) => OLD_SHOP.save(api, draft()), (api) => Act.shop.save(api, draft()));
       const log = await both({ shopPlaceOrder: { ref: "ORD-1", payError: null } }, (api) => OLD_SHOP.pay(api, SHOPCFG, { p1: 1 }, "international", " 1 Street ", ""),
         async (api) => { await Act.shop.place(api, { confirm: async () => true }, SHOPCFG, { p1: 1 }, "international", " 1 Street ", ""); });
-      assert.equal(log[0][1][3], "International", code + ": the order names the method in English");
+      assert.equal(log[0][1][3], "international", code + ": the order names the method by its id, never in the app's language (CHANGED on purpose 0.20.42: it named the English label)");
       for (const l of ["Digital", "Domestic", "International"]) assert.equal(Act.shop.shipName(l), I18N.t(l), code + ": shown in the app's language");
       if (code !== "en") assert.notEqual(Act.shop.shipName("Domestic"), "Domestic", code);
       for (const own of ["Courier", "x", "", "Send"]) assert.equal(Act.shop.shipName(own), own, code + ": a vendor's own label is shown as written");
@@ -416,7 +417,11 @@ test("miniMall screens: MxUSD on every label, the vendor's key whole, every mone
   // main/shop-store.js again in 0.19.370 (review-desktop-r6 H5d: a wrong-token coin writes only when the status changes)
   // main/shop-store.js again in 0.19.371 (review-desktop-r6 H4N1: a paid order keeps the duplicate note)
   // main/shop.js again in 0.20.13 (a sealed message at most 32 000 bytes, one Parlons Node request; checked before an order or reply is kept)
-  for (const [f, want, ver] of [["main/shop.js", "57347e17b4e5afc53b5bb7399a00e5838a5b0581447c91143a3037bd7579b812", "0.20.13"], ["main/shop-store.js", "a6a47e402c3ad6cfa3136caada7e242d9b31d657bacfac35c8c4bc3cb6ba4488", "0.19.371"],
+  // main/shop.js again in 0.20.42 (phone parity, nothing in the money paths changed: a phone .shop's bare base64 picture read; every INQUIRY message of an
+  // enquiry kept in its thread; enquire(); the buyer's added shops kept; sealListing, the phone Studio's signed listing; sendPayment and looksLikeMinimaAddress exported for the Inbox's NFT delivery)
+  // both again in 0.20.42 review (main/shop.js: cleanShop, a kept shop is its own fields as capped primitives; enquire / reply keep a message only once it
+  // went. main/shop-store.js: setMetaStrict, the NFT delivery record written before the node is asked or nothing is sent; flush unchanged in what it does)
+  for (const [f, want, ver] of [["main/shop.js", "720c057bb8ffe141544f4eef440a5f8b727967b6826c5e92d24899a696fa74e4", "0.20.42"], ["main/shop-store.js", "3278028c609e558068a2e4d068bededc8155f2822c324dfdece9dd8480d060c6", "0.20.42"],
     ["main/shopcrypto.js", "a486120e618622ba75f4d6360428badb4a95504329bef0a031f9805c0cd72aec", "0.19.107"]]) assert.equal(sha(f), want, f + " is the file of " + ver);
 });
 

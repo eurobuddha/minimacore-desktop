@@ -50,6 +50,9 @@ function check(listing, order) {
   const items = itemsOf(order.items);
   if (!items || !items.length) problems.push("the order has no items that can be read");
   let dp = 0; const lines = [];
+  // all lines of one product together within its stock (L6), and never a complete collection together with more of its token (L1):
+  // the phone Inbox's Listing.check (0.5.67), 0.20.42
+  const perProduct = new Map(), bundled = [], pieced = new Set();
   for (const it of items || []) {
     if (!it || typeof it !== "object") { problems.push("an item cannot be read"); continue; }
     const name = String(it.product == null ? "" : it.product), token = String(it.nftTokenId || ""), idx = wholeOf(it.nftStateIdx) || 0, bundle = Number(it.nftBundle) > 0 ? 1 : 0;
@@ -65,7 +68,11 @@ function check(listing, order) {
     if (!price) { problems.push(what + ": your own price " + String(p.price).slice(0, 40) + " is not a plain number"); continue; }
     if (!stated || !same(stated, price)) { problems.push(what + ": the order's price " + String(it.unitPrice).slice(0, 40) + " is not your price " + p.price); continue; }
     lines.push([price, q]); dp = Math.max(dp, price[1]);
+    (bundle ? bundled.push(token.toLowerCase()) : pieced.add(token.toLowerCase()));
+    const together = (perProduct.get(p) || 0) + q; perProduct.set(p, together);
+    if (together > cap) problems.push(what + ": the order's lines together ask for " + together + ", more than you list (" + cap + ")");
   }
+  for (const t of new Set(bundled)) if (t && (pieced.has(t) || bundled.filter(x => x === t).length > 1)) problems.push("the order asks for the complete collection of token " + t.slice(0, 80) + " and for more of the same token");
   const ship = String(order.shipping == null ? "" : order.shipping), methods = Array.isArray(listing.shipping) ? listing.shipping : [];
   const m = methods.find(s => s && (String(s.id) === ship || String(s.label) === ship));
   let fee = null;

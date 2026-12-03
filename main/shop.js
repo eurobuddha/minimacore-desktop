@@ -244,8 +244,8 @@ async function reply(ref, text) {
   const type = o.role === "sell" ? T.REPLY : T.BUYER_REPLY;
   const msg = { type, ref: o.wireRef || ref, randomid: randomId(), from: identity.publicId, to: o.counterparty, date: Date.now(), message: text };
   const blob = await sealMerch(o.counterparty, msg);   // a reply too long for one node request is refused before it is kept (0.20.13)
+  await postMerch(blob);   // kept in the thread only once it went (0.20.42): a reply the node refused is not shown as said
   store.addChat({ ref, randomid: msg.randomid, from: identity.publicId, to: o.counterparty, incoming: false, message: text, date: msg.date });
-  await postMerch(blob);
   emitter.emit("update");
   return { ok: true };
 }
@@ -324,6 +324,11 @@ function routeIncoming(w, fromPublicId, coinBlock) {
       ...(proof ? { commit: proof } : { noSecret: true }), ...(notes ? { notes } : {}),
       ...(Number.isSafeInteger(coinBlock) && coinBlock > 0 ? { orderBlock: coinBlock } : {}) });   // when the order reached the chain (0.19.339): see PAY_BEFORE_ORDER
     if (isNew) emitter.emit("incoming", { ref, shopName: own.shopName, amount: problems.length ? "" : chk.due, currency: tokenid === MXUSD_TOKEN ? "MxUSD" : "Minima" });
+    // an enquiry is a conversation (0.20.42): the phone Shop sends EVERY message of it as an INQUIRY with the same ref, so each one is kept in
+    // the thread (only the first was kept, as the order's note, and the rest were dropped); the sender is the thread's own buyer
+    const thread = store.order(ref);
+    if (w.type === T.INQUIRY && thread && thread.counterparty === fromPublicId && typeof w.randomid === "string" && w.randomid && txt(w.message, 4000))
+      store.addChat({ ref, randomid: txt(w.randomid, 64), from: fromPublicId, to: identity.publicId, incoming: true, message: txt(w.message, 4000), date: when(w.date) });
   } else if (w.type === T.STATUS_UPDATE) {
     const o = store.order(w.ref);
     if (o && o.role === "buy" && o.counterparty === fromPublicId) store.setStatus(w.ref, txt(w.status, 20));   // only the vendor I bought from can advance MY buy order
@@ -635,8 +640,90 @@ function stopLoop() { if (scanTimer) { clearInterval(scanTimer); scanTimer = nul
  *  product picture is an inline picture or nothing. Throws the plain reason. */
 function checkImported(cfg) {
   const why = SHOP.problem(cfg); if (why) throw new Error(why);
-  for (const p of cfg.products) if (p && typeof p === "object") p.image = SHOP.image(p.image);
+  // a phone Studio's picture is bare base64, this app's an inline data: URL: either is read (0.20.42), anything else is no picture
+  for (const p of cfg.products) if (p && typeof p === "object") p.image = SHOP.imageIn(p.image);
+  if (Array.isArray(cfg.nftCollections)) for (const c of cfg.nftCollections) if (c && typeof c === "object") c.icon = SHOP.imageIn(c.icon);
   return cfg;
+}
+/** The vendor's signed listing a .shop carries ("listingSealed", 0.20.42; the phone Studio's ShopExport.sealed, miniMall Studio 0.3.21+): the
+ *  shop without pictures, collection icons or an earlier signature, with kind "minimall-listing-v1" and the time it was signed, sealed and
+ *  signed with this shop key to this shop key, so the vendor's phone Inbox (0.5.30+) imports it as theirs and unchanged. "" when the shop
+ *  is not this node's or the key is not ready (the file then goes out unsigned, as every desktop .shop before). */
+async function sealListing(cfg) {
+  try { await init(); } catch (e) { return ""; }
+  if (!identity || !cfg || String(cfg.vendorPublicId || "").toLowerCase() !== String(identity.publicId).toLowerCase()) return "";
+  const l = JSON.parse(JSON.stringify(cfg)); delete l.nftCollections; delete l.listingSealed;
+  for (const p of Array.isArray(l.products) ? l.products : []) if (p && typeof p === "object") delete p.image;
+  l.kind = "minimall-listing-v1"; l.signedAt = Date.now();
+  return sc.seal(identity, identity.publicId, Buffer.from(JSON.stringify(l), "utf8"));
+}
+/** A .shop as it is kept (0.20.42): only the fields a shop has, each a string or a finite number, read field by field and never recursively,
+ *  so no structure of the file's own (an array nested 100 000 deep makes every save of shop.json throw) ever reaches the store. Nothing of
+ *  a shop is ever cut short: a text longer than a shop allows, or more products, delivery methods or collections than it may have, is
+ *  refused with the reason; a picture over its size is removed whole (never written cut) and named, so the vendor can add it again.
+ *  → { shop, dropped: [product or collection names whose picture was removed] }. */
+const TEXT_MAX = { schema: 10, shopType: 20, shopName: 200, shopId: 100, about: 1000, vendorPublicId: 140, vendorAddress: 90, currency: 20, tokenid: 80,
+  id: 80, label: 200, fee: 64, name: 200, description: 2000, mode: 20, price: 64, maxUnits: 12, nftTokenId: 80, nftSupply: 12, nftTicker: 60, nftExternalUrl: 2048,
+  nftStateIdx: 12, nftCollection: 200, nftBundle: 12, nftPieces: 12, size: 12 };
+const PICTURE_MAX = { image: 400000, icon: 100000 };
+function cleanReport(cfg) {
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) throw new Error("That doesn't look like a valid .shop file.");
+  const dropped = [];
+  const pick = (src, keys, where) => {
+    const o = {}; if (!src || typeof src !== "object" || Array.isArray(src)) return null;
+    for (const k of keys) {
+      const v = src[k];
+      if (!(typeof v === "string" || (typeof v === "number" && Number.isFinite(v)))) continue;   // not a field value: not kept
+      if (Object.hasOwn(PICTURE_MAX, k)) { if (String(v).length > PICTURE_MAX[k]) { dropped.push(String(src.name || src.tokenid || where).slice(0, 200)); continue; } }
+      else if (String(v).length > TEXT_MAX[k]) throw new Error("A text in this shop is longer than it may be: " + where + " " + k + " has " + String(v).length + " characters, " + TEXT_MAX[k] + " at most. Nothing was saved: shorten it and try again.");
+      o[k] = v;
+    }
+    return o;
+  };
+  const list = (a, max, keys, what, name) => {
+    if (a == null) return undefined; if (!Array.isArray(a)) return [];
+    if (a.length > max) throw new Error(what + " " + a.length + ", " + max + " at most. Nothing was saved.");
+    return a.map((x, i) => pick(x, keys, name + " " + (i + 1))).filter(Boolean);
+  };
+  const out = pick(cfg, ["schema", "shopType", "shopName", "shopId", "about", "vendorPublicId", "vendorAddress", "currency", "tokenid"], "the shop");
+  const shipping = list(cfg.shipping, 20, ["id", "label", "fee"], "This shop's delivery methods:", "delivery method"); if (shipping) out.shipping = shipping;
+  out.products = list(cfg.products, 40, ["id", "name", "description", "mode", "price", "maxUnits", "image", "nftTokenId", "nftSupply", "nftTicker", "nftExternalUrl", "nftStateIdx", "nftCollection", "nftBundle", "nftPieces"], "This shop's products:", "product") || [];
+  const cols = list(cfg.nftCollections, 40, ["tokenid", "name", "size", "icon"], "This shop's collections:", "collection"); if (cols) out.nftCollections = cols;
+  return { shop: out, dropped };
+}
+function cleanShop(cfg) { return cleanReport(cfg).shop; }
+/** The shops a buyer added in miniMall, kept across restarts (0.20.42, as the phone Shop keeps them): each checked as an imported file. */
+const ADDED = "added_shops", ADDED_MAX = 50;
+function addedShops() { const a = store.getMeta(ADDED); return Array.isArray(a) ? a.filter(c => { try { checkImported(c); return true; } catch (e) { return false; } }) : []; }
+function addShop(cfg) {
+  cfg = checkImported(cleanShop(cfg));
+  if (typeof cfg.shopId !== "string" || !cfg.shopId) throw new Error("That doesn't look like a valid .shop file.");
+  const list = addedShops().filter(c => !(c.shopId === cfg.shopId && c.vendorPublicId === cfg.vendorPublicId)).concat(cfg).slice(-ADDED_MAX);
+  store.setMeta(ADDED, list); emitter.emit("update"); return list;
+}
+function removeAddedShop(shopId, vendorPublicId) { store.setMeta(ADDED, addedShops().filter(c => !(c.shopId === shopId && c.vendorPublicId === vendorPublicId))); emitter.emit("update"); return true; }
+/** A buyer's question to a shop without an order (0.20.42, the phone Shop's openGeneralThread / sendBuyerReply): one thread per vendor,
+ *  ref INQ-<16 hexadecimal digits>, every message a sealed INQUIRY with the shop it is about. Kept as a buy order with
+ *  status INQUIRY and nothing to pay; the vendor's REPLY lands in its chat. */
+async function enquire(shopCfg, text) {
+  const msgText = String(text == null ? "" : text).trim(); if (!msgText) throw new Error("Write a message first.");
+  await init();
+  const s = shopCfg || {};
+  if (!sc.isValidPublicId(s.vendorPublicId) || s.vendorPublicId === identity.publicId) throw new Error("This shop's vendor id is invalid.");   // not my own shop: its thread would meet itself in this store
+  const tok = SHOP.token(s); if (tok.err) throw new Error(tok.err);
+  // one thread per vendor: the phone's INQ-<16 hex of my key> would be the same reference for every vendor, so here it is 16 hex of a hash of both keys
+  const ref = "INQ-" + crypto.createHash("sha256").update(identity.publicId + "|" + s.vendorPublicId).digest("hex").slice(0, 16).toUpperCase(), shopId = txt(s.shopId, 100), shopName = txt(s.shopName, 200), date = Date.now();
+  const prior = store.order(ref);
+  if (prior && (prior.role !== "buy" || prior.counterparty !== s.vendorPublicId)) throw new Error("Order not found.");
+  const msg = { type: T.INQUIRY, ref, randomid: randomId(), from: identity.publicId, to: s.vendorPublicId, date, shopId, shopName, items: [], amount: "0",
+    currency: s.currency, tokenid: tok.tokenid, shipping: "", delivery: "", buyerPayaddr: vendorAddress, message: msgText };
+  const blob = await sealMerch(s.vendorPublicId, msg);   // too long for one node request: refused before anything is kept
+  await postMerch(blob);   // the thread and its message are kept only once it went
+  if (!prior) store.upsertOrder({ ref, role: "buy", counterparty: s.vendorPublicId, shopId, shopName, items: [], amount: "0", currency: s.currency, tokenid: tok.tokenid,
+    vendorAddress: txt(s.vendorAddress, 90), status: "INQUIRY", paid: false, date, unread: false });
+  store.addChat({ ref, randomid: msg.randomid, from: identity.publicId, to: s.vendorPublicId, incoming: false, message: msgText, date });
+  emitter.emit("update");
+  return { ref };
 }
 
 // ---- read-model for the renderer ----
@@ -644,13 +731,14 @@ function myShops() { return store.shops(); }
 /** A shop's payout address is checked when it is new or changed (0.19.273; 0.19.284: here, by its checksum, not by asking the
  *  node): one with the right shape and a wrong checksum was saved, and its payments could never be read. */
 async function saveShop(cfg) {
+  const clean = cleanReport(cfg); cfg = clean.shop;   // only a shop's own fields (0.20.42); a text too long is refused, a picture too large removed and named
   const addr = String((cfg && cfg.vendorAddress) || "").trim(), was = cfg && store.shop(cfg.shopId);
   if (addr && !(was && String(was.vendorAddress || "").trim() === addr)) {
     if (!looksLikeMinimaAddress(addr)) throw new Error("This shop's payout address is invalid.");
     if (badAddress(addr)) throw new Error("The payout address " + addr + " is not a valid Minima address. Nothing was saved; check the address and save again.");
     skippedPay.delete(addr);
   }
-  store.saveShop(cfg); emitter.emit("update"); return cfg;
+  store.saveShop(cfg); emitter.emit("update"); return clean.dropped.length ? Object.assign({}, cfg, { droppedPictures: clean.dropped }) : cfg;
 }
 function deleteShop(shopId) { store.deleteShop(shopId); emitter.emit("update"); }
 /** What the screens may offer for a buy order's payment (0.19.265): `sending` while its send is at the node in this process
@@ -707,6 +795,9 @@ module.exports = {
   emitter, init, invalidateIdentity, myIdentity, vendorCard, startLoop, stopLoop, scanOnce,
   myShops, saveShop, deleteShop, ordersList, orderDetail, newOrderCount, scanState, dismissUnread,
   placeOrder, retryPayment, paymentNotSent, advanceStatus, reply, checkImported, vendorCheck,
+  addedShops, addShop, removeAddedShop, enquire, sealListing, cleanShop, cleanReport,
+  sendPayment,   // a ref-stamped token send, checked as a payment is: the Inbox's NFT delivery sends a plain NFT with it (main/shop-deliver.js, 0.20.42)
+  looksLikeMinimaAddress,
   sendingCount: () => sending.size,   // payments at the node in this process: said by the Quit and Shutdown warnings (0.19.288)
   _unreadText: unreadText,   // test-only: the sentences the Inbox repeats
   _proofOf: proofOf, _tick: tick,   // test-only

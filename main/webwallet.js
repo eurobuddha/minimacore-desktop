@@ -196,7 +196,8 @@ async function read(address, mega = true) {
 
 async function checkedCommand(cmd) {
   const r = await runner(cmd);
-  if (!r || r.status !== true) throw new Error((r && r.error) || "Could not read the node reply");
+  // answered: the node replied (status false), as opposed to a request that failed, timed out or was never sent (0.20.42, nftjobs.txnGone)
+  if (!r || r.status !== true) throw Object.assign(new Error((r && r.error) || "Could not read the node reply"), { answered: !!r && r.status === false });
   return r.response;
 }
 

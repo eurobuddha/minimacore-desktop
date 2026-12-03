@@ -297,7 +297,7 @@ test("reclaim never signals a foreign pid: only the pid in this profile's own pi
   assert.ok(!/-port |parlons\.node\.port/.test(fn), "a node is no longer called ours for the port it listens on");
 });
 
-test("the build of a flavour: its name, id and artifact names, the flavour written into the PACKAGED package.json, its own jars checked against its own pins, nothing notarized or downloaded", () => {
+test("the build of a flavour: its name, id and artifact names, the flavour written into the PACKAGED package.json, its own jars checked against its own pins, nothing notarized unless --notarize (the .app, stapled before the DMG), nothing downloaded", () => {
   const { builderConfig, jarProblem } = require("./build-flavor.cjs"), { F, J, cfg } = builderConfig(PKG, "pandamonium");
   assert.equal(cfg.appId, "com.eurobuddha.pandamonium.desktop"); assert.equal(cfg.productName, "Pandamonium Desktop");
   assert.deepEqual(cfg.extraMetadata, { flavor: "pandamonium", productName: "Pandamonium Desktop" });
@@ -308,6 +308,10 @@ test("the build of a flavour: its name, id and artifact names, the flavour writt
   assert.deepEqual(cfg.extraResources.slice(2), PKG.build.extraResources.slice(2), "the JRE and the keets sidecar are the released app's");
   assert.deepEqual(cfg.files, PKG.build.files); assert.ok(!cfg.files.some(f => /^scripts|test|dev-preview/.test(f)), "no script, test or preview is packaged");
   assert.equal(builderConfig(PKG, "pandamonium", { adhoc: true }).cfg.mac.identity, "-");
+  // 0.20.42: --notarize has electron-builder notarize and staple the .app before it goes into the DMG; the signed release script runs it, then the DMG's own notarization and verify-mac.sh on both
+  assert.equal(builderConfig(PKG, "pandamonium", { notarize: true }).cfg.mac.notarize, true);
+  assert.throws(() => builderConfig(PKG, "pandamonium", { notarize: true, adhoc: true }), /ad hoc signature cannot be notarized/);
+  assert.equal(PKG.scripts["dist:pandamonium:signed"], 'KEETS_REQUIRE_DEPS=1 node --test scripts/keets-test.cjs && node scripts/build-flavor.cjs pandamonium --notarize && scripts/notarize-dmg.sh dist/PandamoniumDesktop-$npm_package_version-arm64.dmg && scripts/verify-mac.sh dist/PandamoniumDesktop-$npm_package_version-arm64.dmg "dist/mac-arm64/Pandamonium Desktop.app"');
   // 0.19.107: the system's camera and microphone questions name this app; the released build's own wording is not edited
   assert.deepEqual(cfg.mac.extendInfo, { NSCameraUsageDescription: "Pandamonium Desktop uses your camera to scan QR codes.", NSMicrophoneUsageDescription: "Pandamonium Desktop uses your microphone to record a Chat voice note when you choose Voice note." });
   assert.match(PKG.build.mac.extendInfo.NSMicrophoneUsageDescription, /^Minima Core uses your microphone/);

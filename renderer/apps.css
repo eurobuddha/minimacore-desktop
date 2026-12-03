@@ -220,6 +220,17 @@ img.mm-prod__im { cursor: zoom-in; }
 .mm-payq { white-space: pre-line; overflow-wrap: anywhere; user-select: text; }   /* the "Pay …?" question: the amount, the token id and the vendor's address, each whole on its own line */
 .mm-zoom { display: block; max-width: 100%; max-height: 50vh; margin: 0 auto 12px; border-radius: 12px; }
 .mm :focus-visible { outline: 2px solid #F7931A; outline-offset: 2px; }
+/* 0.20.42: the Studio's NFT gallery (the phone's 2-column art-first grid) and a listing's art; ids whole, selectable */
+.mm-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 6px 0 10px; }
+.mm-tile { padding: 8px; border: 2px solid transparent; border-radius: 12px; background: #15151F; cursor: pointer; }
+.mm-tile--on { border-color: #F7931A; }
+.mm-tile__im { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: #1F1F2B; }
+.mm-tile__n { margin-top: 6px; font-size: 13.5px; font-weight: 700; overflow-wrap: anywhere; }
+.mm-tile__s { font-size: 11.5px; color: #9A9AA8; overflow-wrap: anywhere; }
+.mm-tile__p { font-size: 12.5px; font-weight: 700; color: #F7931A; overflow-wrap: anywhere; }
+.mm-art { display: block; width: 100%; max-height: 260px; margin-top: 8px; object-fit: contain; border-radius: 12px; background: #1F1F2B; }
+.mm-id { padding-top: 4px; font-size: 11.5px; color: #9A9AA8; overflow-wrap: anywhere; user-select: text; }
+#mmAuto { margin-bottom: 4px; cursor: pointer; }
 
 /* ---- Web Wallet (the official Minima Web Wallet 2.5.2, its dark theme: mds/webWallet; Manrope) ---- */
 #view-webwallet { padding: 0; min-height: 100%; background: #090A0C; }

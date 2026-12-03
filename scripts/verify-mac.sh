@@ -12,9 +12,9 @@ cd "$(dirname "$0")/.."
 # with `sort -V | tail -1` meant a leftover dist/mac/ from an older build could be the one verified while a
 # NEWLY built DMG got shipped — a release gate signing off on a bundle that is not in the thing you upload.
 VER="$(node -p "require('./package.json').version")"
-DMG="dist/minimaCore-$VER-arm64.dmg"
+DMG="${1:-dist/minimaCore-$VER-arm64.dmg}"   # a flavour names its own DMG and .app: verify-mac.sh <dmg> <app> (npm run dist:pandamonium:signed)
 [ -f "$DMG" ] || { echo "no $DMG — build first (npm run dist:mac:signed)"; exit 1; }
-APP=$(ls -d dist/mac*/*.app 2>/dev/null | head -1)
+APP="${2:-$(ls -d dist/mac*/*.app 2>/dev/null | head -1)}"
 [ -n "$APP" ] || { echo "no .app under dist/ — build first"; exit 1; }
 APPVER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo '?')"
 [ "$APPVER" = "$VER" ] || {

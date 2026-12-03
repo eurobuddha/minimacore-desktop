@@ -88,7 +88,10 @@ function rawCall(port, secret, command) {
       res.on("data", d => { body += d; });
       res.on("error", reject);
       res.on("end", () => {
-        if (res.statusCode === 401) { reject(notSent(new Error("RPC authentication failed"))); return; }
+        if (res.statusCode === 401) {   // the cached secret is read again from its store for the next call (0.20.42, main/config.js)
+          try { const c = require("./config"); if (typeof c.forgetRpcSecret === "function") c.forgetRpcSecret(); } catch (e) {}
+          reject(notSent(new Error("RPC authentication failed"))); return;
+        }
         try { resolve(JSON.parse(body)); }
         catch (e) { reject(new Error("bad RPC reply (HTTP " + res.statusCode + ", " + body.length + " characters, not JSON)")); }   // never the body (0.19.260, as released 0.18.211): a reply can carry a seed or a key
       });

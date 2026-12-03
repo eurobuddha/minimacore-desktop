@@ -552,6 +552,10 @@ async function nftCoinScreen(jobs,rows,pane){
   nf("toolsBtn").onclick=()=>nftCoinTools(jobs,selected(),pane);
   for(const job of jobs.distributions){const line=document.createElement("p");line.textContent=t("Distribute")+" · "+job.status+" · "+job.next+"/"+job.recipients.length;host.prepend(line);
     if(["paused","waiting","ready"].includes(job.status)){const b=document.createElement("button");b.textContent=t(job.status==="paused"?"Resume":"Pause");line.append(b);b.onclick=async()=>{try{await api.nftRecover(jobs.id,job.id,job.status==="paused"?"resume":"stop");if(pane.isConnected)nftPage("Coins");}catch(e){toast(ipcError(e),"err");}};}}
+  // 0.20.42: a transfer, burial or payment released as known dead (nftcoins.releaseDead) says so, with its coins in full to send it again with
+  for(const r of jobs.payments.filter(p=>p.deadAt && Array.isArray(p.inputs))){const box=document.createElement("div");box.className="apk-coin";box.append(Object.assign(document.createElement("p"),{textContent:t("Not sent, and known not to have gone: its coins are free again. To send it again, use these exact coins:")}));
+    for(const id of r.inputs){const p=document.createElement("p"),code=document.createElement("code"),b=document.createElement("button");code.textContent=id;b.textContent=t("Copy");b.onclick=()=>copy(id);p.append(code," ",b);box.append(p);}
+    host.prepend(box);}
   status();
 }
 function nftCoinTools(jobs,sel,pane){

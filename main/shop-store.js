@@ -65,14 +65,21 @@ function persistSoon() {
     } catch (e) { saveFailed(e); }
   }, WRITE_DEBOUNCE_MS);
 }
-function flush() {   // synchronous — for fund-relevant writes (a recorded order/payment must survive a crash)
+function writeNow() {   // synchronous; throws when the file could not be written
   if (writeTimer) { clearTimeout(writeTimer); writeTimer = null; }
-  try {
-    const dir = app.getPath("userData"); fs.mkdirSync(dir, { recursive: true });
-    const tmp = path.join(dir, "shop.json.tmp");
-    fs.writeFileSync(tmp, JSON.stringify({ version: 1, shops: mem.shops, orders: mem.orders, chat: mem.chat, meta: mem.meta }));
-    fs.renameSync(tmp, filePath()); saved();
-  } catch (e) { saveFailed(e); }
+  const dir = app.getPath("userData"); fs.mkdirSync(dir, { recursive: true });
+  const tmp = path.join(dir, "shop.json.tmp");
+  fs.writeFileSync(tmp, JSON.stringify({ version: 1, shops: mem.shops, orders: mem.orders, chat: mem.chat, meta: mem.meta }));
+  fs.renameSync(tmp, filePath()); saved();
+}
+function flush() {   // synchronous — for fund-relevant writes (a recorded order/payment must survive a crash)
+  try { writeNow(); } catch (e) { saveFailed(e); }
+}
+/** A meta value that MUST be on disk before what it records happens (0.20.42: the Inbox's NFT delivery ledger, written before the node is
+ *  asked to send): written now, or the value is put back as it was and the error is thrown, so the caller sends nothing. */
+function setMetaStrict(k, v) {
+  ensureLoaded(); const had = Object.hasOwn(mem.meta, k), was = mem.meta[k]; mem.meta[k] = v;
+  try { writeNow(); } catch (e) { if (had) mem.meta[k] = was; else delete mem.meta[k]; saveFailed(e); throw new Error("The delivery record could not be saved (" + ((e && e.message) || e) + "). Nothing was sent."); }
 }
 
 // ---- shops (my authored catalogs) ----
@@ -381,7 +388,7 @@ function exportAll() { ensureLoaded(); return { shops: mem.shops, orders: mem.or
 module.exports = {
   saveShop, shops, shop, deleteShop,
   upsertOrder, order, orders, refOrders, payee, setStatus, recordPayment, markOrderRead, handCheck, flagDuplicate, noteNoProof, mayAdvance, settleBlock, setOrdersRead, latchSettled, ensureChecked,
-  addChat, chat, setMeta, setMetaSync, getMeta, clear, exportAll, flush, setLog, log,
+  addChat, chat, setMeta, setMetaSync, setMetaStrict, getMeta, clear, exportAll, flush, setLog, log,
   _money: { decCmp, decGte, decAdd, decSub, payableTotal, isDust }, MAX_PAY_COINS, PENDING_MAX,
   _pendingDust: (ref) => { const p = PENDING_DUST.get(ref); return p ? { size: p.coins.size, sum: p.sum, min: p.min && p.min[1] } : null; }
 };

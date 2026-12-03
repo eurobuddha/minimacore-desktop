@@ -55,6 +55,8 @@ const HEX = /^0x[0-9a-f]{64}$/i;
 const jobs = require("./nftjobs");
 const graveyard = "0xABA005476D2B3CD7F251B9783E64C124C9670BB358695F04D91B2057BB64CB49";
 const held = new Set();
+// A row in one of these holds its coins: "building" until nftjobs.cleanBuilt has deleted its txn (0.20.42), the rest until the receipt.
+const HOLDS = ["building","submitting","unknown","submitted"];
 function ownCoins(filter = "") {
   return node.checkedCommand("coins relevant:true own:true simplestate:false" + filter);
 }
@@ -63,7 +65,7 @@ function nft(coin) {
 }
 async function list() {
   return jobs.withWallet(null, async (state, _persist, id) => {
-  const pending = new Set(state.payments.filter(p => ["submitting","unknown","submitted"].includes(p.status)).flatMap(p=>p.inputs || []));
+  const pending = new Set(state.payments.filter(p => HOLDS.includes(p.status)).flatMap(p=>p.inputs || []));
   const coins = await ownCoins();
   if (!Array.isArray(coins)) throw new Error("Could not read the node wallet.");
   return coins.filter(nft).map(c => {
@@ -81,7 +83,7 @@ async function transfer(coinid, to, walletId) {
 }
 async function move(coinid,to,walletId,state,persist) {
   if (!HEX.test(coinid) || !node._validators.looksLikeMinimaAddress(to)) throw new Error("Invalid coin or recipient address.");
-  if (held.has(coinid) || state.payments.some(r=>["submitting","unknown","submitted"].includes(r.status) && r.inputs?.includes(coinid))) throw new Error("This coin already has a pending transfer.");
+  if (held.has(coinid) || state.payments.some(r=>HOLDS.includes(r.status) && r.inputs?.includes(coinid))) throw new Error("This coin already has a pending transfer.");
   held.add(coinid);
   const id = randomUUID();
   try {
@@ -94,8 +96,13 @@ async function move(coinid,to,walletId,state,persist) {
     if (!HEX.test(checked?.["0x"])) throw new Error("Invalid recipient address");
     const steps = sendPlanSteps(c, checked["0x"], c.tokenid, id);
     if (!steps) throw new Error("Could not safely preserve all NFT state.");
-    await node.checkedCommand("txncreate id:" + id);
+    // The journal names the txn before the node holds it (0.20.42): "building" until the line before txnpost, so a stop anywhere in
+    // between leaves a row nftjobs.cleanBuilt can delete; a "building" row never reached txnpost, so cleanBuilt frees its coin.
+    const record={id,kind:to===graveyard?"burial":"transfer",time:Date.now(),status:"building",inputs:[coinid],token:c.tokenid};
+    state.payments.push(record);persist();
+    let posting=false;
     try {
+      await node.checkedCommand("txncreate id:" + id);
       for (const step of steps) await node.checkedCommand(step);
       if (to===graveyard && engineStateNftPk(c.token.script) && !engineStamped(c)) {
         await node.checkedCommand("txnsign id:"+id+" publickey:"+engineStateNftPk(c.token.script));
@@ -107,15 +114,16 @@ async function move(coinid,to,walletId,state,persist) {
       if (tx.inputs.length!==1 || tx.inputs[0].coinid!==coinid || tx.outputs.length!==1 || !HEX.test(output?.coinid) || output.address!==checked["0x"] || output.tokenid!==c.tokenid || output.tokenamount!==c.tokenamount)
         throw Error("The NFT transfer differs from the reviewed payment.");
       await jobs.assertIdentity(walletId);
-      const record={id,transactionid:tx.transactionid,kind:to===graveyard?"burial":"transfer",time:Date.now(),status:"submitting",inputs:[coinid],token:c.tokenid,
-        outputs:[{coinid:output.coinid,address:output.address,amount:output.tokenamount}], change:-1};
-      state.payments.push(record);persist();
+      Object.assign(record,{transactionid:tx.transactionid,status:"submitting",postedAt:Date.now(),outputs:[{coinid:output.coinid,address:output.address,amount:output.tokenamount}],change:-1});
+      persist();
+      posting=true;   // only now can the transfer have gone
       try {
         const posted = await node.checkedCommand("txnpost id:" + id + " mine:false");
         if (HEX.test(posted?.txpowid)) {record.txpowid=posted.txpowid;record.status="submitted";persist();return {txpowid:posted.txpowid};}
       } catch { /* The relay may already have received the signed transfer. */ }
       record.status="unknown";persist();return {unknown:true};
-    } finally { await node.checkedCommand("txndelete id:" + id).catch(()=>{}); }
+    } catch (e) { if (!posting) {record.status="notsent";persist();} throw e; }   // a throw before txnpost (a "submitting" that could not be saved too): nothing went
+    finally { await node.checkedCommand("txndelete id:" + id).catch(()=>{}); }
   } finally { held.delete(coinid); }
 }
 async function buryCollection(walletId,token,reviewed) {

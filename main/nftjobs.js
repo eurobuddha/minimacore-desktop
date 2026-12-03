@@ -172,7 +172,35 @@ async function tick() {
     });
   } finally {ticking=false;}
 }
-module.exports={status,mint,tick,withWallet,identity,assertIdentity,recover};
+/** A transfer or payment the journal recorded (state.payments, written before txncreate) whose txn may still sit in the node's txn store:
+ *  its own `finally txndelete` never ran when the app stopped in the middle (0.20.42). Each recorded txn id is deleted once (txnDeleted kept
+ *  in the journal); a txndelete the node answered, deleted or not found, counts as done; one that failed, timed out or never reached it is
+ *  tried again next time (txnGone).
+ *  A txndelete never touches what was posted. A "building" row stopped before its txnpost was called (the row turns "submitting" first), so
+ *  once its txndelete reached the node it becomes "notsent" and frees its coin; a "submitting" row may have gone: only its txn is deleted,
+ *  it keeps its coin for the receipt.
+ *  Run when the node is running after a start, and after every recover. → how many the node answered now. */
+const ORPHAN_SCAN = 200;
+/** txndelete of a journal row's txn. Done (txnDeleted) only on the node's own reply, deleted or not found; a request that failed, timed out or
+ *  was never sent leaves the row as it is, to be tried again. A "building" row's txnpost was never called: once its txn is gone it is
+ *  "notsent" and its coin is free. Mutates the row (the caller persists). → whether the node answered. */
+async function txnGone(r) {
+  try { await checkedCommand("txndelete id:" + r.id); }
+  catch (e) { if (!(e && e.answered)) return false; }
+  if (r.status === "building") r.status = "notsent";
+  r.txnDeleted = true; return true;
+}
+async function cleanBuilt(id) {
+  return withWallet(id || null, async (state, persist) => {
+    let n = 0;
+    for (const r of state.payments.filter(p => p && typeof p.id === "string" && !p.txnDeleted).slice(0, ORPHAN_SCAN)) {
+      if (!/^[0-9a-f-]{36}$/i.test(r.id)) { r.txnDeleted = true; continue; }   // only the ids this app makes (randomUUID)
+      if (await txnGone(r)) n++;
+    }
+    persist(); return n;
+  });
+}
+module.exports={status,mint,tick,withWallet,identity,assertIdentity,recover,cleanBuilt,txnGone};
 
 async function recover(id, jobId, action, opts = {}) {
   return withWallet(id, async (state,persist) => {
@@ -182,7 +210,7 @@ async function recover(id, jobId, action, opts = {}) {
       if (action==="stop" && ["ready","waiting"].includes(distribution.status)) {
         distribution.previous=distribution.status;distribution.status="paused";
       } else if (action==="resume" && distribution.status==="paused") {
-        distribution.status=distribution.previous || "ready";distribution.error="";
+        distribution.status=distribution.previous || "ready";delete distribution.previous;distribution.error="";   // used once: a stale "waiting" would loop a pause or skip a batch
       } else throw Error("Unavailable distribution action.");
       persist();return;
     }
@@ -202,5 +230,5 @@ async function recover(id, jobId, action, opts = {}) {
       item.image=art;
     } else throw Error("This action is unavailable for this collection.");
     row.error=""; row.stuck=0; persist();lastTick="";
-  });
+  }).finally(() => cleanBuilt(id).catch(() => {}));   // and any txn a stopped transfer left in the node (0.20.42)
 }

@@ -278,16 +278,22 @@ function defaultDataFolder() { return path.join(app.getPath("userData"), "node-d
 
 // ---- RPC secret ------------------------------------------------------------
 
-/** Fetch the RPC secret, generating + storing one on first use. Keychain first, 0600 file fallback. */
+/** Fetch the RPC secret, generating + storing one on first use. Keychain first, 0600 file fallback. Kept in memory for the life of
+ *  the process (0.20.42): every RPC call asked for it, and each ask ran the `security` tool (1 835 times in one live run). Read again
+ *  only after the node refused a call's password (main/rpc.js calls forgetRpcSecret on an HTTP 401). Where it is stored is unchanged. */
+let rpcSecretCache = null;
 function rpcSecret() {
+  if (rpcSecretCache) return rpcSecretCache;
   const fromKeychain = keychainGet();
-  if (fromKeychain) return fromKeychain;
+  if (fromKeychain) return (rpcSecretCache = fromKeychain);
   const existing = readSecretFile(secretFilePath());
-  if (existing) return existing;
+  if (existing) return (rpcSecretCache = existing);
   const secret = crypto.randomBytes(24).toString("base64url");
   if (!keychainSet(secret)) writeSecretFile(secretFilePath(), secret);
-  return secret;
+  return (rpcSecretCache = secret);
 }
+/** The node refused the password: the next rpcSecret() reads the store again. */
+function forgetRpcSecret() { rpcSecretCache = null; }
 
 function keychainGet(account = KEYCHAIN_ACCOUNT) {
   try {
@@ -335,4 +341,4 @@ function deleteSecret(account) { keychainDelete(account); try { fs.unlinkSync(se
  *  and the window's own colours follow it. */
 function themeSource(v) { return v === "light" || v === "dark" ? v : "system"; }
 
-module.exports = { keetsChatOnlySupported, themeSource, load, save, recordKeyMode, setFcGrant, fcGranted, setAtomixStoreMoveOwed, setMegammrImport, setSetupSnapshotAllowed, DEFAULTS, defaultDataFolder, rpcSecret, effectiveParams, getSecret, setSecret, deleteSecret };
+module.exports = { keetsChatOnlySupported, themeSource, load, save, recordKeyMode, setFcGrant, fcGranted, setAtomixStoreMoveOwed, setMegammrImport, setSetupSnapshotAllowed, DEFAULTS, defaultDataFolder, rpcSecret, forgetRpcSecret, effectiveParams, getSecret, setSecret, deleteSecret };

@@ -4110,8 +4110,9 @@ function onEthWalletUpdate() {
 // each Design.java: #0A0A0F / #15151F / #1F1F2B, accent #F7931A), over main/shop.js. What orders, pays, marks and saves is
 // in renderer/apps-act.js (AppsAct.shop), pinned against the screens this replaced by scripts/apps-money.test.cjs.
 // The dollar token is MxUSD on every label; the value on the wire and in a .shop file stays "USDT".
-// Owed (main/shop.js cannot do them): Studio's NFTs tab and StateNFT collections, the Inbox's NFT delivery and its CSV
-// export, enquiries from a storefront, and keeping the buyer's list of added shops across restarts.
+// 0.20.42: what this rewrite had owed is here, as the phone apps have it: Studio's NFTs tab with StateNFT collections and the
+// schema-v3 .shop (pictures as bare base64, which the phone reads), the Inbox's NFT delivery (main/shop-deliver.js) and CSV export,
+// enquiries from a storefront, and the buyer's added shops kept across restarts. "Pays in" is on a shop's first Studio screen again.
 let shopView = "home";          // home | shop | studio | inbox
 let shopNav = {};               // the open screen inside a section: { screen, ref, pi }
 let shopIdentity = null;        // { publicId, vendorAddress }
@@ -4190,13 +4191,21 @@ async function renderShopInbox() {
   const judgePay = (scan && scan.judgeFailed || []).map(c => tr("Payment coin {coin} could not be judged. It is judged again on the next block.", { coin: esc(c) }))
     .concat((scan && scan.gaveUp || []).map(c => tr("Payment coin {coin} could not be judged: check by hand.", { coin: esc(c) }))).join("<br>")
     + (scan && scan.gaveUpNoOrder ? ` <button class="mm-pill" id="mmGaveUpHide">${th("Hide")}</button>` : "");   // one that names no order: no check by hand clears it (0.19.362)
-  shopFrame(mine.length === 1 ? mine[0].shopName : t("Orders"), () => shopGo("home"), [["mmCard", "≡", t("Vendor Card")]],
+  const auto = await api.shopNftAuto().then(r => !!(r && r.auto), () => false);   // OFF until the vendor switches it on (miniMall Inbox 0.5.30)
+  shopFrame(mine.length === 1 ? mine[0].shopName : t("Orders"), () => shopGo("home"), [["mmCsv", "⤓", t("Export orders")], ["mmCard", "≡", t("Vendor Card")]],
     `<div class="mm-ver">${th("miniMall Inbox")}</div>
-     <div class="mm-status ${shopIdentity ? "mm-status--ok" : ""}">${shopIdentity ? tr("✓ Ready to receive orders  ·  shop key {publicId}", { publicId: idHtml(shopIdentity.publicId) }) : th("Connecting to your node…")}</div>${unread ? `<div class="mm-warn">${unread}</div>` : ""}${skippedPay ? `<div class="mm-warn">${skippedPay}</div>` : ""}${judgePay ? `<div class="mm-warn" style="overflow-wrap:anywhere">${judgePay}</div>` : ""}
+     <div class="mm-status ${shopIdentity ? "mm-status--ok" : ""}">${shopIdentity ? tr("✓ Ready to receive orders  ·  shop key {publicId}", { publicId: idHtml(shopIdentity.publicId) }) : th("Connecting to your node…")}</div>
+     <button class="mm-pill" id="mmAuto" style="background:${auto ? "#2ECC71" : "#9A9AA8"}" aria-pressed="${auto}">${auto ? th("⚡ Auto NFT delivery · ON") : th("⚡ Auto NFT delivery · OFF")}</button>${unread ? `<div class="mm-warn">${unread}</div>` : ""}${skippedPay ? `<div class="mm-warn">${skippedPay}</div>` : ""}${judgePay ? `<div class="mm-warn" style="overflow-wrap:anywhere">${judgePay}</div>` : ""}
      <div class="mm-chips">${[N_("ALL"), N_("PENDING"), N_("PAID"), N_("CONFIRMED"), N_("SHIPPED"), N_("DELIVERED")].map(s => `<button class="mm-pill mm-chip${shopFilter === s ? " mm-chip--on" : ""}" data-chip="${s}" aria-pressed="${shopFilter === s}">${th(s)}</button>`).join("")}</div>
      ${list.map(o => `<div class="mm-row" role="button" tabindex="0" data-oref="${esc(o.ref)}"><div class="mm-row__top"><span class="mm-row__t">${o.unread ? "●  " : ""}${esc(o.ref)}</span><span>${shopPill(o.status)}${o.held ? ` <span class="mm-pill" style="background:${SHOP_PILL.UNCHECKED}">${th("held")}</span>` : ""}</span></div>
         <div class="mm-row__s">${esc(o.shopName || "")}   ·   ${esc(o.due || o.amount)} ${esc(SHOP.cur(o.currency))}${o.unchecked && o.status !== "INQUIRY" ? " " + th("(buyer's figure)") : ""}   ·   ${shopAgo(o.date)}</div></div>`).join("")}`);
   el("mmCard").onclick = shopVendorCard;
+  el("mmCsv").onclick = async () => { try { const r = await api.shopCsv(); if (r) toast(t("Exported {n} orders to {path}", { n: r.count, path: r.path }), "ok"); } catch (e) { toast(ipcError(e), "warn"); } };
+  el("mmAuto").onclick = async () => {   // ON: a paid NFT order that passes every check is sent to its buyer by itself; OFF by default (miniMall Inbox 0.5.30+)
+    const on = !auto;
+    if (on && !(await showConfirm(t("Auto NFT delivery"), t("When automatic delivery is on, an NFT is sent to the buyer without asking you, but only for an order that came with its secret and passes every check: your own shop lists it in that quantity, the stock is not used up by other orders, and the order is paid in full on chain by what your listing says is due. Each NFT is tried once; anything else waits for you to press Send."), t("Turn on")))) return;
+    await api.shopNftAuto(on).catch(() => null); renderShopInbox();
+  };
   if (el("mmScanHide")) el("mmScanHide").onclick = () => api.shopScanDismiss().catch(() => null).then(() => renderShopInbox());
   if (el("mmGaveUpHide")) el("mmGaveUpHide").onclick = () => api.shopScanDismiss().catch(() => null).then(() => renderShopInbox());
   el("shopSub").querySelectorAll("[data-chip]").forEach(c => { c.onclick = () => { shopFilter = c.dataset.chip; renderShopInbox(); }; });
@@ -4212,24 +4221,66 @@ async function shopVendorCard() {
 function shopThread(chat, them) { return (chat || []).map(m => `<div class="mm-msg${m.incoming ? "" : " mm-msg--me"}">${m.incoming ? them : th("You")}: ${esc(m.message)}</div>`).join(""); }
 function shopItems(o) { return (o.items || []).filter(Boolean).map(i => `<div>• ${esc(i.product)}${i.size ? " (" + esc(i.size) + ")" : ""}  x${esc(String(i.quantity))}  = ${esc(i.lineTotal || "")}</div>`).join("") || "<div>" + th("(no items listed)") + "</div>"; }
 const shopKv = (k, v, copyable) => `<div class="mm-kv"><span>${k}</span>${copyable ? `<button class="mm-kv__v mm-kv__v--copy" data-copy="${esc(v)}">${esc(v)}</button>` : `<span class="mm-kv__v">${esc(v)}</span>`}</div>`;
+/** What an NFT line delivers, in words: "the complete collection (…)", "Name #3", or "2 × Name". */
+function shopNftWhat(l) { return l.bundle ? t("the complete collection ({name})", { name: l.name }) : l.idx ? l.name : l.qty + " × " + l.name; }
+/** One NFT line of a vendor's order: sent (with its transaction id whole), being sent, waiting to leave the wallet, may have been sent, or Send. */
+function shopNftRow(l) {
+  if (l.state === "sent") return `<div class="mm-line mm-in" style="overflow-wrap:anywhere">${esc(t("✓ Sent {what}", { what: shopNftWhat(l) }))}${l.txpowid ? `<br><span class="mm-id">${idHtml(l.txpowid)}</span>` : ""}</div>`;
+  if (l.state === "sending") return `<div class="mm-line mm-dim">${esc(t("Sending {what}…", { what: shopNftWhat(l) }))}</div>`;
+  if (l.state === "posted") return `<div class="mm-line mm-dim">${esc(t("{what}: handed to the node. It is delivered once it leaves your wallet; this is checked on every block.", { what: shopNftWhat(l) }))}${l.txpowid ? `<br><span class="mm-id">${idHtml(l.txpowid)}</span>` : ""}</div><button class="mm-btn" data-nftsend="${esc(l.key)}" style="margin-top:6px">${th("Check again")}</button>`;
+  if (l.state === "unknown") return `<div class="mm-warn">${esc(t("{what} may already have been sent (the node did not answer, or the app closed while it was being sent). Check your History before you send it again.", { what: shopNftWhat(l) }))}<br><button class="mm-btn" data-nftnotsent="${esc(l.key)}" style="margin-top:8px">${th("I checked my History: it was not sent")}</button> <button class="mm-btn" data-nftwassent="${esc(l.key)}" style="margin-top:8px">${th("It was sent")}</button></div>`;
+  return `<button class="mm-btn mm-btn--cta${l.why ? "" : " mm-btn--on"}" data-nftsend="${esc(l.key)}" style="margin-top:6px"${l.why ? " disabled" : ""}>${esc(t("Send {what} to the buyer", { what: shopNftWhat(l) }))}</button>${l.why ? `<div class="mm-hint">${esc(MainSaid.say(l.why))}</div>` : ""}${l.attempted ? `<button class="mm-btn" data-nftwassent="${esc(l.key)}" style="margin-top:6px">${th("It was sent")}</button>` : ""}`;
+}
 async function renderShopSellOrder(ref) {
   const d = await api.shopOrder(ref).catch(() => null);
   if (!d || !d.order || d.order.role !== "sell") { shopFrame(t("Orders"), () => shopGo("inbox"), [], `<div class="mm-empty">${th("Order not found.")}</div>`); return; }
   // paid, still settling (0.19.354): no next step yet; it can be checked by hand
   const o = d.order, cur = SHOP.cur(o.currency), enquiry = o.status === "INQUIRY", settling = d.settling && !o.handChecked ? d.settling : null, next = settling ? null : SHOP.nextStatus(o);
+  const nft = enquiry ? { lines: [] } : await api.shopNftState(ref).catch(() => ({ lines: [] }));
+  // an order without a secret whose reference another buyer also sent (P3, the phone's recordCameFirst): shown only when the blocks prove it came first
+  const first = nft.lines.length && nft.contended ? await api.shopNftRecordFirst(ref, false).then(r => (r && r.eligible ? r : null), () => null) : null;
   shopFrame((o.items && o.items[0] && o.items[0].product) || o.ref, () => shopGo("inbox"), [],
     `<div class="mm-line">${shopPill(o.status)}<span class="${o.paid ? "mm-in" : "mm-dim"}">${o.paid ? ("  " + tr("paid {amount} {cur}", { amount: esc(o.paidAmount || o.amount), cur: esc(cur) })) : "  " + th("awaiting payment")}</span></div>
      <div class="mm-sec">${th("Items")}</div><div class="mm-card">${shopItems(o)}</div>
      ${shopKv(t("Buyer's total"), o.amount + " " + cur)}${shopCheckBlock(o, cur)}
      ${d.sharedRef ? `<div class="mm-warn" style="overflow-wrap:anywhere">${tr("Payments with the reference {wireRef} are shown on order {first}, which another buyer sent first. Received so far with that reference: {received} {cur}.", { wireRef: esc(o.wireRef), first: esc(d.sharedRef.ref), received: esc(d.sharedRef.received), cur: esc(cur) })}</div>` : ""}${shopKv(t("Reference"), o.ref, true)}${shopKv(t("Shop"), o.shopName || "")}
      <div class="mm-sec">${th("Delivery")}</div>${shopKv(t("Method"), o.shipping ? SHOP.shipName(o.shipping) : t("Not given"))}${o.delivery ? shopKv(t("Address"), o.delivery, true) : ""}
-     ${o.note ? `<div class="mm-sec">${th("Buyer note")}</div><div class="mm-card">${esc(o.note)}</div>` : ""}
-     ${shopKv(t("Buyer key"), o.counterparty || "", true)}
+     ${o.note && !(enquiry && (d.chat || []).length) ? `<div class="mm-sec">${th("Buyer note")}</div><div class="mm-card">${esc(o.note)}</div>` : ""}
+     ${shopKv(t("Buyer key"), o.counterparty || "", true)}${o.buyerPayaddr ? shopKv(t("Buyer address"), o.buyerPayaddr, true) : ""}
+     ${nft.lines.length ? `<div class="mm-sec">${nft.auto ? th("NFT delivery · automatic") : th("NFT delivery")}</div>${nft.lines.map(shopNftRow).join("")}` : ""}
+     ${first ? `<div class="mm-warn" style="overflow-wrap:anywhere">${esc(t("This order's own coin is in block {orderBlock} and the earliest payment counted for it is in block {earliest}; every other order with this reference is in a later block than that payment (block {others}). That does not prove this order is the buyer's: a payment's reference can be read while the payment waits to be mined, so a copy made from it can be mined before it. Confirm with the buyer before you send.", { orderBlock: first.orderBlock, earliest: first.earliest, others: first.others.map(x => x.orderBlock || "?").join(", ") }))}
+       ${first.chosen ? `<br>${th("You chose to deliver to the order of record.")}` : `<br><button class="mm-btn" id="shopRecordFirst" style="margin-top:8px">${th("Deliver to the order of record")}</button>`}</div>` : ""}
      ${enquiry ? "" : `<div class="mm-sec">${th("Update status")}</div><div class="mm-grid">${[N_("PAID"), N_("CONFIRMED"), N_("SHIPPED"), N_("DELIVERED")].map(s => `<button class="mm-btn${o.status === s ? " mm-btn--on" : ""}" data-advance="${s}"${s === next ? "" : " disabled"}>${th(s)}</button>`).join("")}</div>
        <div class="mm-hint">${settling ? tr("Paid. Held until block {block} in case another order with the same reference arrives.", { block: esc(String(settling.block)) }) + `<br><button class="mm-btn" id="shopHandCheck" style="margin-top:8px">${th("I checked this order by hand")}</button>` : o.status === "BAD_TOTAL" ? tr("Your listing says nothing is due for this order, so it is never marked paid. Received so far: {amount} {cur}", { amount: esc(o.paidAmount || "0"), cur: esc(cur) }) : !o.paid && !o.handChecked ? ((o.problems || []).length ? th("Check this order by hand before you can confirm it.") : th("Awaiting payment first. PAID is set by the payment itself, when it arrives.")) : next ? tr("Next: {next}.", { next: next }) : th("This order is delivered.")}</div>`}
      <div class="mm-sec">${enquiry ? th("Conversation") : th("Message the buyer")}</div><div class="mm-thread">${shopThread(d.chat, t("Buyer"))}</div>
      <div class="mm-send"><input class="mm-in-f" id="shopMsg" placeholder="${th("Reply…")}" aria-label="${th("Reply")}" autocomplete="off" /><button class="mm-btn" id="shopSend">${th("Send")}</button></div>`);
   shopWireOrder(ref, () => renderShopSellOrder(ref));
+  // the NFT a line bought, sent to the buyer's address (0.20.42, the phone Inbox's "Send NFT"): a question with the token id and the address whole first
+  el("shopSub").querySelectorAll("[data-nftsend]").forEach(b => { b.onclick = async () => {
+    const l = nft.lines.find(x => x.key === b.dataset.nftsend); if (!l) return;
+    const yes = await showConfirm(t("Send NFT"), t("Send {what} to the buyer?\n\nToken id\n{tokenid}\n\nBuyer's address\n{address}\n\nThis transfers the NFT on-chain. It cannot be undone.", { what: shopNftWhat(l), tokenid: l.tokenid, address: o.buyerPayaddr || "" }), t("Send"));
+    if (!yes) return; b.disabled = true;
+    try { const r = await api.shopNftSend(ref, l.key); toast(r && r.sent ? t("NFT sent to the buyer") : t("Handed to the node: it is delivered once it leaves your wallet."), "ok"); }
+    catch (e) { await appDlg({ title: t("Not sent"), body: `<p class="mm-payq">${esc(ipcError(e))}</p>` }).done; }   // every reason a check gave (main/shop-deliver.js), whole
+    renderShopSellOrder(ref);
+  }; });
+  if (el("shopRecordFirst")) el("shopRecordFirst").onclick = async () => {
+    if (!(await showConfirm(t("Deliver to the order of record"), t("Known: this order's coin is in an earlier block than its earliest payment, and every other order with this reference is in a later block than that payment. An order mined before the payment can still be a copy made from the payment while it waited to be mined, so confirm with the buyer before sending. Nothing else changes: every other check still applies.\n\nThe NFT goes to this order's buyer address:\n{address}", { address: o.buyerPayaddr || "" }), t("Deliver to the order of record")))) return;
+    try { await api.shopNftRecordFirst(ref, true); } catch (e) { toast(ipcError(e), "warn"); }
+    renderShopSellOrder(ref);
+  };
+  el("shopSub").querySelectorAll("[data-nftwassent]").forEach(b => { b.onclick = async () => {   // the History shows the send that did not finish DID go
+    const l = nft.lines.find(x => x.key === b.dataset.nftwassent); if (!l) return;
+    if (!(await showConfirm(t("It was sent"), t("Confirm only if your History shows the transfer of {what} to {address}. The line is then delivered and nothing more is sent for it.", { what: shopNftWhat(l), address: o.buyerPayaddr || "" }), t("It was sent")))) return;
+    try { await api.shopNftWasSent(ref, l.key); } catch (e) { toast(ipcError(e), "warn"); }
+    renderShopSellOrder(ref);
+  }; });
+  el("shopSub").querySelectorAll("[data-nftnotsent]").forEach(b => { b.onclick = async () => {
+    const l = nft.lines.find(x => x.key === b.dataset.nftnotsent); if (!l) return;
+    if (!(await showConfirm(t("Not sent?"), t("Confirm only if your History shows NO transfer of {what} to {address}. If it did go through, sending again sends it twice.", { what: shopNftWhat(l), address: o.buyerPayaddr || "" }), t("It was not sent")))) return;
+    try { await api.shopNftNotSent(ref, l.key); } catch (e) { toast(ipcError(e), "warn"); }
+    renderShopSellOrder(ref);
+  }; });
   if (el("shopHandCheck")) el("shopHandCheck").onclick = async () => {   // an explicit question first: it lets an unpaid order be confirmed, shipped and delivered
     // notes: a coin without its proof (0.19.359); the settling question says until when another order can still put it back (0.19.361); and the buyer's total and what was received, as every other question does (0.19.369, as Minima Core Desktop)
     const vals = { problems: (o.problems || []).map(p => "• " + MainSaid.say(p)).join("\n"), notes: (o.notes || []).map(p => "• " + MainSaid.say(p)).join("\n"), amount: o.amount, cur: cur, paid: o.paidAmount || "0", cur2: cur, legacy: o.legacyPaid || "", status: t(o.status) };
@@ -4276,6 +4327,8 @@ async function renderShopApp() {
   if (n === "order") return renderShopBuyOrder(shopNav.ref);
   if (n === "checkout" && shopLoaded) return renderShopCheckout();
   if (n === "store" && shopLoaded) return renderShopStore();
+  if (n === "enquiry" && shopLoaded) return renderShopEnquiry();
+  shopAdded = await api.shopAdded().catch(() => shopAdded);   // kept across restarts (0.20.42), as the phone Shop keeps them
   const mine = await api.shopMyShops().catch(() => []), row = (s, how, i) => `<div class="mm-row" role="button" tabindex="0" data-${how}="${i}"><div class="mm-row__t mm-row__t--big">${esc(s.shopName)}</div><div class="mm-row__s">${tr("{products} products  ·  {currency}", { products: (s.products || []).length, currency: esc(SHOP.cur(s.currency)) })}</div></div>`;
   shopFrame("miniMall", () => shopGo("home"), [["mmOrders", "🧾", t("My orders")]],
     `<div class="mm-ver">${th("miniMall Shop")}</div>
@@ -4288,44 +4341,56 @@ async function renderShopApp() {
   el("shopAdd").onclick = async () => {
     try { const cfg = await api.shopImport(); if (!cfg) return;
       const why = SHOP.problem(cfg); if (why) { toast(why, "warn"); return; }
-      shopAdded = shopAdded.filter(s => s.shopId !== cfg.shopId).concat(cfg); toast(t("Added {shopName}", { shopName: cfg.shopName }), "ok"); open(cfg);
+      shopAdded = await api.shopAddShop(cfg).catch(() => shopAdded.filter(s => s.shopId !== cfg.shopId).concat(cfg)); toast(t("Added {shopName}", { shopName: cfg.shopName }), "ok"); open(cfg);
     } catch (e) { toast(t("Couldn't read that file."), "warn"); }
   };
   el("shopSub").querySelectorAll("[data-added]").forEach(c => { c.onclick = () => open(shopAdded[+c.dataset.added]); });
   el("shopSub").querySelectorAll("[data-mine]").forEach(c => { c.onclick = () => open(mine[+c.dataset.mine]); });
 }
 function renderShopStore() {
-  const s = shopLoaded, cur = SHOP.cur(s.currency), count = Object.values(shopCart).reduce((a, b) => a + b, 0);
-  shopFrame(s.shopName, () => shopGo("shop"), [],
-    `<div class="mm-dim mm-pays">${tr("Pays in {cur}", { cur: esc(cur) })}</div>
+  const s = shopLoaded, cur = SHOP.cur(s.currency), count = Object.values(shopCart).reduce((a, b) => a + b, 0), nftShop = s.shopType === "nft" || ((s.products || []).length && s.products.every(SHOP.isNft));
+  shopFrame(s.shopName, () => shopGo("shop"), [["mmAsk", "✉", t("Message the vendor")]],
+    `<div class="mm-dim mm-pays">${nftShop ? th("NFT shop") + "  ·  " : ""}${tr("Pays in {cur}", { cur: esc(cur) })}</div>${s.about ? `<div class="mm-hint" style="padding-top:0">${esc(String(s.about))}</div>` : ""}
      ${(s.products || []).map(p => { const q = shopCart[p.id] || 0, cap = Number(p.maxUnits) || 99; return `<div class="mm-prod">
-        ${SHOP.image(p.image) ? `<img class="mm-prod__im" src="${esc(SHOP.image(p.image))}" alt="" data-zoom="${esc(p.id)}" />` : `<div class="mm-prod__im"></div>`}
-        <div class="mm-prod__main"><div class="mm-prod__n">${esc(p.name)}</div><div class="mm-prod__d">${esc(p.description || "")}</div><div class="mm-prod__p">${esc(p.price)} ${esc(cur)}</div></div>
+        ${SHOP.image(p.image) ? `<img class="mm-prod__im" src="${esc(SHOP.image(p.image))}" alt="" data-zoom="${esc(p.id)}" />` : `<div class="mm-prod__im" role="button" tabindex="0" data-zoom="${esc(p.id)}"></div>`}
+        <div class="mm-prod__main"><div class="mm-prod__n">${esc(p.name)}</div>${SHOP.isNft(p) ? `<div class="mm-prod__d mm-in">${esc(SHOP.nftChip(p))}</div>` : ""}<div class="mm-prod__d">${esc(p.description || "")}</div><div class="mm-prod__p">${esc(p.price)} ${esc(cur)}</div></div>
         <div class="mm-step"><button class="mm-step__b" data-dec="${esc(p.id)}" aria-label="${tr("One fewer {name}", { name: esc(p.name) })}"${q <= 0 ? " disabled" : ""}>–</button><span class="mm-step__q">${q}</span><button class="mm-step__b" data-inc="${esc(p.id)}" aria-label="${tr("One more {name}", { name: esc(p.name) })}"${q >= cap ? " disabled" : ""}>+</button></div></div>`; }).join("")}`,
     `<div class="mm-foot mm-foot--cart"><span>${count ? tr("{count} items  ·  {shopCart} {cur}", { count: count, shopCart: esc(SHOP.cartTotal(s, shopCart, null)), cur: esc(cur) }) : th("Cart empty")}</span><button class="mm-btn mm-btn--on" id="shopCheckout">${th("Checkout")}</button></div>`);
   const cap = (id) => { const p = (s.products || []).find(x => x.id === id); return p ? (Number(p.maxUnits) || 99) : 99; };
   el("shopSub").querySelectorAll("[data-inc]").forEach(b => { b.onclick = () => { const id = b.dataset.inc; shopCart[id] = Math.min(cap(id), (shopCart[id] || 0) + 1); renderShopStore(); }; });
   el("shopSub").querySelectorAll("[data-dec]").forEach(b => { b.onclick = () => { const id = b.dataset.dec; shopCart[id] = Math.max(0, (shopCart[id] || 0) - 1); if (!shopCart[id]) delete shopCart[id]; renderShopStore(); }; });
-  el("shopSub").querySelectorAll("[data-zoom]").forEach(im => { im.onclick = () => { const p = s.products.find(x => x.id === im.dataset.zoom); appDlg({ title: p.name, body: `<img class="mm-zoom" src="${esc(SHOP.image(p.image))}" alt="" /><p>${esc(p.description || "")}</p>` }); }; });
+  // the product's own page (the old desktop's and the phone's): its picture, its words, the most per order, the token an NFT is, and Add to cart
+  el("shopSub").querySelectorAll("[data-zoom]").forEach(im => { im.onclick = async () => {
+    const p = s.products.find(x => x.id === im.dataset.zoom); if (!p) return; const pcap = Number(p.maxUnits) || 99;
+    const nft = SHOP.isNft(p) ? `<p class="mm-in">${th("⚡ Sent to your wallet automatically after payment")}</p><p>${esc(SHOP.nftChip(p))}${p.nftCollection ? "  ·  " + esc(String(p.nftCollection)) : ""}</p><p class="ew-mono" style="overflow-wrap:anywhere">${th("Token ID")}<br>${idHtml(p.nftTokenId)}</p>` : "";
+    const add = await appDlg({ title: p.name, body: `${SHOP.image(p.image) ? `<img class="mm-zoom" src="${esc(SHOP.image(p.image))}" alt="" />` : ""}<p style="white-space:pre-wrap">${esc(p.description || "")}</p><p class="mm-prod__p">${esc(p.price)} ${esc(cur)}</p>${nft}<p class="mm-dim">${tr("Up to {n} per order · from {shop}", { n: pcap, shop: esc(s.shopName) })}</p>`,
+      buttons: [{ label: t("Close"), v: false }, { label: (shopCart[p.id] || 0) >= pcap ? t("In cart ✓") : t("Add to cart"), v: true }] }).done;
+    if (add && (shopCart[p.id] || 0) < pcap) { shopCart[p.id] = (shopCart[p.id] || 0) + 1; renderShopStore(); }
+  }; });
+  el("mmAsk").onclick = () => shopGo("shop", { screen: "enquiry" });
   el("shopCheckout").onclick = () => { if (!count) { toast(t("Add an item first (use + above)."), "warn"); return; } shopGo("shop", { screen: "checkout" }); };
 }
 function renderShopCheckout() {
   const s = shopLoaded, cur = SHOP.cur(s.currency), ship = SHOP.shipOf(s, shopShipId), items = SHOP.orderItems(s, shopCart);
-  const sums = SHOP.totals(s, shopCart, shopShipId), total = sums.total || "0.000000";
+  // NFT lines go to this node's own address (0.20.42, the phone Shop's "Delivered to your wallet"); an NFT-only cart asks no postal address
+  const nftOnly = SHOP.nftOnly(s, shopCart), anyNft = items.some(i => i.nftTokenId), digital = (s.shipping || []).find(x => x && x.id === "digital");
+  const sums = SHOP.totals(s, shopCart, nftOnly ? (digital ? digital.id : "none") : shopShipId), total = sums.total || "0.000000";
+  const mine = shopIdentity && shopIdentity.vendorAddress;
   shopFrame(t("Checkout"), () => shopGo("shop", { screen: "store" }), [],
-    `<div class="mm-card">${items.map(i => `<div class="mm-kv"><span class="mm-kv__v">${esc(i.product)} × ${i.quantity}</span><span>${esc(i.lineTotal)}</span></div>`).join("")}</div>
-     ${(s.shipping || []).length ? `<div class="mm-sec">${th("Delivery method")}</div><div class="mm-opts">${s.shipping.map(sh => `<button class="mm-btn${ship && ship.id === sh.id ? " mm-btn--on" : ""}" data-ship="${esc(sh.id)}" aria-pressed="${!!(ship && ship.id === sh.id)}">${esc(SHOP.shipName(sh.label))}${Number(sh.fee) > 0 ? "  +" + esc(String(sh.fee)) : ("  " + th("· free"))}</button>`).join("")}</div>` : ""}
-     <div class="mm-sec">${th("Delivery address / email")}</div><textarea class="mm-in-f" id="shopDelivery" rows="2" placeholder="${th("Where should this go? (or email for digital)")}" aria-label="${th("Delivery address or email")}"></textarea>
+    `<div class="mm-card">${items.map(i => `<div class="mm-kv"><span class="mm-kv__v">${esc(i.product)} × ${i.quantity}${i.nftTokenId ? "   ◈" : ""}</span><span>${esc(i.lineTotal)}</span></div>`).join("")}</div>
+     ${anyNft ? `<div class="mm-sec">${th("Delivered to your wallet")}</div><div class="mm-card ew-mono">${mine ? idHtml(mine) : th("Connecting to your node…")}</div><div class="mm-hint">${th("The NFT is sent on-chain to this address automatically once your payment confirms.")}</div>` : ""}
+     ${nftOnly ? "" : (s.shipping || []).length ? `<div class="mm-sec">${th("Delivery method")}</div><div class="mm-opts">${s.shipping.map(sh => `<button class="mm-btn${ship && ship.id === sh.id ? " mm-btn--on" : ""}" data-ship="${esc(sh.id)}" aria-pressed="${!!(ship && ship.id === sh.id)}">${esc(SHOP.shipName(sh.label))}${Number(sh.fee) > 0 ? "  +" + esc(String(sh.fee)) : ("  " + th("· free"))}</button>`).join("")}</div>` : ""}
+     ${nftOnly ? "" : `<div class="mm-sec">${anyNft ? th("Delivery address (physical items)") : th("Delivery address / email")}</div><textarea class="mm-in-f" id="shopDelivery" rows="2" placeholder="${anyNft ? th("Where should the physical items go?") : th("Where should this go? (or email for digital)")}" aria-label="${th("Delivery address or email")}"></textarea>`}
      <div class="mm-sec">${th("Message to seller (optional)")}</div><input class="mm-in-f" id="shopNote" placeholder="${th("Anything the vendor should know")}" aria-label="${th("Message to seller")}" autocomplete="off" />
      <div class="mm-totals">${shopKv(t("Items"), sums.itemsTotal || "0.000000")}${shopKv(t("Shipping"), sums.fee || "0.000000")}${shopKv(t("Total"), total + " " + cur)}</div>
      <div class="mm-hint">${th("Your address and message are encrypted: only the vendor can read them.")}</div>`,
     `<div class="mm-foot"><button class="mm-btn mm-btn--on mm-btn--cta" id="shopPay">${tr("Pay {total} {cur}", { total: esc(total), cur: esc(cur) })}</button></div>`);
-  const keep = () => ({ d: el("shopDelivery").value, n: el("shopNote").value });
-  el("shopSub").querySelectorAll("[data-ship]").forEach(b => { b.onclick = () => { const k = keep(); shopShipId = b.dataset.ship; renderShopCheckout(); el("shopDelivery").value = k.d; el("shopNote").value = k.n; }; });
+  const keep = () => ({ d: el("shopDelivery") ? el("shopDelivery").value : "", n: el("shopNote").value });
+  el("shopSub").querySelectorAll("[data-ship]").forEach(b => { b.onclick = () => { const k = keep(); shopShipId = b.dataset.ship; renderShopCheckout(); if (el("shopDelivery")) el("shopDelivery").value = k.d; el("shopNote").value = k.n; }; });
   el("shopPay").onclick = async () => {
     const btn = el("shopPay"); if (btn.disabled) return; btn.disabled = true;
     const r = await SHOP.place(api, { confirm: (title, text) => appDlg({ title, body: `<p class="mm-payq">${esc(text)}</p>`, buttons: [{ label: t("Back"), v: false }, { label: t("Pay"), v: true }] }).done, busy: () => toast(t("Sending your order and payment…")) },
-      s, shopCart, shopShipId, el("shopDelivery").value, el("shopNote").value);
+      s, shopCart, shopShipId, el("shopDelivery") ? el("shopDelivery").value : "", el("shopNote").value);
     if (r.cancelled) { btn.disabled = false; return; }
     if (r.err) { toast(r.refused ? r.err : t("Order failed: {err}", { err: r.err }), "warn"); btn.disabled = false; return; }
     if (r.payError) toast(t("Order sent, but payment failed. Open the order to retry. ({payError})", { payError: r.payError }), "warn"); else toast(t("Order placed!"), "ok");
@@ -4339,10 +4404,36 @@ async function renderShopMyOrders() {
       <div class="mm-row__s">${esc(o.amount)} ${esc(SHOP.cur(o.currency))}  ·  ${shopAgo(o.date)}${o.sending ? ("  " + th("·  payment being sent")) : o.ambiguous ? ("  " + th("·  payment not confirmed")) : o.unpaid && !o.paid ? ("  " + th("·  not paid")) : ""}</div></div>`).join("") || `<div class="mm-empty">${th("No orders yet.")}</div>`);
   el("shopSub").querySelectorAll("[data-oref]").forEach(r => { r.onclick = () => shopGo("shop", { screen: "order", ref: r.dataset.oref }); });
 }
+/** A question to the vendor without an order (0.20.42, the phone Shop's general thread): one conversation per vendor, kept in My orders. */
+function shopEnquiryOf(o) { return { vendorPublicId: o.counterparty, vendorAddress: o.vendorAddress || "", shopId: o.shopId, shopName: o.shopName, currency: o.currency, tokenid: o.tokenid }; }
+async function renderShopEnquiry() {
+  const s = shopLoaded, all = await api.shopOrders().catch(() => []);
+  for (const x of all.filter(x => x.role === "buy" && x.status === "INQUIRY" && x.shopId === s.shopId)) {   // this vendor's thread, if there is one
+    const dd = await api.shopOrder(x.ref).catch(() => null);
+    if (dd && dd.order && dd.order.counterparty === s.vendorPublicId) { shopGo("shop", { screen: "order", ref: x.ref, back: "store" }); return; }
+  }
+  shopFrame(t("Message the vendor"), () => shopGo("shop", { screen: "store" }), [],
+    `<div class="mm-hint">${tr("Ask {shop} a question before you buy. Your message is encrypted: only the vendor can read it.", { shop: esc(s.shopName) })}</div>
+     <div class="mm-thread"><div class="mm-dim">${th("No messages yet. Say hello below.")}</div></div>`,
+    `<div class="mm-foot mm-send"><input class="mm-in-f" id="shopMsg" placeholder="${th("Message the vendor…")}" aria-label="${th("Message the vendor")}" autocomplete="off" /><button class="mm-btn" id="shopSend">${th("Send")}</button></div>`);
+  const send = async () => { const text = el("shopMsg").value.trim(); if (!text) return; el("shopSend").disabled = true;
+    try { const r = await api.shopEnquire(s, text); shopGo("shop", { screen: "order", ref: r.ref, back: "store" }); } catch (e) { toast(t("Send failed: {err}", { err: ipcError(e) }), "warn"); if (el("shopSend")) el("shopSend").disabled = false; } };
+  el("shopSend").onclick = send; el("shopMsg").onkeydown = (e) => { if (e.key === "Enter") send(); };
+}
 async function renderShopBuyOrder(ref) {
   const d = await api.shopOrder(ref).catch(() => null);
   if (!d || !d.order || d.order.role !== "buy") { shopFrame(t("My orders"), () => shopGo("shop", { screen: "orders" }), [], `<div class="mm-empty">${th("Order not found.")}</div>`); return; }
   const o = d.order, cur = SHOP.cur(o.currency);
+  if (o.status === "INQUIRY") {   // an enquiry: the conversation only; each message is sent as the phone sends it (an INQUIRY with the shop it is about)
+    const back = shopNav.back === "store" && shopLoaded ? () => shopGo("shop", { screen: "store" }) : () => shopGo("shop", { screen: "orders" });
+    shopFrame(o.shopName || t("Message the vendor"), back, [],
+      `<div class="mm-line">${shopPill(o.status)}</div><div class="mm-sec">${th("Messages with the vendor")}</div><div class="mm-thread">${shopThread(d.chat, t("Vendor")) || `<div class="mm-dim">${th("No messages yet. Say hello below.")}</div>`}</div>`,
+      `<div class="mm-foot mm-send"><input class="mm-in-f" id="shopMsg" placeholder="${th("Message the vendor…")}" aria-label="${th("Message the vendor")}" autocomplete="off" /><button class="mm-btn" id="shopSend">${th("Send")}</button></div>`);
+    const send = async () => { const text = el("shopMsg").value.trim(); if (!text) return; el("shopSend").disabled = true;
+      try { await api.shopEnquire(shopEnquiryOf(o), text); renderShopBuyOrder(ref); } catch (e) { toast(t("Send failed: {err}", { err: ipcError(e) }), "warn"); if (el("shopSend")) el("shopSend").disabled = false; } };
+    el("shopSend").onclick = send; el("shopMsg").onkeydown = (e) => { if (e.key === "Enter") send(); };
+    return;
+  }
   shopFrame(o.shopName || o.ref, () => shopGo("shop", { screen: "orders" }), [],
     `<div class="mm-line">${shopPill(o.status)}</div>
      <div class="mm-sec">${th("Order")}</div><div class="mm-card">${shopItems(o)}</div>
@@ -4368,37 +4459,244 @@ async function renderShopBuyOrder(ref) {
   };
 }
 
-// ---------------- miniMall Studio (merchstudio): products, then "Your shop", then the .shop file ----------------
-// The desktop keeps several shops (the phone's Studio builds one): the first screen lists them. No NFTs tab: owed, see the top.
+// ---------------- miniMall Studio (merchstudio): Products | NFTs, then "Your shop", then the .shop file ----------------
+// The desktop keeps several shops (the phone's Studio builds one): the first screen lists them. A shop opens on its own first screen with
+// what it is paid in (0.20.42: it was only on the last screen, behind a priced product), then the phone's two tabs: typed products, and the
+// NFTs in this node's wallet (plain NFTs and StateNFT collections: each piece, every piece at one price, or the complete collection).
+const SHOP_MAX = 40;   // the .shop schema's cap on listings (the phone's MAX_PRODUCTS)
+function shopListed(d) { return d.products.length + SHOP.nftListed(d).length; }
+/** A saved shop as a draft (AppsAct.shop.draftOf: every NFT field kept, a phone shop's own delivery rows kept). */
+function shopDraftOf(s) { return SHOP.draftOf(s); }
+// ---- this node's NFTs, as the phone Studio reads its wallet (MainActivity.mergeBalances / loadCollectionCoins) ----
+const shopSafeState = (c) => (c.state || []).every(s => /^[0-9]+$/.test(String(s.port)) && (/^[0-9]+$/.test(String(s.data)) || /^\[[A-Za-z0-9+/=]*\]$/.test(String(s.data))));
+const shopMeta = (tok) => (tok && typeof tok.name === "object" && tok.name) || {};
+function shopTokName(tok) { const m = shopMeta(tok); return String(typeof tok?.name === "string" ? tok.name : m.name || "NFT"); }
+/** The picture of a piece (embedded state art, else url-mode base + edition + ext), of a plain NFT or a collection (the token's icon). */
+function shopArtOf(c, edition) {
+  if (edition) {
+    const port1 = (c.state || []).find(s => Number(s.port) === 1), m = shopMeta(c.token);
+    const asset = port1 && /^\[[A-Za-z0-9+/=]+\]$/.test(String(port1.data)) ? String(port1.data).slice(1, -1) : m.mode === "url" && m.base ? String(m.base) + edition + (m.ext || ".png") : "";
+    if (asset) { const a = TOK.resolveIcon(asset); if (a.data || a.remote) return a; }
+  }
+  return TOK.resolveIcon(TOK.pickIconField(c.token));
+}
+/** api.nftList() → { plain: [...], cols: [...] }: plain NFTs held with a whole sendable count, and StateNFT collections with their listable pieces. */
+function shopWalletOf(coins) {
+  const by = new Map();
+  for (const c of coins || []) { if (!c || !/^0x[0-9A-Fa-f]{64}$/.test(c.tokenid)) continue; if (!by.has(c.tokenid)) by.set(c.tokenid, []); by.get(c.tokenid).push(c); }
+  const plain = [], cols = [];
+  for (const [tokenid, list] of by) {
+    const tok = list[0].token || {}, m = shopMeta(tok), ext = String(TOK.metaField(tok, "external_url") || "");
+    if (list.some(c => c.collection)) {
+      const stamped = list.filter(c => /^[1-9]\d*$/.test(String(c.edition || ""))), seen = new Map();
+      for (const c of stamped) seen.set(c.edition, (seen.get(c.edition) || 0) + 1);
+      const size = Number(m.size || tok.total || tok.totalamount) || 0, pieces = stamped.filter(c => shopSafeState(c) && seen.get(c.edition) === 1 && (!size || Number(c.edition) <= size)).sort((a, b) => Number(a.edition) - Number(b.edition));
+      cols.push({ tokenid, name: shopTokName(tok), description: String(m.description || ""), size, ext, legacy: !/^LET s=PREVSTATE/.test(String(tok.script || "")), art: shopArtOf(list[0], 0),
+        pieces: pieces.map(c => ({ edition: Number(c.edition), coinid: c.coinid, art: shopArtOf(c, c.edition) })), unstamped: list.length - stamped.length, dup: [...seen.values()].some(n => n > 1) });
+    } else {
+      let held = 0n; for (const c of list) if (!c.pending && /^\d+$/.test(String(c.amount))) held += BigInt(c.amount);
+      if (held > 0n) plain.push({ tokenid, name: shopTokName(tok), description: String(m.description || TOK.metaField(tok, "description") || ""), held: Number(held > 2147483647n ? 2147483647n : held), supply: Number(tok.total || tok.totalamount) || 0, ticker: TOK.ticker(tok) || "", ext, art: shopArtOf(list[0], 0) });
+    }
+  }
+  return { plain, cols };
+}
+/** Read the wallet and carry the listings across (as the phone's Refresh): a listing whose NFT left the wallet is removed and said. */
+async function shopLoadWallet(d) {
+  if (d.walletLoading) return; d.walletLoading = true; shopRedrawStudio(d);
+  let w = null; try { w = shopWalletOf(await api.nftList()); } catch (e) { toast(t("Couldn't read your wallet: {err}", { err: ipcError(e) }), "warn"); }
+  d.walletLoading = false;
+  if (w) {
+    d.wallet = w; d.walletRead = true; let gone = 0;
+    const live = new Map();
+    for (const p of w.plain) live.set(p.tokenid, { supply: p.supply, ticker: p.ticker, ext: p.ext, held: p.held });
+    for (const c of w.cols) { d.nftCols[c.tokenid] = Object.assign(d.nftCols[c.tokenid] || {}, { name: c.name, size: c.size }); if (c.pieces.length) live.set(c.tokenid + "#ALL", { supply: c.size, ext: c.ext, collection: c.name, pieces: c.pieces.length }); for (const p of c.pieces) live.set(c.tokenid + "#" + p.edition, { supply: c.size, ext: c.ext, collection: c.name }); }
+    for (const k of Object.keys(d.nfts)) {
+      const l = d.nfts[k], now = live.get(k);
+      if (!now) { if (l.listed) gone++; delete d.nfts[k]; continue; }
+      Object.assign(l, { supply: now.supply, ext: now.ext || "", collection: now.collection || l.collection, pieces: now.pieces || 0 }, now.ticker != null ? { ticker: now.ticker } : {});
+      if (now.held && !l.bundle && !l.idx) l.units = String(Math.min(Math.max(1, Number(l.units) || now.held), now.held));
+    }
+    if (gone) toast(t("{n} NFT listings were removed: those NFTs are no longer in your wallet.", { n: gone }), "warn");
+  }
+  shopRedrawStudio(d);
+}
+/** Redraw the Studio screen this draft is on, unless the vendor is typing or the draft is no longer open. */
+function shopRedrawStudio(d) { if (shopDraft !== d || activeView !== "minimall" || shopView !== "studio") return; if (el("shopBody") && el("shopBody").querySelector("input:focus, textarea:focus")) return; renderShopStudio(); }
+/** A listing for a wallet NFT (made on first open, prefilled from its metadata as the phone does). */
+function shopListingFor(d, key) {
+  if (d.nfts[key]) return d.nfts[key];
+  const w = d.wallet || { plain: [], cols: [] }, [tokenid, rest] = key.split("#"), bundle = rest === "ALL", idx = bundle ? 0 : Number(rest) || 0;
+  const id = "n" + tokenid.slice(2, 14).toLowerCase() + (bundle ? "-all" : idx ? "-" + idx : "");
+  if (!rest) { const p = w.plain.find(x => x.tokenid === tokenid); if (!p) return null; return (d.nfts[key] = { key, id, tokenid, idx: 0, bundle: false, name: p.name, description: p.description, price: "", units: String(p.held), listed: false, image: "", supply: p.supply, ticker: p.ticker, ext: p.ext, collection: "", pieces: 0 }); }
+  const c = w.cols.find(x => x.tokenid === tokenid); if (!c) return null;
+  if (bundle) return (d.nfts[key] = { key, id, tokenid, idx: 0, bundle: true, name: t("{name}: complete collection", { name: c.name }), description: t("Every piece the seller holds, delivered to your wallet one by one."), price: "", units: "1", listed: false, image: "", supply: c.size, ext: c.ext, collection: c.name, pieces: c.pieces.length });
+  if (!c.pieces.some(p => p.edition === idx)) return null;
+  return (d.nfts[key] = { key, id, tokenid, idx, bundle: false, name: c.name + " #" + idx, description: c.description, price: "", units: "1", listed: false, image: "", supply: c.size, ext: c.ext, collection: c.name, pieces: 0 });
+}
+function shopArtFor(d, l) {
+  const w = d.wallet || { plain: [], cols: [] };
+  if (!l.idx && !l.bundle) { const p = w.plain.find(x => x.tokenid === l.tokenid); return p ? p.art : { data: null, remote: null }; }
+  const c = w.cols.find(x => x.tokenid === l.tokenid); if (!c) return { data: null, remote: null };
+  if (l.bundle) return c.art; const p = c.pieces.find(x => x.edition === l.idx); return p ? p.art : c.art;
+}
+/** An NFT's picture on a Studio card: the inline art, else the identicon with the remote art fetched by the main process (loadEditionImages). */
+function shopArtImg(art, seed, cls) {
+  return art && art.data ? `<img class="${cls}" src="${esc(art.data)}" alt="" />`
+    : `<img class="${cls}" src="${esc(TOK.identiconDataUri(seed))}"${art && art.remote ? ` data-edition-image="${esc(art.remote)}"` : ""} alt="" />`;
+}
+/** A picture as a .shop JPEG within the phone's budgets (900 px and 90 000 bytes a listing, 320 px and 24 000 bytes a collection icon). → data URL or "". */
+function shopJpeg(src, px, budget) {
+  return new Promise((resolve) => {
+    if (!src) { resolve(""); return; }
+    const img = new Image();
+    img.onload = () => { try {
+      const k = Math.min(1, px / Math.max(img.naturalWidth || px, img.naturalHeight || px)), w = Math.max(1, Math.round((img.naturalWidth || px) * k)), h = Math.max(1, Math.round((img.naturalHeight || px) * k));
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"); g.fillStyle = "#1F1F2B"; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+      let q = 0.85, out = cv.toDataURL("image/jpeg", q);
+      while ((out.length - 23) * 0.75 > budget && q > 0.25) { q -= 0.1; out = cv.toDataURL("image/jpeg", q); }
+      resolve((out.length - 23) * 0.75 <= budget ? out : "");
+    } catch (e) { resolve(""); } };
+    img.onerror = () => resolve(""); img.src = src;
+  });
+}
+async function shopArtData(art, seed) {
+  if (art && art.data) return art.data;
+  if (art && art.remote) { const got = await api.tokenIcon(art.remote).catch(() => null); if (typeof got === "string" && got.startsWith("data:image/")) return got; }
+  return TOK.identiconDataUri(seed);
+}
+/** Every listed NFT and collection gets its picture before the shop is saved (the phone's ShopExport resolves them at export). */
+async function shopNftPictures(d) {
+  for (const l of SHOP.nftListed(d)) if (!SHOP.image(l.image)) l.image = await shopJpeg(await shopArtData(shopArtFor(d, l), l.key), 900, 90000);
+  for (const l of SHOP.nftListed(d)) if (l.bundle || l.idx) {
+    const c = d.nftCols[l.tokenid] = d.nftCols[l.tokenid] || { name: l.collection, size: l.supply };
+    if (!SHOP.image(c.icon)) { const col = (d.wallet && d.wallet.cols.find(x => x.tokenid === l.tokenid)) || null; c.icon = await shopJpeg(await shopArtData(col && col.art, l.tokenid), 320, 24000); }
+  }
+}
+
 async function renderShopStudio() {
   const d = shopDraft, n = shopNav.screen;
   if (d && n === "product" && d.products[shopNav.pi]) return renderShopProduct(d, shopNav.pi);
+  if (d && n === "nft" && shopListingFor(d, shopNav.key)) return renderShopNftListing(d, shopNav.key);
+  if (d && n === "collection" && (d.wallet && d.wallet.cols.some(c => c.tokenid === shopNav.tokenid))) return renderShopCollection(d, shopNav.tokenid);
   if (d && n === "details") return renderShopDetails(d);
   if (d) return renderShopProducts(d);
   const mine = await api.shopMyShops().catch(() => []);
-  shopFrame("miniMall Studio", () => shopGo("home"), [],
+  shopFrame("miniMall Studio", () => shopGo("home"), [["sdImport", "⇪", t("Import .shop")]],
     `<div class="mm-status ${shopIdentity ? "mm-status--ok" : "mm-status--acc"}">${shopIdentity ? th("✓ Shop key ready (from this node's seed)") : th("Connecting to your node…")}</div>
      ${mine.map(s => `<div class="mm-row"><div class="mm-row__top"><span class="mm-row__t mm-row__t--big">${esc(s.shopName)}</span>
         <span class="mm-opts"><button class="mm-btn" data-editshop="${esc(s.shopId)}">${th("Edit")}</button><button class="mm-btn" data-exportshop="${esc(s.shopId)}">${th("Export .shop")}</button></span></div>
         <div class="mm-row__s">${tr("{products} products  ·  {currency}", { products: (s.products || []).length, currency: esc(SHOP.cur(s.currency)) })}</div></div>`).join("")
-       || `<div class="mm-empty">${th("Regular goods: you write the name and price, attach a photo, and ship them yourself.\n\nClick ＋ to build your first shop.")}</div>`}`,
+       || `<div class="mm-empty">${th("Sell regular goods you ship yourself, or NFTs from your wallet, delivered on-chain automatically.\n\nClick ＋ to build your first shop.")}</div>`}`,
     `<div class="mm-foot"><button class="mm-btn mm-btn--on mm-btn--cta" id="shopNew">${th("＋  New shop")}</button></div>`);
-  el("shopNew").onclick = () => { shopDraft = { shopName: "", currency: "Minima", vendorPublicId: shopIdentity ? shopIdentity.publicId : "", vendorAddress: shopIdentity ? shopIdentity.vendorAddress : "", shipping: SHOP.standardShipping(), products: [] }; shopGo("studio"); };
-  el("shopSub").querySelectorAll("[data-editshop]").forEach(b => { b.onclick = async () => { const m = await api.shopMyShops(); shopDraft = JSON.parse(JSON.stringify(m.find(s => s.shopId === b.dataset.editshop))); shopDraft.shipping = SHOP.normalizeShipping(shopDraft.shipping); shopGo("studio"); }; });
-  el("shopSub").querySelectorAll("[data-exportshop]").forEach(b => { b.onclick = async () => { const m = await api.shopMyShops(); const s = m.find(x => x.shopId === b.dataset.exportshop); const p = await api.shopExport(JSON.stringify(s, null, 2), s.shopId); if (p) toast(t("Exported to {p}", { p: p }), "ok"); }; });
+  el("shopNew").onclick = () => { shopDraft = { shopName: "", about: "", currency: "Minima", vendorPublicId: shopIdentity ? shopIdentity.publicId : "", vendorAddress: shopIdentity ? shopIdentity.vendorAddress : "", shipping: SHOP.standardShipping(), products: [], nfts: {}, nftCols: {}, tab: "products", walletRead: false }; shopGo("studio"); shopLoadWallet(shopDraft); };
+  el("shopSub").querySelectorAll("[data-editshop]").forEach(b => { b.onclick = async () => { const m = await api.shopMyShops(); const s = m.find(x => x.shopId === b.dataset.editshop); if (!s) return; shopDraft = shopDraftOf(s); shopGo("studio"); shopLoadWallet(shopDraft); }; });
+  el("sdImport").onclick = async () => {   // one of my own shops (made here or in the phone's Studio): kept whole, then edited like any other
+    let cfg = null; try { cfg = await api.shopImport(); } catch (e) { toast(ipcError(e), "warn"); return; }
+    const r = await SHOP.importOwn(api, cfg, shopIdentity && shopIdentity.publicId); if (r.cancelled) return;
+    if (r.err) { toast(r.err, "warn"); return; }
+    toast(t("Imported {shopName}", { shopName: r.shop.shopName }), "ok"); if ((r.dropped || []).length) toast(t("Picture too large, removed: re-add it ({names}).", { names: r.dropped.join(", ") }), "warn"); renderShopStudio();
+  };
+  el("shopSub").querySelectorAll("[data-exportshop]").forEach(b => { b.onclick = async () => { const m = await api.shopMyShops(); const s = m.find(x => x.shopId === b.dataset.exportshop); const p = await api.shopExport(SHOP.exportJson(s), s.shopId); if (p) toast(t("Exported to {p}", { p: p }), "ok"); }; });
 }
+/** "Pays in": Minima or MxUSD (the wire value stays "USDT"), where a shop is started and edited. */
+function shopPaysIn(d) { return `<div class="mm-sec">${th("Pays in")}</div><div class="mm-seg"><button class="mm-btn${d.currency === "Minima" ? " mm-btn--on" : ""}" data-cur="Minima" aria-pressed="${d.currency === "Minima"}">Minima</button><button class="mm-btn${d.currency !== "Minima" ? " mm-btn--on" : ""}" data-cur="USDT" aria-pressed="${d.currency !== "Minima"}">MxUSD</button></div>`; }
 function renderShopProducts(d) {
-  const cur = SHOP.cur(d.currency), listed = d.products.filter(p => p.name && Number(p.price) > 0).length;
+  const cur = SHOP.cur(d.currency), nfts = SHOP.nftListed(d), listed = d.products.filter(p => p.name && Number(p.price) > 0).length + nfts.length, w = d.wallet;
+  const tab = (id, label) => `<button class="mm-btn${d.tab === id ? " mm-btn--on" : ""}" data-tab="${id}" aria-pressed="${d.tab === id}">${label}</button>`;
+  const typed = d.products.map((p, i) => `<div class="mm-prod" role="button" tabindex="0" data-prod="${i}">${SHOP.image(p.image) ? `<img class="mm-prod__im mm-prod__im--s" src="${esc(SHOP.image(p.image))}" alt="" />` : `<div class="mm-prod__im mm-prod__im--s"></div>`}
+        <div class="mm-prod__main"><div class="mm-prod__n">${esc(p.name || t("Unnamed product"))}</div><div class="mm-prod__d${Number(p.price) > 0 ? "" : " mm-red"}">${Number(p.price) > 0 ? esc(String(p.price)) + " " + esc(cur) + " · ×" + esc(String(p.maxUnits || 10)) : th("no price")}</div></div></div>`).join("")
+       || `<div class="mm-empty">${th("Regular goods: you write the name and price, attach a photo, and ship them yourself.\n\nClick ＋ to add your first product.")}</div>`;
+  const tile = (key, art, seed, name, sub, price, on) => `<div class="mm-tile${on ? " mm-tile--on" : ""}" role="button" tabindex="0" data-${key.includes("#COL") ? "col" : "nft"}="${esc(key.replace("#COL", ""))}">${shopArtImg(art, seed, "mm-tile__im")}
+        <div class="mm-tile__n">${esc(name)}</div><div class="mm-tile__s">${esc(sub)}</div>${price ? `<div class="mm-tile__p">${esc(price)}</div>` : ""}</div>`;
+  let gallery = "";
+  if (d.tab === "nfts") {
+    const count = w ? w.plain.length + w.cols.length : 0;
+    const cards = !w ? "" : w.cols.map(c => { const n = c.pieces.filter(p => d.nfts[c.tokenid + "#" + p.edition] && d.nfts[c.tokenid + "#" + p.edition].listed).length, b = d.nfts[c.tokenid + "#ALL"];
+        return tile(c.tokenid + "#COL", c.art, c.tokenid, c.name, t("{n} of {size} pieces", { n: c.pieces.length, size: c.size || "?" }), b && b.listed ? t("complete collection listed · {price} {cur}", { price: b.price, cur: cur }) : n ? t("{n} pieces listed", { n: n }) : "", (b && b.listed) || n > 0); }).join("")
+      + w.plain.map(p => { const l = d.nfts[p.tokenid]; return tile(p.tokenid, p.art, p.tokenid, p.name, SHOP.nftChip({ nftTokenId: p.tokenid, nftSupply: p.supply, maxUnits: p.held }), l && l.listed ? l.price + " " + cur : "", l && l.listed); }).join("");
+    gallery = `<div class="mm-line mm-dim" style="display:flex;align-items:center;gap:8px"><span style="flex:1">${tr("Your wallet · {n} NFTs", { n: count })}</span><button class="mm-btn" id="sdNftRefresh" aria-label="${th("Refresh")}" title="${th("Refresh")}"${d.walletLoading ? " disabled" : ""}>${d.walletLoading ? "…" : "↻"}</button></div>
+      ${d.walletLoading && !w ? `<div class="mm-hint">${th("Reading your wallet…")}</div>` : !w ? `<div class="mm-hint">${th("Your wallet could not be read. Click ↻ to try again.")}</div>`
+        : !count ? `<div class="mm-empty">${th("No NFTs found in this wallet.\n\nNFTs are Minima tokens minted with decimals:0. Freshly minted ones appear once confirmed.")}</div>`
+        : `<div class="mm-hint">${th("Click an NFT to list it for sale. Collections open into their pieces. Sold NFTs are sent to the buyer on-chain from miniMall Inbox.")}</div><div class="mm-tiles">${cards}</div>`}
+`;
+  }
   shopFrame(d.shopId ? d.shopName || t("Your shop") : "miniMall Studio", () => { shopDraft = null; shopGo("studio"); }, [],
-    `<div class="mm-seg"><span class="mm-btn mm-btn--on">${tr("Products · {products}", { products: d.products.length })}</span></div>
-     ${d.products.map((p, i) => `<div class="mm-prod" role="button" tabindex="0" data-prod="${i}">${SHOP.image(p.image) ? `<img class="mm-prod__im mm-prod__im--s" src="${esc(SHOP.image(p.image))}" alt="" />` : `<div class="mm-prod__im mm-prod__im--s"></div>`}
-        <div class="mm-prod__main"><div class="mm-prod__n">${esc(p.name || t("Unnamed product"))}</div><div class="mm-prod__d${Number(p.price) > 0 ? "" : " mm-red"}">${Number(p.price) > 0 ? esc(String(p.price)) + " " + esc(cur) + " · ×" + esc(String(p.maxUnits || 10)) : "no price"}</div></div></div>`).join("")
-       || `<div class="mm-empty">${th("Regular goods: you write the name and price, attach a photo, and ship them yourself.\n\nClick ＋ to add your first product.")}</div>`}
-     <button class="mm-btn mm-btn--cta mm-gap" id="sdAddProd">${th("＋  Add product")}</button>`,
-    `<div class="mm-foot"><button class="mm-btn mm-btn--cta${listed ? " mm-btn--on" : ""}" id="sdNext">${listed ? tr("Continue · {listed} in shop  →", { listed: listed }) : th("Add a product to continue")}</button></div>`);
-  el("sdAddProd").onclick = () => { if (d.products.length >= 40) { toast(t("A shop holds at most 40 listings."), "warn"); return; } d.products.push({ id: "p" + Date.now().toString(36), name: "", description: "", mode: "units", price: "", maxUnits: "10", image: "" }); shopGo("studio", { screen: "product", pi: d.products.length - 1 }); };
+    `${shopPaysIn(d)}
+     <div class="mm-seg" style="margin-top:12px">${tab("products", d.products.length ? tr("Products · {products}", { products: d.products.length }) : th("Products"))}${tab("nfts", nfts.length ? tr("NFTs · {n}", { n: nfts.length }) : th("NFTs"))}</div>
+     ${d.tab === "nfts" ? gallery : typed + `<button class="mm-btn mm-btn--cta mm-gap" id="sdAddProd">${th("＋  Add product")}</button>`}`,
+    `<div class="mm-foot"><button class="mm-btn mm-btn--cta${listed ? " mm-btn--on" : ""}" id="sdNext">${listed ? tr("Continue · {listed} in shop  →", { listed: listed }) : th("Add a product or list an NFT to continue")}</button></div>`);
+  el("shopSub").querySelectorAll("[data-cur]").forEach(b => { b.onclick = () => { d.currency = b.dataset.cur; renderShopProducts(d); }; });
+  el("shopSub").querySelectorAll("[data-tab]").forEach(b => { b.onclick = () => { d.tab = b.dataset.tab; renderShopProducts(d); }; });
+  if (el("sdAddProd")) el("sdAddProd").onclick = () => { if (shopListed(d) >= SHOP_MAX) { toast(t("A shop holds at most 40 listings."), "warn"); return; } d.products.push({ id: "p" + Date.now().toString(36), name: "", description: "", mode: "units", price: "", maxUnits: "10", image: "" }); shopGo("studio", { screen: "product", pi: d.products.length - 1 }); };
+  if (el("sdNftRefresh")) el("sdNftRefresh").onclick = () => shopLoadWallet(d);
   el("shopSub").querySelectorAll("[data-prod]").forEach(c => { c.onclick = () => shopGo("studio", { screen: "product", pi: +c.dataset.prod }); });
+  el("shopSub").querySelectorAll("[data-nft]").forEach(c => { c.onclick = () => shopGo("studio", { screen: "nft", key: c.dataset.nft }); });
+  el("shopSub").querySelectorAll("[data-col]").forEach(c => { c.onclick = () => shopGo("studio", { screen: "collection", tokenid: c.dataset.col }); });
+  if (typeof loadEditionImages === "function") loadEditionImages(el("shopSub"));
   el("sdNext").onclick = () => { if (listed) shopGo("studio", { screen: "details" }); };
+}
+/** One NFT listing ("Price your listing", the phone's buildListingEditor). */
+function renderShopNftListing(d, key) {
+  const l = shopListingFor(d, key), w = d.wallet || { plain: [], cols: [] }, piece = l.idx > 0, cur = SHOP.cur(d.currency);
+  const held = !piece && !l.bundle ? ((w.plain.find(p => p.tokenid === l.tokenid) || {}).held || 1) : 1;
+  const back = () => { read(); shopGo("studio", piece || l.bundle ? { screen: "collection", tokenid: l.tokenid } : {}); };
+  shopFrame(t("Price your listing"), back, [],
+    `${shopArtImg(shopArtFor(d, l), key, "mm-art")}
+     <div class="mm-line"><b>${esc(piece ? l.collection + " #" + l.idx : l.bundle ? l.collection : l.name)}</b>  <span class="mm-dim">${esc(piece ? t("Edition #{idx} of {size}", { idx: l.idx, size: l.supply || "?" }) : SHOP.nftChip(SHOP.nftProduct(l)))}</span></div>
+     <div class="mm-id">${l.ticker ? esc(l.ticker) + " · " : ""}${idHtml(l.tokenid)}${/^https?:\/\//.test(l.ext || "") ? `  <span class="mm-dim">${esc(l.ext)}</span>` : ""}</div>
+     <div class="mm-sec">${th("Name")}</div><input class="mm-in-f" id="sdLName" placeholder="${th("Listing name")}" value="${esc(l.name || "")}" autocomplete="off" />
+     <div class="mm-sec">${th("About")}</div><textarea class="mm-in-f" id="sdLDesc" rows="2" placeholder="${th("Tell buyers about this piece (optional)")}">${esc(l.description || "")}</textarea>
+     <div class="mm-sec">${tr("Price ({currency})", { currency: esc(cur) })}</div><input class="mm-in-f" id="sdLPrice" inputmode="decimal" placeholder="0" value="${esc(l.price || "")}" autocomplete="off" />
+     ${held > 1 ? `<div class="mm-sec">${th("Editions for sale")}</div><div class="mm-step"><button class="mm-step__b" id="sdLMinus" aria-label="${th("One fewer")}">–</button><span class="mm-step__q" id="sdLQty">${esc(String(Math.min(held, Math.max(1, Number(l.units) || held))))}</span><button class="mm-step__b" id="sdLPlus" aria-label="${th("One more")}">+</button><span class="mm-dim">  ${tr("of {held} you hold", { held: held })}</span></div>` : ""}
+     ${l.bundle ? `<div class="mm-hint">${tr("One listing for every piece you hold ({n}). The buyer receives them one by one: each piece is its own on-chain transfer.", { n: l.pieces })}</div>` : `<div class="mm-hint">${th("The NFT is sent to the buyer's own address from miniMall Inbox once the payment has arrived.")}</div>`}
+     <button class="mm-btn mm-btn--on mm-btn--cta mm-gap" id="sdLDone">${th("Done: listed")}</button>${l.listed ? `<button class="mm-btn mm-btn--cta mm-red" id="sdLDel">${th("Remove listing")}</button>` : ""}`);
+  function read() { if (!el("sdLName")) return; l.name = el("sdLName").value; l.description = el("sdLDesc").value; l.price = el("sdLPrice").value.trim(); if (el("sdLQty")) l.units = el("sdLQty").textContent; }
+  const step = (by) => { const q = Math.min(held, Math.max(1, (Number(el("sdLQty").textContent) || 1) + by)); el("sdLQty").textContent = String(q); };
+  if (el("sdLMinus")) { el("sdLMinus").onclick = () => step(-1); el("sdLPlus").onclick = () => step(1); }
+  if (typeof loadEditionImages === "function") loadEditionImages(el("shopSub"));
+  el("sdLDone").onclick = async () => {
+    read();
+    if (!(/^\d{1,30}(\.\d{1,44})?$/.test(l.price) && /[1-9]/.test(l.price))) { toast(t("Set a price above 0."), "warn"); return; }
+    if (!l.listed && shopListed(d) >= SHOP_MAX) { toast(t("A shop holds at most 40 listings."), "warn"); return; }
+    if (l.bundle) shopUnlist(d, l.tokenid, "pieces"); else if (piece) shopUnlist(d, l.tokenid, "bundle");   // a piece and its complete collection are never on sale together
+    l.listed = true; back();
+  };
+  if (el("sdLDel")) el("sdLDel").onclick = () => { read(); l.listed = false; back(); };
+}
+/** Take the pieces, or the complete collection, of one collection off sale (the phone's unlistPieces / unlistBundle). */
+function shopUnlist(d, tokenid, what) {
+  let n = 0;
+  for (const l of Object.values(d.nfts)) if (l.tokenid === tokenid && l.listed && (what === "bundle" ? l.bundle : l.idx > 0)) { l.listed = false; n++; }
+  if (n) toast(what === "bundle" ? t("Complete-collection listing removed.") : t("{n} piece listings removed.", { n: n }), "warn");
+}
+/** A StateNFT collection's pieces (the phone's buildCollectionGrid): one price for each, or the complete collection as one listing. */
+function renderShopCollection(d, tokenid) {
+  const c = d.wallet.cols.find(x => x.tokenid === tokenid), cur = SHOP.cur(d.currency), bundle = d.nfts[tokenid + "#ALL"];
+  const listed = c.pieces.filter(p => d.nfts[tokenid + "#" + p.edition] && d.nfts[tokenid + "#" + p.edition].listed).length, bundleOn = !!(bundle && bundle.listed);
+  shopFrame(c.name, () => shopGo("studio"), [],
+    `<div class="mm-line" style="display:flex;gap:12px;align-items:center;white-space:normal">${shopArtImg(c.art, tokenid, "mm-prod__im")}<div><div>${tr("{n} of {size} pieces in your wallet", { n: c.pieces.length, size: c.size || "?" })}</div><div class="${bundleOn || listed ? "mm-tile__p" : "mm-dim"}">${bundleOn ? esc(t("complete collection listed · {price} {cur}", { price: bundle.price, cur: cur })) : esc(t("{n} pieces listed · {total}/{max} shop slots", { n: listed, total: shopListed(d), max: SHOP_MAX }))}</div></div></div>
+     <div class="mm-id">${idHtml(tokenid)}</div>
+     ${c.unstamped ? `<div class="mm-hint">${tr("{n} unstamped: not listable until stamped.", { n: c.unstamped })}</div>` : ""}${c.legacy ? `<div class="mm-hint">${th("Legacy contract: the creator can still rewrite piece state.")}</div>` : ""}
+     ${c.dup ? `<div class="mm-warn">${th("This collection has two pieces stamped with the same number. Those pieces are not listable until it is fixed on-chain.")}</div>` : ""}
+     <div class="mm-seg" style="margin-top:10px"><button class="mm-btn" id="sdPriceEach"${c.pieces.length ? "" : " disabled"}>${th("Price each…")}</button><button class="mm-btn${bundleOn ? " mm-btn--on" : ""}" id="sdBundle"${c.pieces.length ? "" : " disabled"}>${bundleOn ? th("Complete collection · edit") : th("Sell complete collection…")}</button></div>
+     <div class="mm-tiles" style="margin-top:10px">${c.pieces.map(p => { const l = d.nfts[tokenid + "#" + p.edition];
+        return `<div class="mm-tile${l && l.listed ? " mm-tile--on" : ""}" role="button" tabindex="0" data-nft="${esc(tokenid + "#" + p.edition)}">${shopArtImg(p.art, tokenid + "#" + p.edition, "mm-tile__im")}<div class="mm-tile__n">#${p.edition}</div>${l && l.listed ? `<div class="mm-tile__p">${esc(l.price + " " + cur)}</div>` : ""}</div>`; }).join("")}</div>`,
+    `<div class="mm-foot"><button class="mm-btn mm-btn--cta${bundleOn || listed ? " mm-btn--on" : ""}" id="sdColDone">${bundleOn ? th("Done · complete collection listed  →") : listed ? tr("Done · {n} listed  →", { n: listed }) : th("Nothing listed yet")}</button></div>`);
+  if (typeof loadEditionImages === "function") loadEditionImages(el("shopSub"));
+  el("shopSub").querySelectorAll("[data-nft]").forEach(x => { x.onclick = () => shopGo("studio", { screen: "nft", key: x.dataset.nft }); });
+  el("sdColDone").onclick = () => shopGo("studio");
+  const price = async (title, message, initial) => { const v = await showPrompt(title, initial || "", t("Price ({currency})", { currency: cur }), { message, ok: t("List") }); if (v == null) return null; const p = String(v).trim(); if (!(/^\d{1,30}(\.\d{1,44})?$/.test(p) && /[1-9]/.test(p))) { toast(t("Set a price above 0."), "warn"); return null; } return p; };
+  el("sdPriceEach").onclick = async () => {
+    const p = await price(t("Price each owned piece"), t("One price for every piece of {name} you hold, in edition order, up to the shop's 40 listings.", { name: c.name })); if (!p) return;
+    shopUnlist(d, tokenid, "bundle"); let added = 0, capped = false;
+    for (const pc of c.pieces) { const l = shopListingFor(d, tokenid + "#" + pc.edition); if (l.listed) { l.price = p; continue; } if (shopListed(d) >= SHOP_MAX) { capped = true; break; } l.listed = true; l.price = p; added++; }
+    toast(capped ? t("Listed {n}: a shop holds at most 40 listings.", { n: added }) : t("Listed {n} pieces at {price} {cur}", { n: added, price: p, cur: cur }), capped ? "warn" : "ok"); renderShopCollection(d, tokenid);
+  };
+  el("sdBundle").onclick = async () => {
+    const p = await price(t("Sell the complete collection"), t("One listing for every piece you hold ({n}). The buyer receives them one by one: each piece is its own on-chain transfer.", { n: c.pieces.length }), bundle && bundle.price); if (!p) return;
+    const l = shopListingFor(d, tokenid + "#ALL"); if (!l.listed && shopListed(d) - c.pieces.filter(pc => (d.nfts[tokenid + "#" + pc.edition] || {}).listed).length >= SHOP_MAX) { toast(t("A shop holds at most 40 listings."), "warn"); return; }
+    shopUnlist(d, tokenid, "pieces"); l.listed = true; l.price = p; l.pieces = c.pieces.length; renderShopCollection(d, tokenid);
+  };
 }
 function renderShopProduct(d, i) {
   const p = d.products[i];
@@ -4417,20 +4715,27 @@ function renderShopProduct(d, i) {
   el("sdPDel").onclick = () => { d.products.splice(i, 1); shopGo("studio"); };
 }
 function renderShopDetails(d) {
+  const nfts = SHOP.nftListed(d), typed = d.products.filter(p => p.name && Number(p.price) > 0).length;
   shopFrame(t("Your shop"), () => { read(); shopGo("studio"); }, [],
     `<div class="mm-sec">${th("Shop name")}</div><input class="mm-in-f" id="sdName" value="${esc(d.shopName)}" placeholder="${th("e.g. Zebra Gallery")}" autocomplete="off" />
-     <div class="mm-sec">${th("Pays in")}</div><div class="mm-seg"><button class="mm-btn${d.currency === "Minima" ? " mm-btn--on" : ""}" data-cur="Minima" aria-pressed="${d.currency === "Minima"}">Minima</button><button class="mm-btn${d.currency !== "Minima" ? " mm-btn--on" : ""}" data-cur="USDT" aria-pressed="${d.currency !== "Minima"}">MxUSD</button></div>
-     <div class="mm-sec">${th("Shipping (label + fee)")}</div>${d.shipping.map((sh, i) => `<div class="mm-kv"><span class="mm-kv__v">${esc(SHOP.shipName(sh.label))}</span>${sh.id === "digital" ? `<span>${th("free")}</span>` : `<input class="mm-in-f mm-in-f--fee" data-si="${i}" inputmode="decimal" placeholder="0" aria-label="${tr("{label} fee", { label: esc(SHOP.shipName(sh.label)) })}" value="${esc(sh.fee || "")}" autocomplete="off" />`}</div>`).join("")}
+     <div class="mm-sec">${th("About")}</div><textarea class="mm-in-f" id="sdAbout" rows="2" placeholder="${th("One line about your shop (optional)")}">${esc(d.about || "")}</textarea>
+     ${shopPaysIn(d)}
+     ${typed || !nfts.length ? `<div class="mm-sec">${th("Shipping (label + fee)")}</div>${d.shipping.map((sh, i) => `<div class="mm-kv"><span class="mm-kv__v">${esc(SHOP.shipName(sh.label))}</span>${sh.id === "digital" ? `<span>${th("free")}</span>` : `<input class="mm-in-f mm-in-f--fee" data-si="${i}" inputmode="decimal" placeholder="0" aria-label="${tr("{label} fee", { label: esc(SHOP.shipName(sh.label)) })}" value="${esc(sh.fee || "")}" autocomplete="off" />`}</div>`).join("")}`
+       : `<div class="mm-sec">${th("Delivery")}</div><div class="mm-hint">${th("NFTs are delivered on-chain to the buyer's own address: no shipping to set.")}</div>`}
      <div class="mm-sec">${th("Vendor card (from this node: how orders reach you)")}</div><div class="mm-card ew-mono">${esc(d.vendorPublicId || "")}|${esc(d.vendorAddress || "")}</div>
-     <div class="mm-hint">${tr("{price} products  ·  pays in {currency}", { price: d.products.filter(p => p.name && Number(p.price) > 0).length, currency: esc(SHOP.cur(d.currency)) })}</div>`,
+     <div class="mm-hint">${esc([typed ? t("{n} products", { n: typed }) : "", nfts.length ? t("{n} NFT listings (delivered on-chain, automatic)", { n: nfts.length }) : ""].filter(Boolean).join(" + "))}  ·  ${tr("pays in {currency}", { currency: esc(SHOP.cur(d.currency)) })}</div>`,
     `<div class="mm-foot"><button class="mm-btn mm-btn--on mm-btn--cta" id="sdSave">${d.shopId ? th("Save") : th("Save & export .shop")}</button></div>`);
-  function read() { if (!el("sdName")) return; d.shopName = el("sdName").value.trim(); el("shopSub").querySelectorAll("[data-si]").forEach(inp => { if (d.shipping[+inp.dataset.si]) d.shipping[+inp.dataset.si].fee = inp.value; }); }
+  function read() { if (!el("sdName")) return; d.shopName = el("sdName").value.trim(); d.about = el("sdAbout").value; el("shopSub").querySelectorAll("[data-si]").forEach(inp => { if (d.shipping[+inp.dataset.si]) d.shipping[+inp.dataset.si].fee = inp.value; }); }
   el("shopSub").querySelectorAll("[data-cur]").forEach(b => { b.onclick = () => { read(); d.currency = b.dataset.cur; renderShopDetails(d); }; });
   el("sdSave").onclick = async () => {
     read();
+    const btn = el("sdSave"); btn.disabled = true;
+    if (SHOP.nftListed(d).length) { if (!d.walletRead) await shopLoadWallet(d); await shopNftPictures(d); }
     const r = await SHOP.save(api, d);
+    if (el("sdSave")) el("sdSave").disabled = false;
     if (r.err) { shopSay(r.err); return; }
     shopDraft = null; toast(t("Shop saved"), "ok"); if (r.exported) toast(t("Exported to {exported}", { exported: r.exported }), "ok");
+    if ((r.dropped || []).length) toast(t("Picture too large, removed: re-add it ({names}).", { names: r.dropped.join(", ") }), "warn");
     shopGo("studio");
   };
 }

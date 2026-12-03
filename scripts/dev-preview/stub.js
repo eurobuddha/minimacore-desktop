@@ -42,12 +42,24 @@
   const MY_SHOP = { shopName: "Preview Shop (fake)", shopId: "preview-shop", vendorPublicId: "0x" + "5AFA4E".repeat(11).slice(0, 64), vendorAddress: "MxG0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE1", currency: "USDT", tokenid: "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90",
     shipping: [{ id: "digital", label: "Digital", fee: "0" }, { id: "domestic", label: "Domestic", fee: "2.5" }, { id: "international", label: "International", fee: "6" }],
     products: [{ id: "p1", name: "Fake mug", description: "A mug that does not exist", mode: "units", price: "12.5", maxUnits: "5", image: "" }, { id: "p2", name: "Fake print", description: "Preview only", mode: "units", price: "40", maxUnits: "2", image: "" }] };
+  const FAKE_PK = (n) => "0x" + (n + "FA4E".repeat(16)).slice(0, 64);
   const SHOP_ORDER = (ref, role, status, paid, ago) => ({ ref, role, shopId: "preview-shop", shopName: "Preview Shop (fake)", status, amount: "27.500000", currency: "USDT", paid, paidAmount: paid ? "27.5" : "", date: Date.now() - ago, unread: role === "sell" && !paid,
     items: [{ product: "Fake mug", quantity: 2, unitPrice: "12.5", lineTotal: "25.000000" }], shipping: "Domestic", delivery: "1 Preview Street, Nowhere", note: "Preview note", counterparty: "0x" + "B0FA4E".repeat(11).slice(0, 64) });
   const SHOP_ORDERS = [SHOP_ORDER("ORD-FAKE0001", "sell", "PENDING", false, 240000), SHOP_ORDER("ORD-FAKE0002", "sell", "PAID", true, 7200000), SHOP_ORDER("ORD-FAKE0003", "buy", "PENDING", false, 90000000)];
+  // 0.20.42: NFTs in the wallet (a 1-of-1 and a StateNFT collection), an NFT shop a buyer added, and a vendor's paid NFT order
+  const NFT_ZEBRA = "0x" + "2EB4A0".repeat(11).slice(0, 64), NFT_COL = "0x" + "C011EC".repeat(11).slice(0, 64);
+  const NFT_SVG = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#222"/><path d="M0 2h10M0 5h10M0 8h10" stroke="#eee" stroke-width="1.2"/></svg>');
+  const NFT_COINS = [{ coinid: FAKE_PK("C1"), tokenid: NFT_ZEBRA, amount: "1", age: 40, pending: false, collection: false, edition: null, state: [], token: { name: { name: "Zebra (fake)", description: "A preview NFT that does not exist", url: NFT_SVG }, total: "1", decimals: "0", script: "RETURN TRUE" } }]
+    .concat([1, 2, 3].map(i => ({ coinid: FAKE_PK("D" + i), tokenid: NFT_COL, amount: "1", age: 40, pending: false, collection: true, edition: String(i), state: [{ port: 0, data: String(i) }],
+      token: { name: { name: "Fake Collection", description: "Preview pieces", mode: "url", base: "https://example.invalid/fake/", ext: ".png", size: 10 }, total: "10", decimals: "0", script: "LET s=PREVSTATE(0) IF s EQ 0 AND SIGNEDBY(0xFA4E) THEN RETURN TRUE ENDIF RETURN SAMESTATE(0 0) AND VERIFYOUT(@INPUT GETOUTADDR(@INPUT) @AMOUNT @TOKENID TRUE)" } })));
+  const NFT_SHOP = { schema: 3, shopType: "nft", shopName: "Fake NFT Gallery", shopId: "fake-nft-gallery", about: "Preview pieces, delivered on-chain", vendorPublicId: FAKE_PK("6B"), vendorAddress: "MxG0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE2", currency: "Minima", tokenid: "0x00",
+    shipping: [{ id: "digital", label: "Digital / on-chain delivery", fee: "0" }],
+    products: [{ id: "p0", name: "Zebra (fake)", description: "A preview NFT that does not exist", mode: "units", price: "25", maxUnits: 1, image: "", nftTokenId: NFT_ZEBRA, nftSupply: 1 },
+      { id: "p1", name: "Fake Collection #2", description: "Preview piece", mode: "units", price: "10", maxUnits: 1, image: "", nftTokenId: NFT_COL, nftStateIdx: 2, nftCollection: "Fake Collection", nftSupply: 10 }] };
+  SHOP_ORDERS.push(Object.assign(SHOP_ORDER("ORD-FAKE0004", "sell", "PAID", true, 600000), { amount: "25", due: "25", currency: "Minima", paidAmount: "25", shipping: "Digital / on-chain delivery", delivery: "", note: "",
+    items: [{ product: "Zebra (fake)", quantity: 1, unitPrice: "25", lineTotal: "25", nftTokenId: NFT_ZEBRA }], buyerPayaddr: "MxG0FAKEBUYER0FAKEBUYER0FAKEBUYER0FAKEBUYER0FAKEBUYER0FAKE3" }));
   const LOGS_ON = { scripts: false, mining: false, blocks: true, networking: false, ibd: false, maxima: false };
   let FROZEN_IDS = (Q.get("frozen") || "").split(",").filter(Boolean);
-  const FAKE_PK = (n) => "0x" + (n + "FA4E".repeat(16)).slice(0, 64);
   const AX_BOOK = { scanned: 3, makers: 2, bestBid: 0.99, bestAsk: 1.01, bidCap: 100, askCap: 100, currency: "mxusdt", label: "mxUSDT", pricingParity: true,
     bids: [{ signer: FAKE_PK("D1"), p: 0.99, cap: 100, mine: false }, { signer: FAKE_PK("A9"), p: 0.985, cap: 100, mine: true }, { signer: FAKE_PK("D2"), p: 0.98, cap: 10000, mine: false }],
     asks: [{ signer: FAKE_PK("D1"), p: 1.01, cap: 100, mine: false }, { signer: FAKE_PK("A9"), p: 1.015, cap: 100, mine: true }, { signer: FAKE_PK("D2"), p: 1.02, cap: 10000, mine: false }] };
@@ -386,6 +398,11 @@
     shopNewCount: async () => (Q.get("shop") === "empty" ? 0 : 1), shopMyShops: async () => (Q.get("shop") === "empty" ? [] : [MY_SHOP]),
     shopOrders: async () => (Q.get("shop") === "empty" ? [] : SHOP_ORDERS.map(o => Object.assign({ unpaid: o.ref === "ORD-FAKE0003", ambiguous: false }, o))),
     shopOrder: async (ref) => { const o = SHOP_ORDERS.find(x => x.ref === ref); return o ? { order: o, chat: [{ incoming: true, message: "Preview message from the other side", date: Date.now() - 3600000 }, { incoming: false, message: "Preview reply", date: Date.now() - 1800000 }], unpaid: ref === "ORD-FAKE0003", ambiguous: false } : null; },
+    shopAdded: async () => (Q.get("shop") === "empty" ? [] : [NFT_SHOP]), shopAddShop: async (c) => [NFT_SHOP, c], shopRemoveAdded: async () => true, shopEnquire: async () => ({ ref: "INQ-FAKE" }),
+    shopNftAuto: async (on) => ({ auto: on === undefined ? Q.get("auto") === "on" : !!on }), shopCsv: async () => ({ path: "/Users/preview/Documents/orders.csv", count: 3 }), shopNftNotSent: async () => ({ ok: true }), shopNftWasSent: async () => ({ ok: true }), shopNftRecordFirst: async () => ({ eligible: false }), shopNftSend: async () => ({ sent: true }),
+    shopNftState: async (ref) => ({ auto: Q.get("auto") === "on", lines: ref !== "ORD-FAKE0004" ? [] : [{ key: "ORD-FAKE0004:" + NFT_ZEBRA, name: "Zebra (fake)", tokenid: NFT_ZEBRA, qty: 1, idx: 0, bundle: false,
+      state: Q.get("nft") || "ready", txpowid: Q.get("nft") === "sent" ? FAKE_PK("7X") : "", coins: [], why: "" }] }),
+    nftList: async () => (Q.get("nfts") === "empty" ? [] : NFT_COINS),
     shopPlaceOrder: async () => ({ ref: "ORD-FAKE0003", payError: null }), shopRetryPay: async () => ({}), shopAdvance: async () => ({ ok: true }), shopVendorCheck: async () => ({ ok: true }), shopReply: async () => ({ ok: true }), shopSave: async (c) => c, shopExport: async () => "/Users/preview/Documents/preview.shop", shopImport: async () => MY_SHOP,
     // Vestr: ?vs=empty (no contract)
     vestrStatus: async () => ({ ready: true, block: 2428094 }), vestrList: async () => (Q.get("vs") === "empty" ? [] : VESTS),
