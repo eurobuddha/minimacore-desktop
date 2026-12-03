@@ -310,6 +310,7 @@ async function request(method, address, opts={}) {
         vetHost(url.hostname).then(pin=>{
           if (finished) return;
           if (!pin) return stop("Hosting address is not publicly reachable.");
+          try {opts.beforeConnect?.();} catch (e) {return stop(e.message);}
           const client=url.protocol==="https:" ? https : http;
           // No pooled socket from another lookup. The TLS SNI/Host remains the named host.
           req=client.request(url,{method,headers,lookup:connectPin(pin),agent:false},res=>{

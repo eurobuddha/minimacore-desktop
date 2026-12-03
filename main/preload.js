@@ -355,6 +355,7 @@ contextBridge.exposeInMainWorld("mcd", {
   atelierDeparture: (wallet,token,coin) => ipcRenderer.invoke("mcd:atelier:departure",wallet,token,coin),
   atelierStatus: () => ipcRenderer.invoke("mcd:atelier:status"),
   atelierSurvey: (wallet,token) => ipcRenderer.invoke("mcd:atelier:survey",wallet,token),
+  atelierEngineLog: (wallet,clear=false) => ipcRenderer.invoke("mcd:atelier:engineLog",wallet,clear),
   atelierGallery: () => ipcRenderer.invoke("mcd:atelier:gallery"),
   atelierRecover: (wallet,job,action,options) => ipcRenderer.invoke("mcd:atelier:recover",wallet,job,action,options),
   atelierBury: (wallet,token,coins) => ipcRenderer.invoke("mcd:atelier:bury",wallet,token,coins),

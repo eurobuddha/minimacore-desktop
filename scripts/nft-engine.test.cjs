@@ -1358,3 +1358,17 @@ test("the collection viewer includes departed editions once and never signs", as
   n.reply=c=>c.startsWith("coins ") ? {status:false,error:"unavailable"} : reply(c);
   assert.equal((await jobs.survey(PK,TOKEN)).partial,true);
 });
+
+test("the Atelier log follows the verified mint wallet, clears only its own history, and leaves the node diagnostic log intact",async()=>{
+  await notAccepted();
+  const entries=await jobs.engineLog(PK);
+  assert.ok(entries.some(line=>line.includes("was not accepted")));
+  const global=LOGS.slice();
+  await assert.rejects(jobs.engineLog(T2,true),/wallet changed/);
+  const otherLog=path.join(DIR,"nftwallet","logs",T2,"node.log");
+  fs.mkdirSync(path.dirname(otherLog),{recursive:true});fs.writeFileSync(otherLog,"another wallet");
+  assert.deepEqual(await jobs.engineLog(PK,true),[]);
+  assert.deepEqual(await jobs.engineLog(PK),[]);
+  assert.equal(fs.readFileSync(otherLog,"utf8"),"another wallet");
+  assert.deepEqual(LOGS,global);
+});

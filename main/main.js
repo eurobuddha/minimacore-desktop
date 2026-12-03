@@ -345,7 +345,9 @@ const fcWork = () => restore.heldRead(futurecash.activeWork(), loopsPaused());
 // open, and no engine ticks on the new wallet with the old wallet's records. Every identity-bound store is set aside
 // (never deleted), each on its own: one that fails does not stop the others, and all failures are reported together.
 // The renderer's own reset chain (app.js walletReplaced) now only clears what is on screen.
+let hostingWalletGeneration=0;
 node.onWalletReplaced = async () => {
+  hostingWalletGeneration++;
   const failed = [];
   const each = async (name, fn) => { try { await fn(); } catch (e) { failed.push(name + ": " + ((e && e.message) || e)); } };
   await each("minimaMail", () => mail.invalidateIdentity());
@@ -1183,6 +1185,15 @@ node.on("status", (s) => { if (s.state === "running") { vestrStarted = true; fre
 // Atelier and Salon use the same saved destinations, but choose defaults independently.
 const hosting = require("./hosting").createHosting({
   file: path.join(app.getPath("userData"), "hosting-destinations.json"), safeStorage: require("electron").safeStorage,
+  guardFor(appId) {
+    const generation=hostingWalletGeneration;
+    return () => {
+      requireRunning();
+      if (generation!==hostingWalletGeneration || node.replacingWallet || node.walletCheck?.held)
+        throw Error("The node wallet changed. Review the action again.");
+      if (freeze.isFrozen(appId)) throw Error(appId==="atelier" ? "Atelier is frozen." : "The Salon is stopped.");
+    };
+  },
   async nodeCmd(command) {
     const reply=await rpc.rpcCall(node.rpcPort(),config.rpcSecret(),command);
     if (reply?.status!==true) throw Error("Keets did not respond. Check that your node is running.");
@@ -1253,6 +1264,7 @@ for (const [operation, fn] of Object.entries({
     if(target.canceled || !target.filePath) return false;
     await fs.promises.writeFile(target.filePath,image.toPNG());return true;
   },
+  engineLog: nftJobs.engineLog,
   gallery: require("./atelier").gallery,
   survey: require("./atelier").survey,
   departure: require("./atelier").departure,

@@ -38,9 +38,11 @@ async function connectSalon(nodeCmd,local=mediaClientLocal) {
   if(check?.boundedMedia!==true || String(check.salondrive).replace(/^0x/,"")!==drive) throw Error("The Keets node changed. Try again.");
   return {drive,media};
 }
-function keets(ready) {
+function keets(ready,check=()=>{}) {
   async function fetch(ref) {
-    const item=parse(ref),{media}=await ready(),data=await media.salonFetch(ref,item.size);
+    const item=parse(ref),{media}=await ready();
+    check();
+    const data=await media.salonFetch(ref,item.size);
     if(!data.length || data.length>item.size || (!item.profile && (data.length!==item.size || hash(data)!==item.hash)))
       throw Error("The hosted file failed its integrity check.");
     return data;
@@ -54,8 +56,10 @@ function keets(ready) {
     const path="/salon/"+m[1]+"/"+(profile?"profile.json":"media/"+bytes.length+"-"+sum+"."+ext[mime]);
     const {drive,media}=await ready(),url="keets://"+drive+path,pinned=url+"?hash="+sum;
     const expected=profile?url:pinned;parse(expected);
+    check();
     const receipt=await media.salonPut(path,bytes);
     if(receipt.url!==pinned || Number(receipt.size)!==bytes.length) throw Error("Keets did not confirm the published file.");
+    check();
     if(hash(await media.salonFetch(pinned,bytes.length))!==sum) throw Error("Published file verification failed.");
     return expected;
   }

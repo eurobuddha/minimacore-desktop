@@ -3,11 +3,12 @@
 const AtelierGallery = (() => {
   let sequence = 0, snapshot = null, coins = [], filter = "All", search = "", selected = null, plate = null;
   let survey = null, request = 0, page = 0, section = "gallery", child = null, mintState = null;
+  let logLines=[];
   const watchers = new Set();
   function leave() {
     sequence++; request++;
     for (const timer of watchers) clearTimeout(timer);
-    watchers.clear(); mintState=null;
+    watchers.clear(); mintState=null; logLines=[];
     child?.close?.();
     if (section === "studio") Promise.resolve(window.AtelierStudio?.close?.()).catch(e=>toast(ipcError(e),"err"));
     child = null; section = "gallery"; snapshot = null; selected = null; plate = null; survey = null;
@@ -310,8 +311,27 @@ const AtelierGallery = (() => {
     title.append(nav);
     host.append(title);
     if (snapshot.unavailable) host.append(element("p","",t("Some tokens could not be checked.")));
-    if (section === "manage" || section === "log") { manage(host); return; }
+    if (section === "manage") { manage(host); return; }
+    if (section === "log") {
+      const text=logLines.join("\n");
+      const copyLog=button(t("Copy"),()=>copy(text)), clearLog=button(t("Clear"),()=>showLog(true));
+      copyLog.disabled=clearLog.disabled=!text;
+      host.append(button(t("Manage"),()=>{request++;section="manage";draw();}),element("h2","",t("Engine log")),
+        copyLog,clearLog,element("pre","atelier-log",text || t("No entries yet.")));
+      return;
+    }
     if (selected) detail(host); else drawList(host);
+  }
+  async function showLog(clear) {
+    const wallet=snapshot.walletId, ticket=++request;
+    section="log";
+    const current=()=>activeView==="atelier" && request===ticket && section==="log" && snapshot?.walletId===wallet;
+    try {
+      const lines=await api.atelierEngineLog(wallet,clear);
+      if (current()) {logLines=lines;draw();}
+    } catch(e) {
+      if (current()) {section="manage";draw();toast(ipcError(e),"err");}
+    }
   }
   function manage(host) {
     const controls=element("section","atelier-settings");
@@ -324,15 +344,7 @@ const AtelierGallery = (() => {
       section="hosting"; host.replaceChildren();
       child=window.AtelierHosts.open(host,{app:"atelier",walletId:snapshot.walletId,onClose:()=>{section="manage";draw();}});
     }));
-    controls.append(button(t("Engine log"),async()=>{
-      const ticket=++request;
-      try {
-        const lines=(await api.nodeLogs()).filter(l=>typeof l==="string" && l.includes("[nftwallet]"));
-        if(activeView !== "atelier" || request!==ticket || section!=="manage")return;
-        section="log";host.replaceChildren(button(t("Manage"),()=>{section="manage";draw();}),
-          element("h2","",t("Engine log")),element("pre","atelier-log",lines.slice(-200).reverse().join("\n") || t("No entries yet.")));
-      } catch(e) {toast(ipcError(e),"err");}
-    }));
+    controls.append(button(t("Engine log"),()=>showLog(false)));
     const version=element("p","atelier-caption");
     controls.append(version);
     api.appVersion().then(v=>{if(typeof v==="string" && version.isConnected)version.textContent="Pandamonium Desktop "+v;}).catch(()=>{});
@@ -346,7 +358,7 @@ const AtelierGallery = (() => {
       const [pieces,journal] = await Promise.all([api.nftList(),api.atelierStatus()]);
       if (epoch !== sequence || activeView !== "atelier") return;
       if (journal?.id !== next.walletId || pieces.some(c => c.wallet !== next.walletId)) throw Error(t("The node wallet changed. Review the action again."));
-      if (snapshot?.walletId !== next.walletId) { selected = null; plate = null; }
+      if (snapshot?.walletId !== next.walletId) { selected = null; plate = null; logLines=[]; if(section==="log")section="manage"; }
       snapshot = next; coins = pieces; mintState = journal;
       if (selected) selected = next.collections.concat(next.holdings).find(r => selected.id ? selected.id === r.id : selected.tokenid === r.tokenid);
 

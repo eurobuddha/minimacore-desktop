@@ -18,6 +18,7 @@
 "use strict";
 (function () {
   const Q = new URLSearchParams(location.search);
+  const atelierLog = ["12:00  Tidal Archive: numbered edition 1"];
   const now = Date.now();
   // the node's own format (Java Date.toString()), with a zone name JavaScript cannot parse: the shell must not need to
   const BLOCK_TIME = "Thu Jul 16 14:54:04 BST 2026";
@@ -411,6 +412,7 @@
         creatorpk:FAKE_PK("A1"),creatoraddr:ADDR,mine:true,mode:"embed",icon:window.previewAtelierPlates?.[i] || NFT_SVG
       })),holdings:[{tokenid:NFT_ZEBRA,name:"Zebra",icon:NFT_SVG,kind:"NFT",balance:"1"},
         {tokenid:FAKE_PK("02"),name:"Exhibition pass",kind:"Token",ticker:"PASS",balance:"45"}]}),
+    atelierEngineLog: async (wallet,clear) => {if(wallet!==FAKE_PK("A1")) throw Error("Wrong preview wallet");if(clear)atelierLog.length=0;return [...atelierLog];},
     atelierStatus: async () => ({id:FAKE_PK("A1"),collections:[],payments:[]}),
     atelierRecover: async () => ({}),
     atelierSurvey: async () => ({partial:false,coins:[{coinid:FAKE_PK("AA"),tokenid:NFT_COL,address:ADDR,

@@ -184,3 +184,38 @@ test("only the owning Salon identity can replace its two stable documents throug
     assert.equal(calls.filter(v=>v[0]==="PUT").length,3);
   }
 });
+
+test("a wallet hold between WebDAV preflight and upload stops the write; frozen profile controls never mutate",async()=>{
+  let blocked=false;
+  const calls=[];
+  const {svc}=fixture("held",async method=>{
+    calls.push(method);blocked=true;return response(404);
+  },{guardFor:app=>()=>{if (blocked && app==="atelier")throw Error("Atelier is frozen");}});
+  const p=await svc.save("atelier",dav);
+  await assert.rejects(svc.putFile("atelier",p.id,plate(1)),/frozen/);
+  assert.deepEqual(calls,["HEAD"]);
+  await assert.rejects(svc.save("atelier",{...p,name:"changed"}),/frozen/);
+  assert.throws(()=>svc.remove("atelier",p.id,p.revision),/frozen/);
+  assert.throws(()=>svc.setDefault("atelier",p.id),/frozen/);
+  assert.equal(svc.list("salon")[0].name,p.name);
+});
+
+test("hosting IPC's guard survives wallet replacement, respects sibling freezes and stops during the wallet hold",()=>{
+  const vm=require("node:vm");
+  const main=fs.readFileSync(path.join(__dirname,"../main/main.js"),"utf8");
+  const source=main.slice(main.indexOf("  guardFor(appId) {"),main.indexOf("  async nodeCmd(command) {",main.indexOf("  guardFor(appId) {")));
+  const context={requireRunning(){},hostingWalletGeneration:1,node:{},freeze:{isFrozen:app=>app==="salon"}};
+  const guard=vm.runInNewContext("({"+source+"}).guardFor",context),check=guard("atelier");
+  check();assert.throws(guard("salon"),/stopped/);
+  context.node.walletCheck={held:true};assert.throws(check,/wallet changed/);
+  context.node.walletCheck=null;context.node.replacingWallet=true;assert.throws(check,/wallet changed/);
+  context.node.replacingWallet=false;context.hostingWalletGeneration++;assert.throws(check,/wallet changed/);guard("atelier")();
+});
+
+test("saving a keyring-backed destination syncs the file before rename and its directory afterwards",{skip:process.platform==="win32"},async t=>{
+  const steps=[],sync=fs.fsyncSync,rename=fs.renameSync;
+  t.mock.method(fs,"fsyncSync",fd=>{steps.push(fs.fstatSync(fd).isDirectory()?"directory":"file");return sync(fd);});
+  t.mock.method(fs,"renameSync",(...args)=>{steps.push("rename");return rename(...args);});
+  await fixture("durable").svc.save("atelier",dav);
+  assert.deepEqual(steps,["file","rename","directory"]);
+});
