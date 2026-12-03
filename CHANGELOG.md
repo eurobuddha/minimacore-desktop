@@ -7,17 +7,13 @@ matching [GitHub Release](../../releases).
 
 ---
 
-## 0.20.56 · Salon tips, messages and recovery
+## 0.20.57 · Atelier and The Salon in miniMall
 
-Send MxUSD or MINIMA tips, exchange signed and encrypted on-chain messages, and back up Salon keys and hosting destinations through native file dialogs.
+Atelier and The Salon are now available in miniMall.
 
-## 0.20.55 · Salon profile editor and holdings
+Atelier lets you create signed collections, single NFTs and custom tokens. Edit your own images, make generative artwork, use FILTR and Photo Cartoon, inspect edition provenance, transfer editions and track airdrops. Studio remembers drafts per wallet.
 
-Edit the public page, attach media to posts and gallery items, and add holdings with proofs tied to the Salon identity. Visitors can verify a holding on their own node.
-
-## 0.20.54 · The Salon in miniMall
-
-Claim or adopt a Salon identity, publish its profile, discover other Salons and follow their posts. Pending identity mints and announcements survive a restart.
+The Salon lets artists publish a profile, share media, prove holdings and follow other artists. Send tips in MINIMA or MxUSD and exchange encrypted on-chain messages. Hosting destinations, profile backups and messaging-key recovery are available in Settings. Older relay-hosted profiles remain readable. Maxima-only media can be opened on a phone.
 
 ## 0.20.46 · NFTwallet collection minting and recovery
 

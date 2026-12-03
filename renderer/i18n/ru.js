@@ -7522,3 +7522,21 @@
   "A Salon operation is in progress. Wait for its result before stopping the node.": "Салон выполняет операцию. Дождитесь результата перед остановкой узла.",
   "Salon backup": "Резервная копия Салона"
 });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Blossom is ready": "Blossom готов",
+  "Check the current publication before changing its destination.": "Проверьте текущее состояние публикации перед сменой хостинга.",
+  "Confirming publication…": "Подтверждение публикации…",
+  "Host on this device · 24 MB": "Хранить здесь · 24 МБ",
+  "Host this Salon on this device?": "Разместить этот Салон на этом устройстве?",
+  "Invalid Salon contact.": "Недействительный контакт Салона.",
+  "Keets shares the profile and its media while this device is online. The total limit is 24 MB.": "Keets раздаёт профиль и его медиафайлы, пока устройство в сети. Общий лимит — 24 МБ.",
+  "Publication outcome unknown": "Результат публикации неизвестен",
+  "Publication rejected": "Публикация отклонена",
+  "Published": "Опубликовано",
+  "Retry publication": "Повторить публикацию",
+  "The Keets destination is saved. Check that the node and Keets are running.": "Место размещения Keets сохранено. Проверьте, запущены ли узел и Keets.",
+  "Unsupported Salon hosting shortcut.": "Этот способ быстрой настройки хостинга не поддерживается.",
+  "Use Blossom": "Использовать Blossom",
+  "View published page": "Посмотреть опубликованную страницу"
+}, { review: ["Blossom is ready", "Check the current publication before changing its destination.", "Confirming publication…", "Host this Salon on this device?", "Invalid Salon contact.", "Keets shares the profile and its media while this device is online. The total limit is 24 MB.", "Publication outcome unknown", "Publication rejected", "Published", "Retry publication", "The Keets destination is saved. Check that the node and Keets are running.", "Unsupported Salon hosting shortcut.", "Use Blossom", "View published page"] });

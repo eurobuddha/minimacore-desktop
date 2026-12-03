@@ -7500,3 +7500,21 @@
   "A Salon operation is in progress. Wait for its result before stopping the node.": "沙龙正在执行操作。请等待操作结果，再停止节点。",
   "Salon backup": "沙龙备份"
 });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Blossom is ready": "Blossom 已就绪",
+  "Check the current publication before changing its destination.": "请先检查当前发布状态，再更改托管位置。",
+  "Confirming publication…": "正在确认发布…",
+  "Host on this device · 24 MB": "在此设备上托管 · 24 MB",
+  "Host this Salon on this device?": "在此设备上托管这个沙龙？",
+  "Invalid Salon contact.": "沙龙联系人无效。",
+  "Keets shares the profile and its media while this device is online. The total limit is 24 MB.": "设备在线时，Keets 会共享资料及其媒体。总容量为 24 MB。",
+  "Publication outcome unknown": "发布结果未知",
+  "Publication rejected": "发布被拒绝",
+  "Published": "已发布",
+  "Retry publication": "重试发布",
+  "The Keets destination is saved. Check that the node and Keets are running.": "已保存 Keets 托管位置。请检查节点和 Keets 是否正在运行。",
+  "Unsupported Salon hosting shortcut.": "此沙龙不支持这种快速托管方式。",
+  "Use Blossom": "使用 Blossom",
+  "View published page": "查看已发布页面"
+}, { review: ["Blossom is ready", "Check the current publication before changing its destination.", "Confirming publication…", "Host this Salon on this device?", "Invalid Salon contact.", "Keets shares the profile and its media while this device is online. The total limit is 24 MB.", "Publication outcome unknown", "Publication rejected", "Published", "Retry publication", "The Keets destination is saved. Check that the node and Keets are running.", "Unsupported Salon hosting shortcut.", "Use Blossom", "View published page"] });
