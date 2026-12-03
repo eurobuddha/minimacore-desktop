@@ -139,7 +139,8 @@ async function boot() {
   if (walletFlavor?.id === "pandamonium") {
     TRAY_APPS.splice(TRAY_APPS.findIndex(a => a.id === "parlons"), 0,
       { id: "minimawallet", name: "minimaWallet", icon: "icons/minimawallet.png" },
-      { id: "nftwallet", name: "NFTwallet", icon: "icons/nftwallet.png" });
+      { id: "nftwallet", name: "NFTwallet", icon: "icons/nftwallet.png" },
+      { id: "atelier", name: "Atelier", icon: "icons/atelier.svg" });
   }
   initShell();
   // RULE 1, app-wide: anything rendered with a shortened identifier carries the COMPLETE value in
@@ -1148,7 +1149,7 @@ function shellMode(view) { const tab = TAB_OF[view] || ""; return { tab, mode: t
 function selectTab(view) {
   // Entropy holds a seed phrase: leaving it erases everything it holds, and a finished phrase is asked about first (then this runs again).
   if (activeView === "entropy" && view !== "entropy" && !entropyLeaving(() => selectTab(view))) return;
-  if (["minimawallet", "nftwallet"].includes(view) && !TRAY_APPS.some(a => a.id === view)) return;
+  if (["minimawallet", "nftwallet", "atelier"].includes(view) && !TRAY_APPS.some(a => a.id === view)) return;
   if (["minimawallet", "nftwallet"].includes(activeView) && view !== activeView) leaveCompanionWallet();
   if (view === "chat" && el("chatTab").hidden) return;
   // Auto-lock the Web Wallet when navigating away — never leave the seed in renderer memory on another tab.
@@ -1156,6 +1157,7 @@ function selectTab(view) {
   if (activeView === "backup" && view !== "backup") el("backupBody").innerHTML = "";   // a shown seed phrase or a typed password never outlives the screen
   if (activeView === "keyuses" && view !== "keyuses") keyUsesReset();                 // an audit's result is not kept after the screen is left (as the phone's)
   if (activeView === "node" && view !== "node") peerPoll = null;
+  if (activeView === "atelier" && view !== "atelier") AtelierGallery.leave();
   activeView = view;
   const { tab, mode } = shellMode(view);
   if (tab) { lastTabView = view; if (tab === "dexicon") dexView = view; else lastShellView = view; }
@@ -1663,6 +1665,7 @@ function renderActive() {
   else if (activeView === "send") renderSend();
   else if (activeView === "minimawallet") renderMinimaWallet();
   else if (activeView === "nftwallet") renderNftWallet();
+  else if (activeView === "atelier") AtelierGallery.open();
   else if (activeView === "webwallet") renderWebWallet();
   else if (activeView === "mail") renderMail();
   else if (activeView === "chat") renderChat();
@@ -4127,6 +4130,7 @@ let shopAdded = [];             // shops added in miniMall this session
 let shopCart = {};              // productId → qty
 let shopShipId = null;
 let shopFilter = "ALL";         // the Inbox's status chip
+let shopOpenNfts = false;
 let shopDraft = null;           // Studio: the shop being built
 let shopUpdateTimer = null;
 const SHOP = AppsAct.shop;
@@ -4145,6 +4149,12 @@ async function onShopUpdate() {
 }
 async function refreshShopBadge() {
   try { const n = await api.shopNewCount(); const b = el("shopBadge"); if (!b) return; if (n > 0) { b.textContent = n; b.hidden = false; } else b.hidden = true; paintTrayDot(); } catch (e) {}
+}
+function openAtelierShop() {
+  shopOpenNfts = !shopDraft;
+  if (shopDraft) shopDraft.tab = "nfts";
+  shopView = "studio"; shopNav = {};
+  selectTab("minimall");
 }
 function shopGo(view, nav) { shopView = view; shopNav = nav || {}; renderMiniMall(); }
 function shopPill(status) { const s = status === "INQUIRY" ? N_("ENQUIRY") : String(status || ""); return `<span class="mm-pill" style="background:${Object.hasOwn(SHOP_PILL, status) ? SHOP_PILL[status] : "#9A9AA8"}">${esc(t(s))}</span>`; }   // the state as the wire has it, said in the app's language (a state the catalog does not know is shown as it came)
@@ -4166,11 +4176,12 @@ async function renderMiniMall() {
   if (shopView === "studio") return renderShopStudio();
   if (shopView === "inbox") return renderShopInbox();
   // Pandamonium's launcher page (MallActivity): its own colours, not the three apps'
+  const mallApps = SHOP_APPS.concat(TRAY_APPS.some(a => a.id === "atelier") ? [["atelier","Atelier",th("Gallery"),"icons/atelier.svg"]] : []);
   host.innerHTML = `<div class="mall"><h1 class="mall__t">miniMall</h1><div class="mall__d">${th("Shop, create storefronts and manage orders.")}</div>
-    ${SHOP_APPS.map(([id, name, d]) => `<div class="mall__card" role="button" tabindex="0" data-mall="${id}"><img class="mall__ic" src="icons/minimall.png" alt="" />
+    ${mallApps.map(([id, name, d, icon]) => `<div class="mall__card" role="button" tabindex="0" data-mall="${id}"><img class="mall__ic" src="${icon || "icons/minimall.png"}" alt="" />
       <div class="mall__main"><div class="mall__n">${name}${id === "inbox" ? `<span class="tab-badge" id="mallNew" hidden></span>` : ""}</div><div class="mall__s">${d}</div></div><span class="mall__go" aria-hidden="true">›</span></div>`).join("")}</div>`;
   cardKeys(host);
-  host.querySelectorAll("[data-mall]").forEach(c => { c.onclick = () => { if (!running) { toast(t("Start the node first"), "warn"); return; } shopGo(c.dataset.mall); }; });
+  host.querySelectorAll("[data-mall]").forEach(c => { c.onclick = () => { if (!running) { toast(t("Start the node first"), "warn"); return; } if (c.dataset.mall === "atelier") selectTab("atelier"); else shopGo(c.dataset.mall); }; });
   api.shopNewCount().then(n => { const b = el("mallNew"); if (b && n > 0) { b.textContent = n; b.hidden = false; } }).catch(() => {});
 }
 
@@ -4594,8 +4605,8 @@ async function renderShopStudio() {
         <div class="mm-row__s">${tr("{products} products  ·  {currency}", { products: (s.products || []).length, currency: esc(SHOP.cur(s.currency)) })}</div></div>`).join("")
        || `<div class="mm-empty">${th("Sell regular goods you ship yourself, or NFTs from your wallet, delivered on-chain automatically.\n\nClick ＋ to build your first shop.")}</div>`}`,
     `<div class="mm-foot"><button class="mm-btn mm-btn--on mm-btn--cta" id="shopNew">${th("＋  New shop")}</button></div>`);
-  el("shopNew").onclick = () => { shopDraft = { shopName: "", about: "", currency: "Minima", vendorPublicId: shopIdentity ? shopIdentity.publicId : "", vendorAddress: shopIdentity ? shopIdentity.vendorAddress : "", shipping: SHOP.standardShipping(), products: [], nfts: {}, nftCols: {}, tab: "products", walletRead: false }; shopGo("studio"); shopLoadWallet(shopDraft); };
-  el("shopSub").querySelectorAll("[data-editshop]").forEach(b => { b.onclick = async () => { const m = await api.shopMyShops(); const s = m.find(x => x.shopId === b.dataset.editshop); if (!s) return; shopDraft = shopDraftOf(s); shopGo("studio"); shopLoadWallet(shopDraft); }; });
+  el("shopNew").onclick = () => { shopDraft = { shopName: "", about: "", currency: "Minima", vendorPublicId: shopIdentity ? shopIdentity.publicId : "", vendorAddress: shopIdentity ? shopIdentity.vendorAddress : "", shipping: SHOP.standardShipping(), products: [], nfts: {}, nftCols: {}, tab: shopOpenNfts ? "nfts" : "products", walletRead: false }; shopOpenNfts = false; shopGo("studio"); shopLoadWallet(shopDraft); };
+  el("shopSub").querySelectorAll("[data-editshop]").forEach(b => { b.onclick = async () => { const m = await api.shopMyShops(); const s = m.find(x => x.shopId === b.dataset.editshop); if (!s) return; shopDraft = shopDraftOf(s); if (shopOpenNfts) shopDraft.tab = "nfts"; shopOpenNfts = false; shopGo("studio"); shopLoadWallet(shopDraft); }; });
   el("sdImport").onclick = async () => {   // one of my own shops (made here or in the phone's Studio): kept whole, then edited like any other
     let cfg = null; try { cfg = await api.shopImport(); } catch (e) { toast(ipcError(e), "warn"); return; }
     const r = await SHOP.importOwn(api, cfg, shopIdentity && shopIdentity.publicId); if (r.cancelled) return;

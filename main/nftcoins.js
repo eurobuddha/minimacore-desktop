@@ -241,7 +241,8 @@ async function reconcile(state,persist) {
   for(const row of state.collections) {
     if(row.phase!=="BURY" || !row.burialInputs?.length)continue;
     if(row.burialInputs.every(id=>state.payments.some(p=>p.kind==="burial" && p.status==="confirmed" && p.inputs?.includes(id)))){
-      row.phase="BURIED";persist();
+      const block = Number((await recoveryRead("block"))?.block);
+      if (Number.isSafeInteger(block) && block > 0) {row.buriedat=block;row.phase="BURIED";persist();}
     }
   }
 }

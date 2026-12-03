@@ -404,7 +404,18 @@
     shopNftAuto: async (on) => ({ auto: on === undefined ? Q.get("auto") === "on" : !!on }), shopCsv: async () => ({ path: "/Users/preview/Documents/orders.csv", count: 3 }), shopNftNotSent: async () => ({ ok: true }), shopNftWasSent: async () => ({ ok: true }), shopNftRecordFirst: async () => ({ eligible: false }), shopNftSend: async () => ({ sent: true }),
     shopNftState: async (ref) => ({ auto: Q.get("auto") === "on", lines: ref !== "ORD-FAKE0004" ? [] : [{ key: "ORD-FAKE0004:" + NFT_ZEBRA, name: "Zebra (fake)", tokenid: NFT_ZEBRA, qty: 1, idx: 0, bundle: false,
       state: Q.get("nft") || "ready", txpowid: Q.get("nft") === "sent" ? FAKE_PK("7X") : "", coins: [], why: "" }] }),
-    nftList: async () => (Q.get("nfts") === "empty" ? [] : NFT_COINS),
+    flavor: async () => ({id: ["atelier","salon"].includes(Q.get("view")) ? "pandamonium" : "core"}),
+    atelierGallery: async () => ({walletId:FAKE_PK("A1"),collections:
+      ["Tidal Studies","Cut Paper","Seed Spiral","Primary Fields","Light Curves","Night Garden"].map((name,i)=>({
+        id:i+1,tokenid:i ? FAKE_PK("B"+i) : NFT_COL,name,description:"A study in pattern and colour.",phase:"DONE",size:10,
+        creatorpk:FAKE_PK("A1"),creatoraddr:ADDR,mine:true,mode:"embed",icon:window.previewAtelierPlates?.[i] || NFT_SVG
+      })),holdings:[{tokenid:NFT_ZEBRA,name:"Zebra",icon:NFT_SVG,kind:"NFT",balance:"1"},
+        {tokenid:FAKE_PK("02"),name:"Exhibition pass",kind:"Token",ticker:"PASS",balance:"45"}]}),
+    atelierStatus: async () => ({id:FAKE_PK("A1"),collections:[],payments:[]}),
+    atelierRecover: async () => ({}),
+    atelierSurvey: async () => ({partial:false,coins:[{coinid:FAKE_PK("AA"),tokenid:NFT_COL,address:ADDR,
+      collection:true,edition:"4",state:[{port:0,data:"4"}]}]}),
+    nftList: async () => (Q.get("nfts") === "empty" ? [] : NFT_COINS.map(c=>({...c,wallet:FAKE_PK("A1"),state:c.collection && window.previewAtelierPlates ? c.state.concat({port:1,data:"["+window.previewAtelierPlates[Number(c.edition)-1]+"]"}) : c.state}))),
     shopPlaceOrder: async () => ({ ref: "ORD-FAKE0003", payError: null }), shopRetryPay: async () => ({}), shopAdvance: async () => ({ ok: true }), shopVendorCheck: async () => ({ ok: true }), shopReply: async () => ({ ok: true }), shopSave: async (c) => c, shopExport: async () => "/Users/preview/Documents/preview.shop", shopImport: async () => MY_SHOP,
     // Vestr: ?vs=empty (no contract)
     vestrStatus: async () => ({ ready: true, block: 2428094 }), vestrList: async () => (Q.get("vs") === "empty" ? [] : VESTS),

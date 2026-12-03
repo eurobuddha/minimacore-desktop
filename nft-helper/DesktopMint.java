@@ -35,8 +35,23 @@ public final class DesktopMint {
     public static void main(String[] args) throws Exception {
         JSONObject in = new JSONObject(input.readLine());
         Context ctx = new Context(in);
-        NodeApi node = new NodeApi();
-        if (in.has("recover")) {
+        NodeApi node = new NodeApi(in.has("survey"));
+        if (in.has("survey")) {
+            String token = in.getString("survey");
+            if (!token.matches("0x[0-9a-fA-F]{64}")) throw new IllegalArgumentException("Invalid token ID");
+            MintEngine.tokenCoinsBounded(node, token, false, (coins, partial) -> {
+                JSONObject result = new JSONObject();
+                try {
+                    // The edition viewer has one copy of the token metadata already.
+                    for (int i = 0; i < coins.length(); i++) {
+                        JSONObject c = coins.optJSONObject(i);
+                        if (c != null) c.remove("token");
+                    }
+                    result.put("coins", coins); result.put("partial", partial);
+                } catch (JSONException e) { throw new IllegalStateException(e); }
+                send(message("survey", result));
+            }, error -> { throw new IllegalStateException(error); });
+        } else if (in.has("recover")) {
             JSONObject row = LocalStore.findById(ctx, in.getLong("recover"));
             if (row == null) throw new IllegalStateException("Unknown mint job");
             JSONObject block = call("cmd", "block");
@@ -81,7 +96,14 @@ final class NodeApi {
     static final String ERR_TOO_LONG = "Node reply too large";   // never sent over HTTP RPC: the paged sweep stays a fallback
     interface Cb { void onResult(JSONObject json); void onError(String message); }
     boolean isClosed() { return false; }
-    void cmd(String command, Cb cb) { cb.onResult(DesktopMint.call("cmd", command)); }
+    private final boolean survey;
+    NodeApi(boolean survey) { this.survey = survey; }
+    void cmd(String command, Cb cb) {
+        JSONObject reply = DesktopMint.call("cmd", command);
+        if (survey && command.startsWith("coins ") && (!reply.optBoolean("status") || reply.optJSONArray("response") == null))
+            cb.onError(reply.optString("error", "Coin survey unavailable"));
+        else cb.onResult(reply);
+    }
 }
 
 /* Integrated Atelier's LocalStore (apks/base @ 1c60c2593325f70cba5089e2ba430925d6ccca3c, sha256

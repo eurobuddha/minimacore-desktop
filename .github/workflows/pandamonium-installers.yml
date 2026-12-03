@@ -1,4 +1,4 @@
-name: Build Pandamonium Desktop 0.20.46 installers
+name: Build Pandamonium Desktop 0.20.50 installers
 on:
   push:
     branches: [build/pandamonium-0.20.07-installers]
@@ -76,7 +76,7 @@ jobs:
           const pkg = require('./package.json')
           const { builderConfig, jarProblem } = require('./scripts/build-flavor.cjs')
           const { J, cfg } = builderConfig(pkg, 'pandamonium')
-          assert.equal(pkg.version, '0.20.46')
+          assert.equal(pkg.version, '0.20.50')
           assert.equal(jarProblem(J.dir, J), '')
           cfg.extraMetadata.version = pkg.version
           for (const target of [cfg.win, cfg.linux]) {
@@ -86,14 +86,14 @@ jobs:
           fs.writeFileSync('pandamonium.builder.json', JSON.stringify(cfg))
           NODE
           echo '910c0a0348deceb0b6945b314a896eabea728f7902bda56101b1c96c5ff5a721  resources/classic-webwallet.jar' | sha256sum -c -
-          echo '94d64b7204239467082a10a2b6d8fe62b2eca8d9c2d4fcfcb56297f1ad6a97e4  resources/nftwallet.jar' | sha256sum -c -
+          echo '9b491f7794a6c70d6441b11be9f7a5419f9d0e4e0c76b4a2093a4be76536e0b2  resources/nftwallet.jar' | sha256sum -c -
       - name: Build native installer
         run: npx --no-install electron-builder --${{ matrix.platform }} --x64 --config pandamonium.builder.json --publish never
       - name: Install or extract the produced installer for verification
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.46-x64.exe'
+          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.50-x64.exe'
           $target = Join-Path $env:RUNNER_TEMP 'PandamoniumCheck'
           $setup = Start-Process -FilePath $installer -ArgumentList '/S',"/D=$target" -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
@@ -101,7 +101,7 @@ jobs:
       - name: Extract Linux AppImage
         if: runner.os == 'Linux'
         run: |
-          ./dist/PandamoniumDesktop-0.20.46-x64.AppImage --appimage-extract > /dev/null
+          ./dist/PandamoniumDesktop-0.20.50-x64.AppImage --appimage-extract > /dev/null
           echo "PACKAGED_APP=$PWD/squashfs-root" >> "$GITHUB_ENV"
       - name: Check installed identity, Java, wallets and native Keets
         run: |
@@ -116,7 +116,7 @@ jobs:
           const res = path.join(root, 'resources')
           const pkg = JSON.parse(asar.extractFile(path.join(res, 'app.asar'), 'package.json'))
           assert.equal(pkg.productName, 'Pandamonium Desktop')
-          assert.equal(pkg.version, '0.20.46')
+          assert.equal(pkg.version, '0.20.50')
           assert.equal(pkg.flavor, 'pandamonium')
           assert.equal(jarProblem(res, require('./package.json').flavors.pandamonium.jars), '')
           for (const jar of ['classic-webwallet.jar','nftwallet.jar']) {
@@ -130,6 +130,6 @@ jobs:
           NODE
       - uses: actions/upload-artifact@v4
         with:
-          name: PandamoniumDesktop-0.20.46-${{ matrix.platform }}-x64
-          path: dist/PandamoniumDesktop-0.20.46-x64.${{ matrix.extension }}
+          name: PandamoniumDesktop-0.20.50-${{ matrix.platform }}-x64
+          path: dist/PandamoniumDesktop-0.20.50-x64.${{ matrix.extension }}
           if-no-files-found: error

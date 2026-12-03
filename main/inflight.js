@@ -74,6 +74,13 @@ function inFlight(work, how, nowMs, t) {
   else if (fc && !fc.ready) { if (fc.hasStore) unread.push(t("Future Cash Next collects and sweeps (Future Cash Next has not started)")); }
   else if (fc && fc.posted > 0) busy.push(t("{n} Future Cash Next collects or sweeps are under way. {off} the app cannot follow them to their end, and a coin collected onto an at-risk address is not moved to your safe address.", { n: fc.posted, off: quit ? t("While the app is closed") : t("While the node is stopped") }));
 
+  if (work.nft === null) unread.push(t("NFTwallet could not be asked about its mints and transfers"));
+  if (work.nft) {
+    if (work.nft.mints) busy.push(t("Active collection mints: {n}",{n:work.nft.mints}));
+    if (work.nft.distributions) busy.push(t("Active distributions: {n}",{n:work.nft.distributions}));
+    if (work.nft.airdrops) busy.push(t("Active airdrops: {n}",{n:work.nft.airdrops}));
+  }
+
   // ---- miniMall: a payment at the node in this process (0.19.288): stopped now, whether it went through is not known ----
   if (work.shop > 0) busy.push(t("A miniMall payment is being sent to the node. Stopped now, it may or may not go through: wait for its answer, then look at the order."));
 

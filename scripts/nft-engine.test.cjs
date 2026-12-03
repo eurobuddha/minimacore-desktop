@@ -1320,3 +1320,41 @@ test("a fund- or key-moving command naming a parameter twice is refused for ever
 });
 
 test.after(() => fs.rmSync(DIR, { recursive: true, force: true }));
+
+test("Atelier can retry an explicitly oversized burial to the graveyard without state only with the creator key", async () => {
+  const n = makeNode(), grave = "0xABA005476D2B3CD7F251B9783E64C124C9670BB358695F04D91B2057BB64CB49";
+  const piece = {...sealed(8,1),token:{decimals:"0",script:script("url")},tokenamount:"1.000000"};
+  n.coins = [piece];
+  writeState([row({phase:"DONE"})]);
+  let posts = 0;
+  n.post = () => ++posts === 1 ? {status:false,error:"Size too large"} : {status:true,response:{txpowid:coin(11)}};
+  assert.deepEqual(await nftwallet.buryCollection(PK,TOKEN,[piece.coinid]),{submitted:1,total:1});
+  const rows = readState().payments;
+  assert.deepEqual(rows.map(r => [r.preserveState,r.status,r.txnDeleted]),[[true,"notsent",true],[false,"submitted",true]]);
+  const second = n.txns[rows[1].id];
+  assert.ok(second.some(c=>c.includes("address:"+grave) && c.includes("storestate:false")));
+  assert.ok(second.some(c=>c.endsWith("publickey:"+PK)));
+  assert.ok(!second.some(c=>c.startsWith("txnstate")));
+});
+
+test("an ambiguous burial receipt never authorizes a stripped retry", async () => {
+  const n = makeNode(), piece = {...sealed(9,1),token:{decimals:"0",script:script("url")}};
+  n.coins=[piece];writeState([row({phase:"DONE"})]);
+  n.post=()=>({status:false,pending:true,error:"Size too large"});
+  assert.deepEqual(await nftwallet.buryCollection(PK,TOKEN,[piece.coinid]),{submitted:0,total:1});
+  assert.deepEqual(readState().payments.map(r=>[r.preserveState,r.status]),[[true,"unknown"]]);
+});
+
+test("the collection viewer includes departed editions once and never signs", async () => {
+  const n=makeNode();
+  n.tip=259;
+  n.chain=[{...sealed(0x83,1),address:coin(0x99),created:1}];
+  const survey=await jobs.survey(PK,TOKEN);
+  assert.equal(survey.partial,false);
+  assert.deepEqual(survey.coins.map(c=>c.coinid),[coin(0x83)]);
+  assert.ok(n.sent.every(c=>c==="keys action:list" || c==="block" || c.startsWith("coins tokenid:")));
+  await assert.rejects(jobs.survey(PK,"invalid"),/token ID/);
+  const reply=n.reply;
+  n.reply=c=>c.startsWith("coins ") ? {status:false,error:"unavailable"} : reply(c);
+  assert.equal((await jobs.survey(PK,TOKEN)).partial,true);
+});

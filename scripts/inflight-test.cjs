@@ -70,7 +70,7 @@ test("Quit: asked when a user quits with work in flight; never asked for a syste
 
 test("wiring: one gather for Shutdown and Quit; the quit is asked before the node is stopped, and never for a system quit", () => {
   const main = read("main/main.js"), pre = read("main/preload.js"), app = read("renderer/app.js");
-  assert.match(main, /const inFlightWork = async \(\) => \{[\s\S]{0,600}await Promise\.all\(\[one\(\(\) => atomix\.activeWork\(\)\), one\(\(\) => pandapools\.activeWork\(\)\), one\(\(\) => dexWork\(\)\), one\(\(\) => fcWork\(\)\)\]\);/);   // side by side (0.19.321); Dexicon and Future Cash Next as main's own flows left them (0.19.417)
+  assert.match(main, /const inFlightWork = async \(\) => \{[\s\S]{0,600}await Promise\.all\(\[one\(\(\) => atomix\.activeWork\(\)\), one\(\(\) => pandapools\.activeWork\(\)\), one\(\(\) => dexWork\(\)\), one\(\(\) => fcWork\(\)\), flavor\.id === "pandamonium" \? one\(\(\) => require\("\.\/nftjobs"\)\.activeWork\(\)\) : undefined\]\);/);   // side by side (0.19.321); Dexicon and Future Cash Next as main's own flows left them (0.19.417)
   assert.equal((main.match(/inFlightWork/g) || []).length, 5, "defined once, used by mcd:inFlight (Shutdown), by before-quit (Quit), since 0.19.117 by the Freeze check of Dexicon (main/freeze.js) and since 0.19.268 by the guard of every node stop");
   assert.match(pre, /inFlight: \(how, action\) => ipcRenderer\.invoke\("mcd:inFlight", how, action\)/); assert.match(app, /api\.inFlight\("shutdown", action\)/);
   assert.ok(!/mcd:ppWork|mcd:dxWork/.test(main + pre), "the two reads the old Shutdown warning used are gone with it");
@@ -221,7 +221,7 @@ test("a miniMall payment being sent makes Quit and Shutdown ask, from the shop's
   const ts = require("typescript"), src = read("main/main.js"), sf = ts.createSourceFile("main.js", src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS); let decl = "";
   const walk = (n) => { if (ts.isVariableStatement(n) && n.declarationList.declarations.some(d => ts.isIdentifier(d.name) && /^(inFlightWork|dexWork|fcWork)$/.test(d.name.text))) decl += n.getText(sf) + "\n"; ts.forEachChild(n, walk); };   // 0.19.417: with the reads of an engine the app's own flow stopped
   walk(sf);
-  const gather = new Function("env", "with (env) { " + decl + "; return inFlightWork; }")({ restore: require("../main/restore.js"), megafile: { holdsEngines: () => false }, loopsPaused: () => false, config: { load: () => ({}) },
+  const gather = new Function("env", "with (env) { " + decl + "; return inFlightWork; }")({ flavor: { id:"minimacore" }, restore: require("../main/restore.js"), megafile: { holdsEngines: () => false }, loopsPaused: () => false, config: { load: () => ({}) },
     atomix: { activeWork: async () => IDLE.atomix }, pandapools: { activeWork: async () => [] }, dexicon: { activeWork: async () => IDLE.dexicon }, futurecash: { activeWork: () => ({ ready: true, posted: 0 }) },
     shop: { sendingCount: () => 1 } });
   assert.equal(inFlight(await gather(), "quit", NOW).any, true, "main.js asks the shop");
@@ -284,7 +284,7 @@ test("main's in-flight gather: a read that never answers is 'could not be checke
   const ts = require("typescript"), src = read("main/main.js"), sf = ts.createSourceFile("main.js", src, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS); let decl = "";
   const walk = (n) => { if (ts.isVariableStatement(n) && n.declarationList.declarations.some(d => ts.isIdentifier(d.name) && /^(inFlightWork|dexWork|fcWork)$/.test(d.name.text))) decl += n.getText(sf) + "\n"; ts.forEachChild(n, walk); };   // 0.19.417: with the reads of an engine the app's own flow stopped
   walk(sf);
-  const gather = new Function("env", "with (env) { " + decl.replace(/\b4000\b/, "40") + "; return inFlightWork; }")({ restore: require("../main/restore.js"), megafile: { holdsEngines: () => false }, loopsPaused: () => false, config: { load: () => ({}) },
+  const gather = new Function("env", "with (env) { " + decl.replace(/\b4000\b/, "40") + "; return inFlightWork; }")({ flavor: { id:"minimacore" }, restore: require("../main/restore.js"), megafile: { holdsEngines: () => false }, loopsPaused: () => false, config: { load: () => ({}) },
     atomix: { activeWork: () => new Promise(() => {}) }, pandapools: { activeWork: async () => [{ type: "ADD", ts: NOW - 60000 }] }, dexicon: { activeWork: async () => IDLE.dexicon },
     futurecash: { activeWork: () => ({ ready: true, posted: 0 }) }, shop: { sendingCount: () => 0 } });
   const w = await Promise.race([gather(), new Promise(r => setTimeout(() => r("timed out"), 1500))]);
@@ -321,7 +321,7 @@ test("the gather's per-read timers and the guard's 5 s bound are cleared once th
   walk(sf);
   const live = new Set(); let id = 0;
   const env = { setTimeout: (f, ms) => { const t = { id: ++id, unref() {} }; live.add(t.id); return t; }, clearTimeout: (t) => { if (t) live.delete(t.id); },
-    restore: require("../main/restore.js"), megafile: { holdsEngines: () => false }, loopsPaused: () => false, config: { load: () => ({}) },
+    flavor: { id:"minimacore" }, restore: require("../main/restore.js"), megafile: { holdsEngines: () => false }, loopsPaused: () => false, config: { load: () => ({}) },
     atomix: { activeWork: async () => IDLE.atomix }, pandapools: { activeWork: async () => { throw new Error("pools down"); } }, dexicon: { activeWork: async () => IDLE.dexicon },
     futurecash: { activeWork: () => { throw new Error("fc down"); } }, shop: { sendingCount: () => 0 } };
   const w = await new Function("env", "with (env) { " + decl + "; return inFlightWork; }")(env)();
@@ -330,4 +330,13 @@ test("the gather's per-read timers and the guard's 5 s bound are cleared once th
   const g = stopGuard({ running: () => true, gather: async () => IDLE, ask: async () => true, log() {} });
   await g.pass(); await decideQuit({ gather: async () => IDLE, log() {}, ask: async () => true });
   assert.equal(count(), before, "the guard's and the quit's 5 s bound are cleared");
+});
+
+test("both quit and shutdown report active Atelier mints, distributions and airdrops", () => {
+  for (const how of ["quit","shutdown"]) {
+    const warning = inFlight(With({nft:{mints:2,distributions:1,airdrops:3}}),how,NOW);
+    assert.ok(warning.any);
+    assert.deepEqual(warning.busy,["Active collection mints: 2","Active distributions: 1","Active airdrops: 3"]);
+    assert.ok(inFlight(With({nft:null}),how,NOW).unread.some(text=>text.includes("NFTwallet")));
+  }
 });
