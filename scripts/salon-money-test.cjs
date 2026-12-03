@@ -106,3 +106,15 @@ test("pending approvals and success without a receipt remain protected against d
     assert.equal(state.writes.length,1);
   }
 });
+
+test("a 44-place native balance funds a normal tip, while a one-unit shortfall cannot round up",async t=>{
+  const {state,api}=await fixture(t);
+  state.available="10."+"0".repeat(43)+"1";
+  assert.equal((await api.tipPreview(own,peerToken,MINIMA)).sendable,state.available);
+  assert.throws(()=>tipCommand(foreign,"0."+"0".repeat(20)+"1",MINIMA,"self",""));
+  await api.sendTip(own,peerToken,MINIMA,"1","normal");assert.equal(state.writes.length,1);
+  state.available="0."+"9".repeat(44);
+  await assert.rejects(api.sendTip(own,peerToken,MINIMA,"1","short"),/Insufficient/);assert.equal(state.writes.length,1);
+  state.walletCoins=[{coinid:token,address:receive,amount:"0."+"0".repeat(43)+"1",tokenid:MINIMA,state:{1:D.hex("@peer")}}];
+  assert.ok((await api.scan(own)).tips.some(row=>row.incoming && row.amount===state.walletCoins[0].amount));
+});

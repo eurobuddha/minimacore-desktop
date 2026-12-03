@@ -1,9 +1,12 @@
 "use strict";
+const {toUnits}=require("../sendpin");
 const {randomUUID,createHash}=require("node:crypto"),D=require("./domain"),crypto=require("../mailcrypto");
 const MINIMA="0x00",MXUSD="0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
 const GRAVE="0xABA005476D2B3CD7F251B9783E64C124C9670BB358695F04D91B2057BB64CB49";
 const decimal=x=>typeof x==="string" && /^\d{1,20}(?:\.\d{1,20})?$/.test(x);
+const ledgerAmount=x=>typeof x==="string" && /^\d{1,20}(?:\.\d{1,44})?$/.test(x);
 const addr=x=>typeof x==="string" && /^(?:0x(?:[a-f\d]{2}){1,40}|Mx[0-9A-Za-z]{20,120})$/i.test(x);
+// Saved tip fingerprints use the original 20-place representation of the entry.
 const units=x=>{const [whole,f=""]=x.split(".");return BigInt(whole+f.padEnd(20,"0"));};
 const label=token=>String(token).toLowerCase()===MXUSD.toLowerCase()?"MxUSD":"MINIMA";
 const currency=token=>typeof token==="string" && (token===MINIMA || token.toLowerCase()===MXUSD.toLowerCase());
@@ -41,7 +44,7 @@ function createMoney(core,{confirm,notify=()=>{}}){
   async function balance(token){
     if(!currency(token))throw Error("Invalid Salon currency.");
     const rows=await cmd("balance tokenid:"+token);
-    if(!Array.isArray(rows) || rows.length>1 || (rows.length && (!eq(rows[0].tokenid,token) || !decimal(rows[0].sendable))))throw Error("The available balance could not be read.");
+    if(!Array.isArray(rows) || rows.length>1 || (rows.length && (!eq(rows[0].tokenid,token) || !ledgerAmount(rows[0].sendable))))throw Error("The available balance could not be read.");
     return rows[0]?.sendable || "0";
   }
   async function tipPreview(w,token,c=MXUSD){await same(w);const r=await recipient(store.load(w),token,false);const have=await balance(c);await same(w);return {...r,currency:c,label:label(c),sendable:have};}
@@ -53,10 +56,10 @@ function createMoney(core,{confirm,notify=()=>{}}){
       const fingerprint=createHash("sha256").update(JSON.stringify([token.toLowerCase(),/^0x/i.test(r.address)?r.address.toLowerCase():r.address,units(amount).toString(),money,note])).digest("hex");
       if(a.tips.some(t=>t.fingerprint===fingerprint && ["unknown","posting","submitted"].includes(t.status)))throw Error("This tip may already have been sent. Check transaction history before retrying.");
       await cmd("checkaddress address:"+r.address);
-      const have=await balance(money);if(units(amount)>units(have))throw Error("Insufficient available balance.");
+      const have=await balance(money);if(toUnits(amount)>toUnits(have))throw Error("Insufficient available balance.");
       await confirmation(key,"Send this tip?",amount+" "+label(money)+"\n@"+r.handle+"\n"+r.address+"\n"+money+(note?"\n"+note:""));
       await authoritative(key,a);const current=await recipient(a,token,true);
-      if(current.address!==r.address || units(amount)>units(await balance(money)))throw Error("The recipient or available balance changed. Review this tip again.");
+      if(current.address!==r.address || toUnits(amount)>toUnits(await balance(money)))throw Error("The recipient or available balance changed. Review this tip again.");
       const row={id,fingerprint,at:now(),token,recipient:r.address,currency:money,amount,note,status:"posting"};
       a.tips.push(row);await persist(key,a);let reply;try{reply=await run(command);}catch{}
       row.status=outcome(reply);if(D.TOKEN(reply?.response?.txpowid))row.txpowid=reply.response.txpowid;await persist(key,a);
@@ -70,7 +73,7 @@ function createMoney(core,{confirm,notify=()=>{}}){
       const coins=await cmd("coins address:"+row.recipient+" order:desc depth:200");
       if(!Array.isArray(coins))throw Error("The receipt scan could not be read.");
       const c=coins.find(c=>D.TOKEN(c.coinid)&&eq(c.tokenid,row.currency)&&D.unhex(D.state(c,3))===row.id&&
-        decimal(c.tokenid===MINIMA?c.amount:c.tokenamount)&&units(c.tokenid===MINIMA?c.amount:c.tokenamount)===units(row.amount));
+        ledgerAmount(c.tokenid===MINIMA?c.amount:c.tokenamount)&&toUnits(c.tokenid===MINIMA?c.amount:c.tokenamount)===toUnits(row.amount));
       if(c){row.status="confirmed";row.coinid=c.coinid;await persist(key,a);}
       return {status:row.status,confirmed:!!c};
     },w);
@@ -147,7 +150,7 @@ function createMoney(core,{confirm,notify=()=>{}}){
       }
       if(seen.has(coin.coinid))continue;
       const from=D.unhex(D.state(coin,1));if(!/^@[a-z0-9][a-z0-9-]{0,39}$/.test(from) || !currency(coin.tokenid))continue;
-      const amount=coin.tokenid===MINIMA?coin.amount:coin.tokenamount;if(!decimal(amount)||units(amount)<=0n)continue;
+      const amount=coin.tokenid===MINIMA?coin.amount:coin.tokenamount;if(!ledgerAmount(amount)||toUnits(amount)<=0n)continue;
       seen.add(coin.coinid);a.tips.push({id:coin.coinid,incoming:true,from,amount,currency:coin.tokenid,note:D.unhex(D.state(coin,2)),status:"received",at:now()});changed=true;
       if(a.baselined)notices.push(["New Salon tip",amount+" "+label(coin.tokenid)+" · "+from]);
     }
