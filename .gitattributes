@@ -26,3 +26,6 @@ renderer/atelier/ort.wasm.min.js -text
 renderer/atelier/ort-wasm-simd-threaded.mjs -text -whitespace
 renderer/atelier/ort-wasm-simd-threaded.wasm -text
 renderer/atelier/facepaint.onnx -text
+
+# Salon refuses a public page that differs from its Android source digest.
+main/salon/public-page.html -text

@@ -16,6 +16,20 @@ DMG="${1:-dist/minimaCore-$VER-arm64.dmg}"   # a flavour names its own DMG and .
 [ -f "$DMG" ] || { echo "no $DMG — build first (npm run dist:mac:signed)"; exit 1; }
 APP="${2:-$(ls -d dist/mac*/*.app 2>/dev/null | head -1)}"
 [ -n "$APP" ] || { echo "no .app under dist/ — build first"; exit 1; }
+# For Pandamonium, check the signed installer contents. A same-version bundle left in dist/ is insufficient.
+if [ "$(basename "$APP")" = "Pandamonium Desktop.app" ]; then
+  mount_dir="$(mktemp -d)"
+  attached=0
+  cleanup_mount() {
+    if [ "$attached" = 1 ]; then hdiutil detach "$mount_dir"; fi
+    rmdir "$mount_dir" 2>/dev/null || true
+  }
+  trap cleanup_mount EXIT
+  hdiutil attach "$DMG" -mountpoint "$mount_dir" -readonly -nobrowse -noautoopen >/dev/null
+  attached=1
+  APP="$mount_dir/Pandamonium Desktop.app"
+  node scripts/verify-pandamonium-package.cjs "$APP/Contents/Resources"
+fi
 APPVER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist" 2>/dev/null || echo '?')"
 [ "$APPVER" = "$VER" ] || {
   echo "FAIL: $APP is version $APPVER but package.json is $VER — a stale bundle from an earlier build."
@@ -27,8 +41,10 @@ INFO=$(codesign -dv --verbose=2 "$APP" 2>&1 || true)
 echo "$INFO" | grep -E 'Authority=Developer ID Application|TeamIdentifier|Timestamp|flags=' || true
 echo "$INFO" | grep -q 'Authority=Developer ID Application' || { echo "FAIL: not signed with a Developer ID Application certificate"; exit 1; }
 echo "$INFO" | grep -q 'flags=.*runtime' || { echo "FAIL: hardened runtime not enabled"; exit 1; }
-codesign --verify --deep --strict --verbose=1 "$APP" && echo "ok: codesign strict deep verify"
-xcrun stapler validate "$APP" > /dev/null && echo "ok: notarization ticket stapled to the app"
+codesign --verify --deep --strict --verbose=1 "$APP"
+echo "ok: codesign strict deep verify"
+xcrun stapler validate "$APP" > /dev/null
+echo "ok: notarization ticket stapled to the app"
 ASSESS=$(spctl --assess --type execute --verbose=2 "$APP" 2>&1 || true)
 echo "$ASSESS" | grep -q 'accepted' || { echo "FAIL: Gatekeeper rejects the app: $ASSESS"; exit 1; }
 echo "$ASSESS" | grep -q 'Notarized Developer ID' || { echo "FAIL: Gatekeeper does not see a notarized Developer ID app: $ASSESS"; exit 1; }
@@ -37,7 +53,8 @@ echo "ok: spctl accepts the app (Notarized Developer ID)"
 echo "== dmg: $DMG"
 DINFO=$(codesign -dv --verbose=2 "$DMG" 2>&1 || true)
 echo "$DINFO" | grep -q 'Authority=Developer ID Application' || { echo "FAIL: dmg container not signed with Developer ID Application"; exit 1; }
-codesign --verify --strict "$DMG" && echo "ok: dmg container signature verified"
+codesign --verify --strict "$DMG"
+echo "ok: dmg container signature verified"
 xcrun stapler validate "$DMG" > /dev/null && echo "ok: notarization ticket stapled to the dmg" \
   || { echo "FAIL: no ticket stapled to the dmg — run scripts/notarize-dmg.sh"; exit 1; }
 DASSESS=$(spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG" 2>&1 || true)
