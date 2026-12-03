@@ -6985,3 +6985,63 @@
   "Could not read the chain tip. Nothing was minted again.",
   "Could not verify the reserved coin. The edition is still reserved."
 ] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "No matching items.": "没有匹配的项目。",
+  "NFT transfer": "转移 NFT",
+  "List in my shop": "在我的商店上架",
+  "No entries yet.": "暂无记录。",
+  "Some tokens could not be checked.": "部分代币未能核实。",
+  "The node wallet changed. Review the action again.": "节点钱包已切换。请重新核对操作。",
+  "Active collection mints: {n}": "正在铸造的藏集：{n}",
+  "Active distributions: {n}": "正在进行的分发：{n}",
+  "Active airdrops: {n}": "正在进行的空投：{n}",
+  "Copy artwork": "复制作品",
+  "Save artwork": "保存作品",
+  "Atelier is frozen.": "Atelier 已冻结。",
+  "Atelier is still minting or sending NFTs. It can be frozen once they settle.": "Atelier 正在铸造或发送 NFT。请等交易确认后再冻结。",
+  "Only the creator can bury this edition without its state.": "只有创作者可以销毁这个无法保留状态的版次。",
+  "Could not read the artwork.": "无法读取作品。",
+  "Gallery": "画廊",
+  "Scan wallet": "扫描钱包",
+  "Engine log": "引擎日志",
+  "Collection name": "藏集名称",
+  "Mine": "我的",
+  "Collections": "合集",
+  "Creator key": "创作者密钥",
+  "Creator address": "创作者地址",
+  "Web validation URL": "网页验证 URL",
+  "External URL": "外部 URL",
+  "Recovery": "恢复"
+}, { review: ["No matching items.", "NFT transfer", "List in my shop", "No entries yet.", "Some tokens could not be checked.", "The node wallet changed. Review the action again.", "Active collection mints: {n}", "Active distributions: {n}", "Active airdrops: {n}", "Copy artwork", "Save artwork", "Atelier is frozen.", "Atelier is still minting or sending NFTs. It can be frozen once they settle.", "Only the creator can bury this edition without its state.", "Could not read the artwork.", "Gallery", "Collection name", "Web validation URL", "External URL", "Recovery"] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Some editions could not be checked.": "部分版次无法核实。"
+}, { review: ["Some editions could not be checked."] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Previous": "上一个",
+  "Scan complete": "扫描完成",
+  "Manage destinations": "管理存储位置",
+  "Airdrop": "空投",
+  "Manage": "管理",
+  "Studio": "工作室"
+}, { review: ["Previous", "Scan complete"] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Coin has left the wallet.": "该币已转出钱包。"
+}, { review: ["Coin has left the wallet."] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "View artwork": "查看作品",
+  "Editions": "版数",
+  "Creating": "创建",
+  "Moving": "转移",
+  "Splitting": "拆分",
+  "Numbering editions": "盖印",
+  "Paused": "已暂停",
+  "Awaiting artwork": "需要图像",
+  "Damaged": "已损坏",
+  "Burial in progress": "销毁中",
+  "Buried": "已销毁"
+}, { review: ["View artwork", "Creating", "Moving", "Splitting", "Numbering editions", "Paused", "Awaiting artwork", "Damaged", "Burial in progress", "Buried"] });

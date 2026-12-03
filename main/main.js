@@ -445,8 +445,8 @@ const inFlightWork = async () => {
   // the reads run side by side, each under its own bound (0.19.321): in sequence under the guard's one 5 s bound, one slow read
   // lost the others' answers and everything read as "could not be checked"; one that does not answer in 4 s is that one alone
   const one = (f) => new Promise(r => { const t = setTimeout(() => r(null), 4000); if (t.unref) t.unref(); const done = (v) => { clearTimeout(t); r(v); }; Promise.resolve().then(f).then(done, () => done(null)); });   // no timer left once it answers (0.19.334)
-  const [ax, pools, dex, fc] = await Promise.all([one(() => atomix.activeWork()), one(() => pandapools.activeWork()), one(() => dexWork()), one(() => fcWork())]);
-  return { atomix: ax, pools, dexicon: dex,
+  const [ax, pools, dex, fc, nft] = await Promise.all([one(() => atomix.activeWork()), one(() => pandapools.activeWork()), one(() => dexWork()), one(() => fcWork()), flavor.id === "pandamonium" ? one(() => require("./nftjobs").activeWork()) : undefined]);
+  return { atomix: ax, pools, dexicon: dex, nft,
     futurecash: fc, shop: shop.sendingCount() };   // shop: miniMall payments at the node (0.19.288)
 };
 // Every node stop or restart goes through mayStop (main/inflight.js stopGuard, 0.19.268): with work in flight, only after the
@@ -495,6 +495,7 @@ const freeze = require("./freeze").create({
     futurecash: { start: whenRunning(() => futurecash.start()), stop: () => futurecash.stop(), blockers: async () => require("./freeze").futurecashBlockers(await Promise.resolve().then(fcWork).catch(() => null)) },
     chat: { start: whenRunning(() => { if (node.keetsEnabled()) chat.startLoop(); }), stop: () => chat.stopLoop() },
     // NFTwallet: frozen, its mint engine does not tick (the timer below); never while a mint, a transfer or a distribution is under way
+    atelier: { blockers: async () => require("./freeze").nftwalletBlockers(await require("./nftjobs").activeWork().catch(() => null)) },
     nftwallet: { blockers: async () => require("./freeze").nftwalletBlockers(await require("./nftjobs").activeWork().catch(() => null)) },
     // The hold a wallet replacement uses; by the time start runs it is no longer in the frozen list. gate: before what is
     // in flight is read, nothing new can start (AtomiX and PandaPools held with their engines up; the Exchange takes no new command).
@@ -928,7 +929,12 @@ shopDeliver.setDeps({ send: (...a) => shop.sendPayment(...a), validAddress: (a) 
   cmd: (c) => webwallet.checkedCommand(c), myId: async () => { await shop.init(); return (shop.myIdentity() || {}).publicId || ""; },
   list: () => require("./nftwallet").list(), transfer: (c, to, id) => require("./nftwallet").transfer(c, to, id), identity: () => require("./nftjobs").identity(),
   changed: () => { if (win && !win.isDestroyed()) win.webContents.send("mcd:shop"); }, log: (m) => node.log("[app] " + m), nftFrozen: () => freeze.isFrozen("nftwallet") });
-require("./nftwallet").setFrozenCheck(() => freeze.isFrozen("nftwallet"));
+const nftCaller = new (require("node:async_hooks").AsyncLocalStorage)();
+function nftCallerFrozen() {
+  const caller = nftCaller.getStore();
+  return caller === "engine" ? freeze.isFrozen("atelier") && freeze.isFrozen("nftwallet") : freeze.isFrozen(caller || "nftwallet");
+}
+require("./nftwallet").setFrozenCheck(nftCallerFrozen);
 // Every new block, as the phone Inbox checks each block (0.20.42): on a quiet chain a scan changes nothing and emits no "update", so an order
 // still settling, or a sent coin waiting to leave the wallet, was never looked at again. Debounced; the sweep itself never runs twice at once.
 // 0.20.43: an NFTwallet freeze holds StateNFT pieces only (shopDeliver nftFrozen, and main/nftwallet.js move itself); plain NFTs go on
@@ -1174,8 +1180,37 @@ node.on("status", (s) => { if (s.state === "running") { vestrStarted = true; fre
 
 // Classic Web Wallet. Only public reads and signed transactions reach the node.
 const nftJobs = require("./nftjobs");
+for (const [operation, fn] of Object.entries({
+  artwork: async (action,name,data) => {
+    if (!["save","copy"].includes(action) || !(data instanceof Uint8Array) || data.length < 24 || data.length > 32*1024*1024) throw Error("Could not read the artwork.");
+    const buffer=Buffer.from(data.buffer,data.byteOffset,data.byteLength);
+    if (buffer.readUInt32BE(0)!==0x89504e47 || buffer.readUInt32BE(4)!==0x0d0a1a0a || buffer.readUInt32BE(16)>4096 || buffer.readUInt32BE(20)>4096) throw Error("Could not read the artwork.");
+    const image=nativeImage.createFromBuffer(buffer);
+    if (image.isEmpty()) throw Error("Could not read the artwork.");
+    if (action==="copy") {clipboard.writeImage(image);return true;}
+    const target=await dialog.showSaveDialog(win,{defaultPath:require("./chatfiles").safeName(name)+".png",filters:[{name:"PNG",extensions:["png"]}]});
+    if(target.canceled || !target.filePath) return false;
+    await fs.promises.writeFile(target.filePath,image.toPNG());return true;
+  },
+  gallery: require("./atelier").gallery,
+  survey: require("./atelier").survey,
+  departure: require("./atelier").departure,
+  status: nftJobs.status,
+  recover: nftJobs.recover,
+  bury: require("./nftwallet").buryCollection,
+  transfer: require("./nftwallet").transfer
+})) {
+  ipcMain.handle("mcd:atelier:" + operation, (event, ...args) => {
+    if (flavor.id !== "pandamonium" || !win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
+      throw Error("Atelier requires the Pandamonium window.");
+    }
+    requireRunning();
+    if (freeze.isFrozen("atelier")) throw Error("Atelier is frozen.");
+    return nftCaller.run("atelier",fn,...args);
+  });
+}
 if (flavor.id === "pandamonium") {
-  const timer = setInterval(() => { if (node.state === "running" && !freeze.isFrozen("nftwallet") && !node.walletCheck?.held) nftJobs.tick().catch(e => console.warn("NFTwallet:", e.message)); }, 15000);
+  const timer = setInterval(() => { if (node.state === "running" && (!freeze.isFrozen("nftwallet") || !freeze.isFrozen("atelier")) && !node.walletCheck?.held) nftCaller.run("engine", () => nftJobs.tick()).catch(e => console.warn("NFTwallet:", e.message)); }, 15000);
   timer.unref();
 }
 for (const operation of ["status", "mint", "recover"]) {

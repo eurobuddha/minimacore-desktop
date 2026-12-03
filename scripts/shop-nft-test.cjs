@@ -682,7 +682,8 @@ test("screens: Pays in is on a shop's first Studio screen (and its last); the St
   // 0.20.43 (audit): changed on purpose. miniMall frozen stops every delivery here; an NFTwallet freeze stops StateNFT pieces only,
   // inside main/nftwallet.js move itself (a plain NFT is shop.sendPayment, never the mint engine)
   assert.match(mainJs, /mcd:shopNftSend", \(_e, ref, key\) => \{ requireRunning\(\); if \(freeze\.isFrozen\("minimall"\) \|\| node\.walletCheck\?\.held\)/, "no delivery with the node down or miniMall frozen");
-  assert.match(mainJs, /require\("\.\/nftwallet"\)\.setFrozenCheck\(\(\) => freeze\.isFrozen\("nftwallet"\)\)/, "an NFTwallet freeze is a barrier inside move");
+  assert.ok(mainJs.includes('freeze.isFrozen(caller || "nftwallet")') && mainJs.includes('nftCaller.run("atelier",fn'), "background delivery uses NFTwallet; Atelier checks its own freeze");
+  assert.match(mainJs, /require\("\.\/nftwallet"\)\.setFrozenCheck\(nftCallerFrozen\)/, "an NFTwallet freeze is a barrier inside move");
 });
 
 // ---- review of d7f6c1f (0.20.42): findings 1, 2 and 3 ----

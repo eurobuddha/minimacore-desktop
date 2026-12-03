@@ -17,7 +17,7 @@ const here = __dirname, renderer = path.join(here, "..", "..", "renderer");
 let html = fs.readFileSync(path.join(renderer, "index.html"), "utf8");
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*/, "")
   .replace("<head>", `<head>\n  <base href="${pathToFileURL(renderer + path.sep)}" />`)
-  .replace('<script src="i18n.js">', `<script>window.__MAIL_WORDS = ${JSON.stringify(fs.readFileSync(path.join(here, "..", "..", "main", "mail-address-words.txt"), "utf8").trim().split(/\r?\n/))};</script>\n  <script src="${pathToFileURL(path.join(here, "stub.js"))}"></script>\n  <script src="i18n.js">`);
+  .replace('<script src="i18n.js">', `<script>window.__MAIL_WORDS = ${JSON.stringify(fs.readFileSync(path.join(here, "..", "..", "main", "mail-address-words.txt"), "utf8").trim().split(/\r?\n/))};</script>\n  <script src="${pathToFileURL(path.join(here, "atelier-plates.js"))}"></script><script src="${pathToFileURL(path.join(here, "stub.js"))}"></script>\n  <script src="i18n.js">`);
 const out = path.join(here, "preview.html");
 fs.writeFileSync(out, html);
 console.log("wrote " + out);

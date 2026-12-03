@@ -487,23 +487,32 @@ async function engineCommand(command) {
   }
   return {status:false,error:said,...(command.startsWith("tokencreate ") ? {refused:true} : {})};
 }
-function tickJava(state,persist,id,recover) {
+async function survey(id,tokenid) {
+  if (!HEX.test(tokenid || "")) throw Error("Invalid token ID");
+  await assertIdentity(id);
+  return tickJava({collections:[],pending:{},creates:{}},null,id,undefined,tokenid);
+}
+function tickJava(state,persist,id,recover,surveyToken) {
   let openTxn = "", posted = false, posts = 0;
   const resources=app.isPackaged ? process.resourcesPath : path.join(__dirname,"../resources");
   const child=spawn(require("./node-manager").javaPath(),["-Xmx128m","-cp",path.join(resources,"nftwallet.jar"),"com.eurobuddha.nftwallet.DesktopMint"],
     {windowsHide:true,env:require("./keymode").childEnv(process.env),stdio:["pipe","pipe","ignore"]});
   return new Promise((resolve,reject)=>{
-    let done=false;
+    let done=false, surveyed;
     const timeout=setTimeout(()=>{ if (openTxn) log("mint worker stopped after " + workerTimeout / 1000 + " s with transaction " + openTxn + " open (" + (posted ? "its txnpost was sent: the chain decides" : "never posted") + ")"); child.kill(); },workerTimeout);
     const abort=e=>{child.kill();reject(e);};
     child.on("error",abort);child.stdin.on("error",abort);
-    child.on("close",code=>{clearTimeout(timeout);if (code===0 && done) resolve(); else reject(Error("NFT mint worker stopped."));});
-    child.stdin.write(JSON.stringify({collections:state.collections,pending:state.pending,creates:state.creates,...(recover===undefined ? {} : {recover})})+"\n");
+    child.on("close",code=>{clearTimeout(timeout);if (code===0 && done && (!surveyToken || surveyed)) resolve(surveyed); else reject(Error("NFT mint worker stopped."));});
+    child.stdin.write(JSON.stringify({collections:state.collections,pending:state.pending,creates:state.creates,survey:surveyToken,...(recover===undefined ? {} : {recover})})+"\n");
     const lines=readline.createInterface({input:child.stdout});
     lines.on("line",async line=>{
       try {
         const event=JSON.parse(line);
         if (event.op==="done") { done=true;child.stdin.end();return; }
+        if (surveyToken && event.op==="survey" && Array.isArray(event.payload?.coins)) {surveyed=event.payload;return;}
+        if (surveyToken && !(event.op==="cmd" && (event.payload === "block" || new RegExp("^coins tokenid:" + surveyToken + " coinage:[0-9]+ depth:[0-9]+$").test(event.payload)))) {
+          throw Error("Unexpected collection survey request.");
+        }
         if (event.op==="log") { log(String(event.payload));return; }
         if (event.op==="save") {
           const p=event.payload;
@@ -614,7 +623,7 @@ async function activeWork() {
     return out;
   });
 }
-module.exports={status,mint,tick,withWallet,identity,assertIdentity,recover,cleanBuilt,txnGone,activeWork,setValidationUploader,setFrozenCheck,assertNotFrozen,frozen:()=>frozen(),
+module.exports={survey,nextJobId,status,mint,tick,withWallet,identity,assertIdentity,recover,cleanBuilt,txnGone,activeWork,setValidationUploader,setFrozenCheck,assertNotFrozen,frozen:()=>frozen(),
   _txpowRefusal:txpowRefusal,_TXPOW_OVERHEAD:TXPOW_OVERHEAD,_androidJson:androidJson,_nodeLen:nodeLen,_collectionMeta:collectionMeta,_jointGate:jointGate,_checkTokencreate:checkTokencreate,
   _setWorkerTimeout:(ms)=>{ workerTimeout=ms; }};
 // Only custom spends made by NFTwallet have a node transaction to delete. Legacy Token/NFT mint
@@ -702,6 +711,26 @@ async function recover(id, jobId, action, opts = {}) {
       row.createchoice=opts.tokenid;   // the engine binds it on its next tick (LocalStore.chooseCreate); nothing is minted
     } else if (action==="remint" && row.phase==="CREATE" && !row.tokenid && Number(row.postedat)>0 && createInputs(row).length) {
       await remint(state,persist,row,wallet);
+    } else if (action==="checkDone" && row.phase==="DONE") {
+      // Gallery detail rechecks old false-DONE records. Only a wallet with the creation key, a
+      // complete supply on chain and an actual blank can restart its own collection.
+      if (row.created === 0 || !HEX.test(row.tokenid) || !HEX.test(row.creatorpk) ||
+          !Number.isSafeInteger(row.size) || row.size < 1 || row.size > 20) return;
+      if (!await require("./webwallet").nodeHasPubkey(row.creatorpk)) return;
+      const holdings = await checkedCommand("coins relevant:true own:true checkmempool:true coinage:3 simplestate:false tokenid:" + row.tokenid);
+      if (!Array.isArray(holdings) || !holdings.length || holdings.length > row.size) return;
+      let units = 0, blank = false;
+      const ids = new Set();
+      for (const c of holdings) {
+        if (!HEX.test(c?.coinid || "") || ids.has(c.coinid) || c.tokenid !== row.tokenid ||
+            !/^[1-9][0-9]?(?:\.0+)?$/.test(String(c.tokenamount)) || !Array.isArray(c.state)) return;
+        ids.add(c.coinid); units += Number(c.tokenamount);
+        if (c.state.some(entry=>Number(entry.port)===0 && String(entry.data)==="0")) blank = true;
+      }
+      if (units !== row.size || !blank) return;
+      await assertIdentity(wallet);
+      await tickJava(state,persist,wallet,row.id);
+      lastTick = ""; return;
     } else if (action==="recover" && row.phase==="DONE") {
       throw Error("This collection is finished: there is nothing to recover.");
     } else if (action==="release" && ["STAMP","NEEDIMAGES"].includes(row.phase)) {

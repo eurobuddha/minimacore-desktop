@@ -7007,3 +7007,63 @@
   "Could not read the chain tip. Nothing was minted again.",
   "Could not verify the reserved coin. The edition is still reserved."
 ] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "No matching items.": "Відповідних елементів немає.",
+  "NFT transfer": "Передавання NFT",
+  "List in my shop": "Виставити у моїй крамниці",
+  "No entries yet.": "Записів поки немає.",
+  "Some tokens could not be checked.": "Деякі токени не вдалося перевірити.",
+  "The node wallet changed. Review the action again.": "Гаманець вузла змінився. Перевірте дію ще раз.",
+  "Active collection mints: {n}": "Колекцій у процесі випуску: {n}",
+  "Active distributions: {n}": "Активних розподілів: {n}",
+  "Active airdrops: {n}": "Активних роздач: {n}",
+  "Copy artwork": "Скопіювати роботу",
+  "Save artwork": "Зберегти роботу",
+  "Atelier is frozen.": "Atelier призупинено.",
+  "Atelier is still minting or sending NFTs. It can be frozen once they settle.": "Atelier випускає або надсилає NFT. Призупинення доступне після підтвердження.",
+  "Only the creator can bury this edition without its state.": "Лише автор може спалити цей примірник без збереження стану.",
+  "Could not read the artwork.": "Не вдалося прочитати зображення.",
+  "Gallery": "Галерея",
+  "Scan wallet": "Сканувати гаманець",
+  "Engine log": "Журнал рушія",
+  "Collection name": "Назва колекції",
+  "Mine": "Мої",
+  "Collections": "Колекції",
+  "Creator key": "Ключ автора",
+  "Creator address": "Адреса автора",
+  "Web validation URL": "URL вебперевірки",
+  "External URL": "Зовнішній URL",
+  "Recovery": "Відновлення"
+}, { review: ["No matching items.", "NFT transfer", "List in my shop", "No entries yet.", "Some tokens could not be checked.", "The node wallet changed. Review the action again.", "Active collection mints: {n}", "Active distributions: {n}", "Active airdrops: {n}", "Copy artwork", "Save artwork", "Atelier is frozen.", "Atelier is still minting or sending NFTs. It can be frozen once they settle.", "Only the creator can bury this edition without its state.", "Could not read the artwork.", "Gallery", "Collection name", "Web validation URL", "External URL", "Recovery"] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Some editions could not be checked.": "Деякі примірники не вдалося перевірити."
+}, { review: ["Some editions could not be checked."] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Previous": "Назад",
+  "Scan complete": "Перевірку завершено",
+  "Manage destinations": "Керувати місцями зберігання",
+  "Airdrop": "Роздача",
+  "Manage": "Керування",
+  "Studio": "Студія"
+}, { review: ["Previous", "Scan complete"] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Coin has left the wallet.": "Монета залишила гаманець."
+}, { review: ["Coin has left the wallet."] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "View artwork": "Переглянути роботу",
+  "Editions": "Примірники",
+  "Creating": "Створення",
+  "Moving": "Переміщення",
+  "Splitting": "Поділ",
+  "Numbering editions": "Нумерація",
+  "Paused": "Призупинено",
+  "Awaiting artwork": "Потрібні зображення",
+  "Damaged": "Пошкоджено",
+  "Burial in progress": "Спалюється",
+  "Buried": "Спалено"
+}, { review: ["View artwork", "Creating", "Moving", "Splitting", "Numbering editions", "Paused", "Awaiting artwork", "Damaged", "Burial in progress", "Buried"] });

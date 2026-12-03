@@ -322,6 +322,31 @@ async function nftImage(file, limit) {
 function nftField(label,id,attrs="") {
   return `<label class="ww-label" for="${id}">${th(label)}</label><input class="ww-in" id="${id}" ${attrs}>`;
 }
+function nftMintActivityRow(r,payments) {
+    const waiting=r.phase==="CREATE" && !r.tokenid,dead=waiting && Number(r.createdead)>0,dropped=waiting && !dead && Number(r.notaccepted)>0,
+        killing=dropped && payments.some(p=>p.kind==="cancel" && p.job===r.id && ["building","submitting","unknown","submitted"].includes(p.status)),coin=(r.createinputs||[])[0]||"",
+        landed=waiting && (dead || dropped) && (!!r.createlanded || !!r.creatematches?.length);
+        const said=landed?th("A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.")+(r.createlanded?` <code class="idcopy" data-copy="${esc(r.createlanded)}">${esc(r.createlanded)}</code>`:""):dead?th("The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted."):killing?th("The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.",{n:3}):dropped?th("The network did not accept this collection's creation: nothing was minted. Its coins were never spent."):esc(r.error || "");
+        return `<p>${esc(r.name)} · ${esc(r.phase)} · ${Number(r.stamped)} / ${Number(r.size)} ${said}</p>${!landed && (dead || (dropped && !killing))?`<div><button class="ww-link" data-job="${r.id}" data-action="remint" data-dead="${dead?1:0}" data-coin="${esc(coin)}" data-address="${esc(r.creatoraddr||"")}">${th("Mint again")}</button></div>`:""}${r.phase==="BURY"?`<div><button class="ww-link" data-job="${r.id}" data-action="resume">${th("Resume")}</button></div>`:""}${!["DONE","BURIED","BURY"].includes(r.phase)?`<div>${r.phase!=="FAILED"?`<button class="ww-link" data-job="${r.id}" data-action="${r.phase==="STOPPED"?"resume":"stop"}">${r.phase==="STOPPED"?th("Resume"):th("Pause")}</button>`:""}
+        ${r.phase!=="STOPPED"?`<button class="ww-link" data-job="${r.id}" data-action="recover">${th("Recover mint")}</button>`:""}
+        ${(r.releasable||[]).map(k=>`<button class="ww-link" data-job="${r.id}" data-action="release" data-index="${Number(k)}">${th("Release edition #{k}",{k:Number(k)})}</button>`).join("")}
+        ${r.phase==="CREATE" && !r.tokenid && r.creatematches?.length?r.creatematches.map(tid=>`<p><code class="idcopy" data-copy="${esc(tid)}">${esc(tid)}</code> <button class="ww-link" data-job="${r.id}" data-action="choose" data-token="${esc(tid)}">${th("Use this token")}</button></p>`).join(""):""}
+        ${r.mode==="embed" && r.editable?.length?`<select id="nfEdition${r.id}">${r.editable.map(i=>`<option>${Number(i)}</option>`).join("")}</select><input type="file" accept="image/*" id="nfImage${r.id}"><button class="ww-link" data-job="${r.id}" data-action="image">${th("Save edition image")}</button>`:""}</div>`:""}`;
+}
+function wireNftActivity(body,walletId,recover,refresh) {
+    body.querySelectorAll("[data-job]").forEach(b=>b.onclick=async()=>{
+      const job=Number(b.dataset.job),action=b.dataset.action;
+      try{
+        if(action==="release" && !await showConfirm(t("Release edition #{k}",{k:Number(b.dataset.index)}),t("Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate.",{k:Number(b.dataset.index)}),t("Release"),true)) return;
+        if(action==="remint" && !await showConfirm(t("Mint again"),b.dataset.dead==="1"?t("The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.",{n:3})
+          :t("Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.",{coin:b.dataset.coin,address:b.dataset.address,n:3}),t("Mint again"),true)) return;
+        const opts=action==="release"?{index:Number(b.dataset.index)}:action==="image"?{index:Number(body.querySelector("#nfEdition"+job).value),image:await nftImage(body.querySelector("#nfImage"+job).files[0],8000)}:action==="choose"?{tokenid:b.dataset.token}:{};
+        if(!b.isConnected)return;
+        await recover(walletId,job,action,opts);
+        if(b.isConnected)refresh();
+      }catch(e){toast(ipcError(e),"err");}
+    });
+}
 async function nftMintScreen() {
   const page=++companionPage,body=nf("pager");
   body.innerHTML=companionCard("NFTwallet", `<div id="nftDetails">${th("Loading…")}</div>`);
@@ -340,15 +365,7 @@ async function nftMintScreen() {
       <div id="nfUrls">${nftField("Base URL","nfBase")}${nftField("File extension","nfExt",'value=".png"')}</div><div id="nfFiles" hidden>${nftField("Edition images, in order","nfImages",'type="file" accept="image/*" multiple')}</div>`:
       nftField("Burn","nfBurn",'value="0" inputmode="decimal"') + `<label><input type="checkbox" checked disabled> ${th("Sign with creator key")}</label>`}
       <button class="ww-btn">${th("Review mint")}</button></form><h2>${th("Mint activity")}</h2>
-      ${state.collections.map(r=>{const waiting=r.phase==="CREATE" && !r.tokenid,dead=waiting && Number(r.createdead)>0,dropped=waiting && !dead && Number(r.notaccepted)>0,
-        killing=dropped && state.payments.some(p=>p.kind==="cancel" && p.job===r.id && ["building","submitting","unknown","submitted"].includes(p.status)),coin=(r.createinputs||[])[0]||"",
-        landed=waiting && (dead || dropped) && (!!r.createlanded || !!r.creatematches?.length);
-        const said=landed?th("A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.")+(r.createlanded?` <code class="idcopy" data-copy="${esc(r.createlanded)}">${esc(r.createlanded)}</code>`:""):dead?th("The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted."):killing?th("The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.",{n:3}):dropped?th("The network did not accept this collection's creation: nothing was minted. Its coins were never spent."):esc(r.error || "");
-        return `<p>${esc(r.name)} · ${esc(r.phase)} · ${Number(r.stamped)} / ${Number(r.size)} ${said}</p>${!landed && (dead || (dropped && !killing))?`<div><button class="ww-link" data-job="${r.id}" data-action="remint" data-dead="${dead?1:0}" data-coin="${esc(coin)}" data-address="${esc(r.creatoraddr||"")}">${th("Mint again")}</button></div>`:""}${r.phase==="BURY"?`<div><button class="ww-link" data-job="${r.id}" data-action="resume">${th("Resume")}</button></div>`:""}${!["DONE","BURIED","BURY"].includes(r.phase)?`<div>${r.phase!=="FAILED"?`<button class="ww-link" data-job="${r.id}" data-action="${r.phase==="STOPPED"?"resume":"stop"}">${r.phase==="STOPPED"?th("Resume"):th("Pause")}</button>`:""}
-        ${r.phase!=="STOPPED"?`<button class="ww-link" data-job="${r.id}" data-action="recover">${th("Recover mint")}</button>`:""}
-        ${(r.releasable||[]).map(k=>`<button class="ww-link" data-job="${r.id}" data-action="release" data-index="${Number(k)}">${th("Release edition #{k}",{k:Number(k)})}</button>`).join("")}
-        ${r.phase==="CREATE" && !r.tokenid && r.creatematches?.length?r.creatematches.map(tid=>`<p><code class="idcopy" data-copy="${esc(tid)}">${esc(tid)}</code> <button class="ww-link" data-job="${r.id}" data-action="choose" data-token="${esc(tid)}">${th("Use this token")}</button></p>`).join(""):""}
-        ${r.mode==="embed" && r.editable?.length?`<select id="nfEdition${r.id}">${r.editable.map(i=>`<option>${Number(i)}</option>`).join("")}</select><input type="file" accept="image/*" id="nfImage${r.id}"><button class="ww-link" data-job="${r.id}" data-action="image">${th("Save edition image")}</button>`:""}</div>`:""}`;}).join("")}
+      ${state.collections.map(r=>nftMintActivityRow(r,state.payments)).join("")}
       ${(state.pendingMints || []).map(r=>`<p>${esc(r.name)} · ${th("Outcome unknown")} <button class="ww-link" data-clear-mint="${esc(r.id)}" data-mint-name="${esc(r.name)}">${th("Review pending mint")}</button></p>`).join("")}
       ${state.payments.filter(r=>["NFT","Token"].includes(r.kind) && !(state.pendingMints || []).some(p=>p.id===r.id)).slice(-12).reverse().map(r=>`<p>${esc(r.name)} · ${esc(r.status)}</p>`).join("")}
       <button id="nfCheck" class="ww-link">${th("Refresh")}</button><button id="nfBack" class="ww-link">${th("Back")}</button></div>`);
@@ -361,18 +378,7 @@ async function nftMintScreen() {
         if (b.isConnected) nftMintScreen();
       } catch (e) { toast(ipcError(e),"err"); }
     });
-    body.querySelectorAll("[data-job]").forEach(b=>b.onclick=async()=>{
-      const job=Number(b.dataset.job),action=b.dataset.action;
-      try{
-        if(action==="release" && !await showConfirm(t("Release edition #{k}",{k:Number(b.dataset.index)}),t("Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate.",{k:Number(b.dataset.index)}),t("Release"),true)) return;
-        if(action==="remint" && !await showConfirm(t("Mint again"),b.dataset.dead==="1"?t("The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.",{n:3})
-          :t("Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.",{coin:b.dataset.coin,address:b.dataset.address,n:3}),t("Mint again"),true)) return;
-        const opts=action==="release"?{index:Number(b.dataset.index)}:action==="image"?{index:Number(el("nfEdition"+job).value),image:await nftImage(el("nfImage"+job).files[0],8000)}:action==="choose"?{tokenid:b.dataset.token}:{};
-        if(!b.isConnected)return;
-        await api.nftRecover(state.id,job,action,opts);
-        if(b.isConnected)nftMintScreen();
-      }catch(e){toast(ipcError(e),"err");}
-    });
+    wireNftActivity(body,state.id,api.nftRecover,nftMintScreen);
     el("nfCheck").onclick=nftMintScreen;el("nfBack").onclick=renderNftWallet;
     const form=el("nfMintForm");
     form.onsubmit=async e=>{

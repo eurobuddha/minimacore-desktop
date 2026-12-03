@@ -33,14 +33,14 @@ function sendSafeStateValue(v) {
   return false;
 }
 
-function sendPlanSteps(coin, recipient, tokenid, txnid) {
+function sendPlanSteps(coin, recipient, tokenid, txnid, preserve = true) {
   if (!sendValidAddress(recipient)) { return null; }
   var steps = [
     "txninput id:" + txnid + " coinid:" + coin.coinid,
     "txnoutput id:" + txnid + " amount:" + coin.tokenamount +
-      " address:" + recipient + " tokenid:" + tokenid + " storestate:true"
+      " address:" + recipient + " tokenid:" + tokenid + " storestate:" + preserve
   ];
-  var st = coin.state || [];
+  var st = preserve ? coin.state || [] : [];
   for (var i = 0; i < st.length; i++) {
     if (!/^[0-9]+$/.test("" + st[i].port) || !sendSafeStateValue(st[i].data)) {
       return null;
@@ -93,7 +93,9 @@ async function transfer(coinid, to, walletId) {
   await jobs.assertIdentity(walletId);
   return jobs.withWallet(walletId, (state,persist) => move(coinid,to,walletId,state,persist));
 }
-async function move(coinid,to,walletId,state,persist) {
+const wholeTokens = value => typeof value === "string" && /^[1-9][0-9]{0,39}(?:\.0{1,44})?$/.test(value) ? value.split(".")[0] : null;
+
+async function move(coinid,to,walletId,state,persist, stripForBurial = false) {
   if (!HEX.test(coinid) || !node._validators.looksLikeMinimaAddress(to)) throw new Error("Invalid coin or recipient address.");
   if (held.has(coinid) || state.payments.some(r=>HOLDS.includes(r.status) && r.inputs?.includes(coinid))) throw new Error("This coin already has a pending transfer.");
   if (frozen()) throw new Error(FROZEN);
@@ -102,42 +104,53 @@ async function move(coinid,to,walletId,state,persist) {
   try {
     const rows = await ownCoins(" checkmempool:true coinage:3 coinid:" + coinid);
     const c = rows?.[0];
-    if (rows?.length !== 1 || c.coinid !== coinid || !nft(c) || !/^[1-9]\d*$/.test(c.tokenamount))
+    if (rows?.length !== 1 || c.coinid !== coinid || !nft(c) || !wholeTokens(c.tokenamount))
       throw new Error("This node no longer owns a confirmed, transferable NFT at that coin ID.");
     if (to !== graveyard && engineStateNftPk(c.token.script) && !/^[1-9]\d*$/.test(engineStamped(c) || "")) throw new Error("Unstamped collection items cannot be transferred.");
     if (!canDepart(state, c.tokenid, to)) throw new Error(MINTING);
     const checked = await node.checkedCommand("checkaddress address:" + to);
     if (!HEX.test(checked?.["0x"])) throw new Error("Invalid recipient address");
-    const steps = sendPlanSteps(c, checked["0x"], c.tokenid, id);
+    const creator = engineStateNftPk(c.token.script);
+    if (stripForBurial && (to !== graveyard || checked["0x"].toLowerCase() !== graveyard.toLowerCase() ||
+        !HEX.test(creator || "") || !await node.nodeHasPubkey(creator))) {
+      throw Error("Only the creator can bury this edition without its state.");
+    }
+    const steps = sendPlanSteps(c, checked["0x"], c.tokenid, id, !stripForBurial);
     if (!steps) throw new Error("Could not safely preserve all NFT state.");
     // The journal names the txn before the node holds it (0.20.42): "building" until the line before txnpost, so a stop anywhere in
     // between leaves a row nftjobs.cleanBuilt can delete; a "building" row never reached txnpost, so cleanBuilt frees its coin.
     const record={id,kind:to===graveyard?"burial":"transfer",time:Date.now(),status:"building",inputs:[coinid],token:c.tokenid};
+    if (to === graveyard) record.preserveState = !stripForBurial;
     state.payments.push(record);persist();
     let posting=false;
     try {
       await node.checkedCommand("txncreate id:" + id);
       for (const step of steps) await node.checkedCommand(step);
-      if (to===graveyard && engineStateNftPk(c.token.script) && !engineStamped(c)) {
+      if (to===graveyard && creator && (stripForBurial || !engineStamped(c))) {
         await node.checkedCommand("txnsign id:"+id+" publickey:"+engineStateNftPk(c.token.script));
       }
       await node.checkedCommand("txnbasics id:" + id);
       if ((await node.checkedCommand("txncheck id:" + id))?.validtransaction !== true) throw new Error("The node could not validate the NFT transfer.");
       const tx = (await node.checkedCommand("txnlist id:"+id)).transaction;
       const output = tx?.outputs?.[0];
-      if (tx.inputs.length!==1 || tx.inputs[0].coinid!==coinid || tx.outputs.length!==1 || !HEX.test(output?.coinid) || output.address!==checked["0x"] || output.tokenid!==c.tokenid || output.tokenamount!==c.tokenamount)
+      if (tx.inputs.length!==1 || tx.inputs[0].coinid!==coinid || tx.outputs.length!==1 || !HEX.test(output?.coinid) || output.address!==checked["0x"] || output.tokenid!==c.tokenid || wholeTokens(output.tokenamount)!==wholeTokens(c.tokenamount))
         throw Error("The NFT transfer differs from the reviewed payment.");
       await jobs.assertIdentity(walletId);
       if (frozen()) throw new Error(FROZEN);   // the last moment before anything reaches the chain: still "building", so it ends notsent
       Object.assign(record,{transactionid:tx.transactionid,status:"submitting",postedAt:Date.now(),outputs:[{coinid:output.coinid,address:output.address,amount:output.tokenamount}],change:-1});
       persist();
       posting=true;   // only now can the transfer have gone
+      let reply;
       try {
-        const reply = await node.nodeReply("txnpost id:" + id + " mine:false");
+        reply = await node.nodeReply("txnpost id:" + id + " mine:false");
         if (reply?.status === true && !reply.pending && HEX.test(reply.response?.txpowid)) {
           record.txpowid=reply.response.txpowid;record.status="submitted";persist();return {txpowid:record.txpowid};
         }
       } catch { /* The relay may already have received the signed transfer. */ }
+      if (to === graveyard && !stripForBurial && reply?.status === false && !reply.pending && !/"txpowid"\s*:\s*"0x/i.test(JSON.stringify(reply)) && /size too large/i.test(reply.error || "")) {
+        posting = false;
+        throw Object.assign(Error(reply.error), {answered:true});
+      }
       record.status="unknown";persist();return {unknown:true};
     } catch (e) { if (!posting) {record.status="notsent";persist();} throw e; }   // a throw before txnpost (a "submitting" that could not be saved too): nothing went
     finally { await jobs.txnGone(record, persist); }
@@ -157,11 +170,18 @@ async function buryCollection(walletId,token,reviewed) {
     if (mint) {if (Number.isSafeInteger(tip)) mint.buryat=tip; mint.previousPhase=mint.phase;mint.burialInputs=[...new Set([...(mint.burialInputs||[]),...reviewed])];mint.phase="BURY";persist();}
     const submitted=[];
     for (const coinid of reviewed) {
-      const result=await move(coinid,graveyard,walletId,state,persist);
+      let result;
+      try { result = await move(coinid,graveyard,walletId,state,persist); }
+      catch (e) {
+        const previous = state.payments.at(-1);
+        if (!e.answered || !/size too large/i.test(e.message) || previous?.kind !== "burial" ||
+            previous.status !== "notsent" || !previous.txnDeleted || previous.inputs[0] !== coinid) throw e;
+        result = await move(coinid,graveyard,walletId,state,persist,true);
+      }
       if (!result.txpowid) break;
       submitted.push(coinid);
     }
     return {submitted:submitted.length,total:reviewed.length};
   });
 }
-module.exports = { list, transfer, buryCollection, setFrozenCheck };
+module.exports = { engineStamped, engineStateNftPk, list, transfer, buryCollection, setFrozenCheck };

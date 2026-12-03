@@ -7007,3 +7007,63 @@
   "Could not read the chain tip. Nothing was minted again.",
   "Could not verify the reserved coin. The edition is still reserved."
 ] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "No matching items.": "Нет подходящих элементов.",
+  "NFT transfer": "Передача NFT",
+  "List in my shop": "Выставить в моём магазине",
+  "No entries yet.": "Записей пока нет.",
+  "Some tokens could not be checked.": "Некоторые токены проверить не удалось.",
+  "The node wallet changed. Review the action again.": "Кошелёк узла изменился. Проверьте действие ещё раз.",
+  "Active collection mints: {n}": "Выпускается коллекций: {n}",
+  "Active distributions: {n}": "Активных распределений: {n}",
+  "Active airdrops: {n}": "Активных раздач: {n}",
+  "Copy artwork": "Скопировать работу",
+  "Save artwork": "Сохранить работу",
+  "Atelier is frozen.": "Atelier приостановлен.",
+  "Atelier is still minting or sending NFTs. It can be frozen once they settle.": "Atelier выпускает или отправляет NFT. Приостановка доступна после подтверждения.",
+  "Only the creator can bury this edition without its state.": "Только создатель может сжечь этот экземпляр без сохранения состояния.",
+  "Could not read the artwork.": "Не удалось прочитать изображение.",
+  "Gallery": "Галерея",
+  "Scan wallet": "Сканировать кошелёк",
+  "Engine log": "Журнал движка",
+  "Collection name": "Название коллекции",
+  "Mine": "Мои",
+  "Collections": "Коллекции",
+  "Creator key": "Ключ автора",
+  "Creator address": "Адрес автора",
+  "Web validation URL": "URL веб-проверки",
+  "External URL": "Внешний URL",
+  "Recovery": "Восстановление"
+}, { review: ["No matching items.", "NFT transfer", "List in my shop", "No entries yet.", "Some tokens could not be checked.", "The node wallet changed. Review the action again.", "Active collection mints: {n}", "Active distributions: {n}", "Active airdrops: {n}", "Copy artwork", "Save artwork", "Atelier is frozen.", "Atelier is still minting or sending NFTs. It can be frozen once they settle.", "Only the creator can bury this edition without its state.", "Could not read the artwork.", "Gallery", "Collection name", "Web validation URL", "External URL", "Recovery"] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Some editions could not be checked.": "Часть экземпляров не удалось проверить."
+}, { review: ["Some editions could not be checked."] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Previous": "Назад",
+  "Scan complete": "Проверка завершена",
+  "Manage destinations": "Управлять местами хранения",
+  "Airdrop": "Раздача",
+  "Manage": "Управление",
+  "Studio": "Студия"
+}, { review: ["Previous", "Scan complete"] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Coin has left the wallet.": "Монета покинула кошелёк."
+}, { review: ["Coin has left the wallet."] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "View artwork": "Просмотреть работу",
+  "Editions": "Экземпляры",
+  "Creating": "Создание",
+  "Moving": "Перемещение",
+  "Splitting": "Разделение",
+  "Numbering editions": "Нумерация",
+  "Paused": "Приостановлено",
+  "Awaiting artwork": "Нужны изображения",
+  "Damaged": "Повреждено",
+  "Burial in progress": "Сжигается",
+  "Buried": "Сожжено"
+}, { review: ["View artwork", "Creating", "Moving", "Splitting", "Numbering editions", "Paused", "Awaiting artwork", "Damaged", "Burial in progress", "Buried"] });
