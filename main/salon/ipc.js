@@ -1,5 +1,5 @@
 "use strict";
-const READ = new Set(["status","choose","beaconStatus","discover","view","follow","feed","keepAlive","save","assetList","unprove","holding","upload"]);
+const READ = new Set(["status","choose","beaconStatus","discover","view","follow","feed","keepAlive","save","assetList","unprove","holding","upload","tipPreview","sendTip","checkTip","peerContact","dm","retryDm","inbox","scan","notifications","burn","exportBackup","importBackup","restoreHosted"]);
 const CONFIRM = {claim:"Claim this Salon identity?",publish:"Publish this Salon profile?",open:"Open this public link?",prove:"Sign a proof of this holding?"};
 function register({ipcMain,protocol,app,ownerWindow,flavor,salon,confirm,guard}) {
   const authorized = event => {

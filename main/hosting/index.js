@@ -24,17 +24,27 @@ function createHosting({file,safeStorage,platform,request=netfetch.request,check
   async function save(app,profile) {
     const check=begin(app);
     profile=structuredClone(profile);
+    await validateDestination(app,profile,true);
+    check();
+    return store.save(app,profile);
+  }
+  async function validateDestination(app,profile,canGenerate) {
     const normalized=clean(profile), cfg=normalized[normalized.type];
     if (!supported(app,normalized.type)) throw Error("This hosting provider is unavailable for this app.");
-    if (normalized.type==="arweave" && profile.arweave?.generateWallet===true) {
+    if (canGenerate && normalized.type==="arweave" && profile.arweave?.generateWallet===true) {
       if(profile.arweave.jwk || (profile.id && store.resolve(app,profile.id).arweave?.jwk)) throw Error("This destination already has a wallet.");
       profile.arweave.jwk=await generateWallet();
     }
     const endpoints=["endpoint","urlPrefix","apiUrl","pagesPrefix","gateway"].map(k=>cfg[k]).filter(Boolean);
     if (normalized.type==="sftp" && !await (sftpOptions?.vetHost || netfetch.vetHost)(cfg.host)) throw Error("The SFTP host is not publicly reachable.");
     await Promise.all([...new Set(endpoints)].map(url=>checkHost(url)));
+  }
+  async function prepareSalonRestore(rows) {
+    const check=begin("salon");
+    for(const row of rows)await validateDestination("salon",row,false);
     check();
-    return store.save(app,profile);
+    const prepared=store.prepareSalonRows(rows);
+    return {...prepared,commit(){check();return prepared.commit();}};
   }
   // A profile is resolved once for a batch. A second call cannot race the preflight for that destination.
   async function writing(app,id,run,authorize) {
@@ -157,7 +167,7 @@ function createHosting({file,safeStorage,platform,request=netfetch.request,check
       catch { return {url,uploaded:true,verified:false}; }
     });
   }
-  return {nostrIdentity:async()=>require("./nostr").publicIdentity(await readSalonSeed?.()),backupWallet,publishSalonProfile,fetchSalonKeets:ref=>keets(ready,begin("salon")).fetch(ref),putSalonDocument,
+  return {exportSalonHosts:()=>{begin("salon");return store.exportSalonHosts();},prepareSalonRestore,nostrIdentity:async()=>require("./nostr").publicIdentity(await readSalonSeed?.()),backupWallet,publishSalonProfile,fetchSalonKeets:ref=>keets(ready,begin("salon")).fetch(ref),putSalonDocument,
     list(app) {begin(app);return store.list(app);},save,
     remove(app,id,revision) {begin(app);return store.remove(app,id,revision);},
     setDefault(app,id) {begin(app);return store.setDefault(app,id);},putFile,putSequence,test,

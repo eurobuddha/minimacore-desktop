@@ -335,7 +335,7 @@ ipcMain.handle("mcd:recordKeyMode", (_e, mode) => {
 const walletWork = async (skipDexicon = Date.now() < dexSkipUntil) => restore.activeWorkList({ atomix: await atomix.activeWork().catch(() => null), pools: await pandapools.activeWork().catch(() => null),
   poolsState: pandapools.status(), ownPools: await pandapools.ownPools().catch(() => null),   // 0.18.137: why PandaPools cannot be checked; this wallet's own open pools
   futurecash: await Promise.resolve().then(fcWork).catch(() => null),   // its collects and sweeps under way (null: could not be asked, which refuses)
-  dexicon: await dexWork().catch(() => null), skipDexicon });
+  dexicon: await dexWork().catch(() => null), salon: typeof salon !== "undefined" && salon.busy(), skipDexicon });
 // Held or paused by the app's own MegaMMR flow, an engine answers from what it had open when it stopped (main/restore.js heldRead, 0.19.417):
 // read after the flow stopped it, it said "has not started" and the import refused itself every time.
 const dexWork = async () => restore.heldRead(await dexicon.activeWork(), megafile.holdsEngines());
@@ -451,7 +451,7 @@ const inFlightWork = async () => {
   const one = (f) => new Promise(r => { const t = setTimeout(() => r(null), 4000); if (t.unref) t.unref(); const done = (v) => { clearTimeout(t); r(v); }; Promise.resolve().then(f).then(done, () => done(null)); });   // no timer left once it answers (0.19.334)
   const [ax, pools, dex, fc, nft] = await Promise.all([one(() => atomix.activeWork()), one(() => pandapools.activeWork()), one(() => dexWork()), one(() => fcWork()), flavor.id === "pandamonium" ? one(() => require("./nftjobs").activeWork()) : undefined]);
   return { atomix: ax, pools, dexicon: dex, nft,
-    futurecash: fc, shop: shop.sendingCount() };   // shop: miniMall payments at the node (0.19.288)
+    futurecash: fc, salon: flavor.id==="pandamonium" && salon.busy(), shop: shop.sendingCount() };   // shop: miniMall payments at the node (0.19.288)
 };
 // Every node stop or restart goes through mayStop (main/inflight.js stopGuard, 0.19.268): with work in flight, only after the
 // warning the window showed (its one-time ack) or main's own question.
@@ -493,6 +493,7 @@ const freeze = require("./freeze").create({
   load: () => config.load().frozenApps, save: (ids) => { config.save({ frozenApps: ids }); }, log: (l) => node.log(l),
   engines: {
     mail: { start: whenRunning(() => mail.startLoop()), stop: () => mail.stopLoop() },
+    salon: { stop: () => { if(salon.busy())throw Error("Wait for the current Salon operation to finish."); } },
     minimall: { start: whenRunning(() => shop.startLoop()), stop: () => shop.stopLoop() },   // its start awaits the node (identity, first scan): never two at once, never retried on every status after a failure (main/freeze.js)
     vestr: { start: whenRunning(() => vestr.startLoop()), stop: () => vestr.stopLoop() },
     // Future Cash Next: frozen, it makes no pass and holds no store open; never while a collect or a sweep is under way
@@ -1238,6 +1239,17 @@ function salonGuard() {
 const salon = require("./salon").createSalon({
   dir: path.join(app.getPath("userData"), "salon"), safeStorage: require("electron").safeStorage, hosting,
   readWallet: () => require("./nftjobs").identity(), request: netfetch.request, guard: salonGuard, language: currentLang,
+  confirm: async (message,detail) => (await dialog.showMessageBox(win,{type:"warning",message:lang.t(message),detail:lang.t(detail),
+    buttons:[lang.t("Cancel"),lang.t("Continue")],defaultId:0,cancelId:0,noLink:true})).response===1,
+  notify: (title,body) => { if(Notification.isSupported())new Notification({title:lang.t(title),body}).show(); },
+  chooseBackup: async (direction,kind) => {
+    const file=kind==="account"?"salon-backup.json":"salon-messaging-key.txt";
+    if(direction==="export"){
+      const picked=await dialog.showSaveDialog(win,{defaultPath:file});return picked.canceled?null:picked.filePath;
+    }
+    const picked=await dialog.showOpenDialog(win,{properties:["openFile"],filters:[{name:lang.t("Salon backup"),extensions:[kind==="account"?"json":"txt"]}]});
+    return picked.canceled?null:picked.filePaths[0];
+  },
   pickFile: async kind => {
     const extensions=kind==="audio"?["mp3","ogg","m4a","wav"]:kind==="video"?["mp4","webm"]:["jpeg","jpg","png","webp","gif"];
     const result=await dialog.showOpenDialog(win,{properties:["openFile"],filters:[{name:kind,extensions}]});
@@ -1251,13 +1263,11 @@ const salon = require("./salon").createSalon({
     return image.toJPEG(86);
   },
   openPublic: async url => { if (await netfetch.isBlockedHost(new URL(url).hostname)) throw Error("This Salon link is unavailable."); await shell.openExternal(url); },
-  run: async command => {
-    const checkedRun = cmd => { salonGuard(); return rpc.rpcCall(node.rpcPort(), config.rpcSecret(), cmd); };
-    return checkedRun(await pinMinimaSend(checkedRun, command, { minCoinage: 3 }));
-  }
+  run: require("./salon/dispatch").createDispatch({guard:salonGuard,readWallet:()=>require("./nftjobs").identity(),
+    call:command=>rpc.rpcCall(node.rpcPort(),config.rpcSecret(),command)})
 });
 require("./salon/ipc").register({ipcMain, app, protocol: require("electron").protocol, ownerWindow: () => win, flavor, salon, guard: salonGuard,
-  confirm: async (message, detail) => (await dialog.showMessageBox(win, {type:"question", message:lang.t(message), detail,
+  confirm: async (message, detail) => (await dialog.showMessageBox(win, {type:"question", message:lang.t(message), detail:lang.t(detail),
     buttons:[lang.t("Cancel"),lang.t("Continue")], defaultId:0, cancelId:0, noLink:true})).response === 1});
 if (flavor.id === "pandamonium") {
   const timer = setInterval(() => { if (node.state === "running" && !node.walletCheck?.held && !freeze.isFrozen("salon")) salon.tick().catch(() => {}); }, 60000);

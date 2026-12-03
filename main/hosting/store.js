@@ -117,6 +117,31 @@ function createStore(file,safeStorage,platform=process.platform) {
       throw Error("The SFTP destination changed. Verify the current host before trusting a key.");
     p.sftp.hostKeyFp=fingerprint; p.revision=randomUUID(); write(db);
   }
-  return {list,save,remove,setDefault,resolve,pinHostKey};
+  function exportSalonHosts() {
+    return list("salon").filter(p=>p.type!=="arweave").map(p=>{
+      const full=resolve("salon",p.id);delete full.revision;full.def=p.def;return full;
+    });
+  }
+  function prepareSalonRows(input) {
+    const before=load(),next=structuredClone(before);
+    for(const row of input){
+      if(row.type==="arweave")throw Error("This destination is for Atelier.");
+      const id=row.id,old=next.profiles.find(p=>p.id===id),p=clean(row);
+      if(old){
+        const saved=resolve("salon",id);
+        if(saved.type!==p.type || JSON.stringify(clean(saved))!==JSON.stringify(p) || SECRET[p.type].some(k=>row[p.type][k] && saved[p.type][k]!==row[p.type][k]))throw Error("A different destination with this ID already exists.");
+        continue;
+      }
+      p.id=id;p.revision=randomUUID();p.secrets={};
+      for(const k of SECRET[p.type])if(row[p.type][k])p.secrets[k]=seal(row[p.type][k]);
+      next.profiles.push(p);
+      if(!next.defaults.salon && row.def)next.defaults.salon=id;
+    }
+    return {commit(){
+      if(JSON.stringify(load())!==JSON.stringify(before))throw Error("Hosting destinations changed. Please restore again.");
+      write(next);
+    }};
+  }
+  return {list,save,remove,setDefault,resolve,pinHostKey,exportSalonHosts,prepareSalonRows};
 }
 module.exports={createStore};

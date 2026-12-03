@@ -36,9 +36,9 @@ test("a definitive rejection permits an explicit retry and a malformed balance c
   state.balance=[];state.mint={status:false};await assert.rejects(api.claim(key,form),/rejected/);assert.equal(count("tokencreate "),1);
   state.mint={status:true};await restart().claim(key,form);assert.equal(count("tokencreate "),2);
 });
-test("adoption hydrates only the selected, held token and preserves the published messaging identity",async t=>{
+test("adoption hydrates only the selected, held token and keeps the hosted page from supplying local messaging credentials",async t=>{
   const {restart,state}=fixture(t),api=restart();const pk="0x"+"ab".repeat(64);state.profile.msgpk=pk;state.balance=[coin(),coin("0x"+"d".repeat(64),"second")];
-  assert.equal((await api.status()).candidates.length,2);const a=await api.choose(key,token);assert.equal(a.profile.name,"Original");assert.equal(a.profile.msgpk,pk);
+  assert.equal((await api.status()).candidates.length,2);const a=await api.choose(key,token);assert.equal(a.profile.name,"Original");assert.equal(a.profile.msgpk,"");
   assert.equal((await api.status()).identity.tokenid,token);assert.equal((await api.status()).candidates.length,0);
   state.wallet="0x"+"a".repeat(64);await assert.rejects(api.publish(key,a.revision),/wallet changed/);
 });

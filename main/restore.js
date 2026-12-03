@@ -215,6 +215,7 @@ function activeWorkList(r) {
     else if (fc.hasStore) out.push("Future Cash Next has not started (or is frozen), so its collects and sweeps could not be checked. Start the node, unfreeze it on the Apps tab, and try again.");
   }
   else if (fc && fc.posted) out.push(fc.posted + (fc.posted === 1 ? " Future Cash Next collect or sweep is" : " Future Cash Next collects or sweeps are") + " still under way, which only this wallet's keys can finish: " + fc.collects.concat(fc.queued, fc.sweeps).join(", "));
+  if(r && r.salon) out.push("A Salon operation is in progress. Wait for its result before replacing this wallet.");
   return out;
 }
 /**

@@ -82,6 +82,7 @@ function inFlight(work, how, nowMs, t) {
   }
 
   // ---- miniMall: a payment at the node in this process (0.19.288): stopped now, whether it went through is not known ----
+  if (work.salon) busy.push(t("A Salon operation is in progress. Wait for its result before stopping the node."));
   if (work.shop > 0) busy.push(t("A miniMall payment is being sent to the node. Stopped now, it may or may not go through: wait for its answer, then look at the order."));
 
   const lines = busy.slice();
