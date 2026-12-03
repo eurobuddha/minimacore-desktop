@@ -442,6 +442,7 @@
   // resolves to null, and the view shows whatever it shows for "nothing came back".
   fixtures.lang = Q.get("lang") || "en"; fixtures.langSet = async (code) => code;   // &lang=zh|ru|uk: the language the preload would hand over
   try { if (Q.get("fctheme")) localStorage.setItem("fcnTheme", Q.get("fctheme")); else localStorage.removeItem("fcnTheme"); } catch (e) {}
+  if (Q.get("view")==="salon") Object.assign(fixtures,createSalonPreview(),{flavor:async()=>({id:"pandamonium"})});
   window.mcdPreview = true;   // renderer/dexicon-ui.js makes no dxroom:// frame in the preview
   window.mcd = new Proxy(fixtures, { get: (t, k) => t[k] || (String(k).startsWith("on") ? () => () => {} : async () => null) });
 
