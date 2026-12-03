@@ -1,38 +1,12 @@
 name: Build Pandamonium Desktop 0.20.46 installers
 on:
   push:
-    branches: [build/pandamonium-0.20.07-installers]
+    branches: [build/pandamonium-0.20.46-native-fallback]
 permissions:
   contents: read
+  actions: read
 jobs:
-  jars:
-    runs-on: macos-latest
-    steps:
-      - name: Extract the platform-independent node JARs from the released DMG
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh release download pandamonium-v0.20.01 --repo "$GITHUB_REPOSITORY" --pattern 'PandamoniumDesktop-0.20.01-arm64.dmg'
-          echo '5613249f1ff44350544fcc0b85ce1a060d9ec1ffd5e5ba19e27e16e32272a96b  PandamoniumDesktop-0.20.01-arm64.dmg' | shasum -a 256 -c -
-          mount_dir="$RUNNER_TEMP/pandamonium"
-          mkdir "$mount_dir" resources-pandamonium
-          hdiutil attach PandamoniumDesktop-0.20.01-arm64.dmg -mountpoint "$mount_dir" -readonly -nobrowse
-          trap 'hdiutil detach "$mount_dir"' EXIT
-          resources="$mount_dir/Pandamonium Desktop.app/Contents/Resources"
-          cp "$resources/minima.jar" resources-pandamonium/
-          # since 0.20.03: the Parlons Node with the board member-list fix (maxima security/cmd-inject-2026-11-21-block 1729d168)
-          gh release download pandamonium-node-v0.2.165 --repo eurobuddha/maxima --pattern 'parlons-node-0.2.165-block-chatonly-rpc8-keets-shared-r2-boards.jar'
-          echo '7d4499393130d699c967acddc6dcda91736bb2e50933f032cd725dd112550c55  parlons-node-0.2.165-block-chatonly-rpc8-keets-shared-r2-boards.jar' | shasum -a 256 -c -
-          mv parlons-node-0.2.165-block-chatonly-rpc8-keets-shared-r2-boards.jar resources-pandamonium/parlons-node.jar
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pandamonium-node-jars
-          path: resources-pandamonium/*.jar
-          retention-days: 1
-          if-no-files-found: error
   build:
-    needs: jars
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -50,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: b6ad0fdb1559ec0aef39b16d5b8a3424cb5ef471
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -61,6 +35,8 @@ jobs:
           java-version: '21'
       - uses: actions/download-artifact@v4
         with:
+          run-id: 47151025280
+          github-token: ${{ github.token }}
           name: pandamonium-node-jars
           path: resources-pandamonium
       - name: Prepare native Java, Electron and Keets runtimes
