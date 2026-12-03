@@ -13,13 +13,19 @@ const {contextBridge}=require("electron");
 const api=Object.fromEntries(${JSON.stringify(names)}.map(k=>[k,k.startsWith("on")?()=>{}:async()=>null]));
 const account=${JSON.stringify(account)}, peer="0x"+"ab".repeat(64), address="0x"+"bc".repeat(32);
 const contact={peer,handle:"fixture",address}, messages=[],tips=[];
+const foreign={tokenid:"0x"+"3".repeat(64),handle:"fixture",url:"https://salon.example/fixture/profile.json"};
+const offline={tokenid:"0x"+"4".repeat(64),handle:"offline",url:"https://salon.example/offline/profile.json"};
+const holdings=[{tokenid:"0x"+"5".repeat(64),coinid:"0x"+"6".repeat(64),name:"Field studies",editions:[{src:"",caption:"Edition #12",url:"mx1:fixture"}]}];
+let copied="",opened="";api.clip=async value=>{copied=value;};api.readFixtureClipboard=()=>copied;api.readFixtureOpened=()=>opened;
 Object.assign(api,{flavor:async()=>({id:"pandamonium"}),getConfig:async()=>({setupDone:true,walletDone:true,theme:"light",hiddenApps:[]}),keyMode:async()=>({mode:"classic"}),nodeStatus:async()=>({state:"starting"}),freezeList:async()=>[],slnHosts:{list:async()=>[]},shopNewCount:async()=>0,shopInit:async()=>({}),
 salon:async (op,...args)=>{if(op==="status")return account;
 if(op==="tipPreview")return {handle:"fixture",address,label:"MxUSD",sendable:"10"};
 if(op==="sendTip"){tips.push({amount:args[3],currency:args[2],recipient:address,status:"submitted"});return {status:"submitted"};}
 if(op==="peerContact")return contact;if(op==="inbox" || op==="scan")return {contacts:[contact],rows:messages,tips,notifications:true,hasEarlier:false};
 if(op==="dm"){messages.push({id:"fixture",ts:1700000000,body:args[2].body,out:true,peer,status:"submitted"});return "submitted";}
-if(op==="save"){Object.assign(account.profile,args[2]);account.revision++;return account;}if(op==="discover")return {rows:[{...account.identity,url:account.url,profile:account.profile,verified:true}],next:null};if(op==="view")return {...account.identity,url:account.url,profile:account.profile,verified:true};if(op==="feed")return {rows:[],unavailable:0};throw Error(op);}});
+if(op==="save"){Object.assign(account.profile,args[2]);account.revision++;return account;}if(op==="discover")return {rows:[{...foreign,profile:{...account.profile,name:"Peer Gallery"},verified:true},offline],next:null};
+if(op==="view"){if(args[1]===offline.tokenid)throw Error("Profile unavailable.");return {...foreign,profile:{...account.profile,handle:foreign.handle,name:"Peer Gallery",nfts:holdings},verified:true};}
+if(op==="open"){opened=args[1];return true;}if(op==="feed")return {rows:[],unavailable:0};throw Error(op);}});
 contextBridge.exposeInMainWorld("mcd",api);`);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 app.whenReady().then(async()=>{
@@ -53,6 +59,16 @@ app.whenReady().then(async()=>{
   await take("salon-editor");await js('document.querySelector("[data-edit=back]").click();true');await until('document.querySelector(".sl-profile-head")?.textContent.includes("Edited in Linux")');
   nativeTheme.themeSource="dark";await until('matchMedia("(prefers-color-scheme: dark)").matches');
   await js('document.documentElement.dataset.theme="dark";document.querySelector("[data-sl=discover]").click();true');await until('document.querySelector("[data-sl=view].sl-card")');
+  await js('document.querySelector("[data-sl=view].sl-card").click();true');await until('document.querySelector("[data-sl=follow]")');
+  await until('document.querySelector(".sl-profile")?.textContent.includes("Edition #12")');
+  await js('document.querySelector("[data-sl=share]").click();true');await until('mcd.readFixtureClipboard()==="https://salon.example/fixture/profile.json"');
+  await js('document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=publish]")');
+  await js('document.querySelector("[data-sl=share]").click();true');await until('mcd.readFixtureClipboard()==="https://salon.example/ada/profile.json"');
+  await js('document.querySelector("[data-sl=discover]").click();true');await until('document.querySelectorAll("[data-sl=view].sl-card").length===2');
+  await js('document.querySelectorAll("[data-sl=view].sl-card")[1].click();true');await until('document.querySelector("[data-sl=offlineOpen]")');
+  assert(await js('!document.querySelector(".sl-profile") && !document.querySelector("[data-sl=tip]") && !document.querySelector("[data-sl=message]")'));
+  await js('document.querySelector("[data-sl=offlineOpen]").click();true');await until('mcd.readFixtureOpened()==="https://salon.example/offline/profile.json"');
+  await js('document.querySelector("[data-sl=discover]").click();true');await until('document.querySelector("[data-sl=view].sl-card")');
   await js('document.querySelector("[data-sl=view].sl-card").click();true');await until('document.querySelector("[data-sl=follow]")');
   await take("salon-dark-profile");
   await js('document.querySelector("[data-sl=tip]").click();true');await until('document.querySelector("input[name=amount]")');

@@ -11,7 +11,7 @@ function fixture(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),"salon-fixture-"));t.after(()=>fs.rmSync(dir,{force:true,recursive:true}));
   const state={wallet:key,balance:[],square:[],mint:undefined,beacon:undefined,calls:[],files:new Map(),profile:{handle:"art",name:"Original",bio:"Art"}};
   const ok=response=>({status:true,response});
-  const run=async c=>{state.calls.push(c);if(c==="balance")return ok(state.balance);if(c==="getaddress")return ok({address:addr});
+  const run=async(c,w,beforeSubmit)=>{if(beforeSubmit)await beforeSubmit();state.calls.push(c);if(c==="block")return ok({block:"100"});if(c==="balance")return ok(state.balance);if(c==="getaddress")return ok({address:addr});
     if(c.startsWith("coins address:"))return ok(state.square);if(c.startsWith("tokencreate "))return state.mint;if(c.startsWith("send "))return state.beacon;
     if(c.startsWith("tokens "))return ok([]);throw Error("Unexpected fixture command "+c);};
   const hosting={list:()=>[{id:"host",type:"webdav",def:true,webdav:{urlPrefix:"https://salon.example"}}],verify:async()=>true,

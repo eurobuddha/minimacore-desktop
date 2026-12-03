@@ -7,7 +7,7 @@
   const key=k=>'data-key="'+esc(k)+'"';
   const textField=(name,title,value="",attrs="")=>'<label>'+esc(tKey(title))+'<input name="'+esc(name)+'" value="'+esc(value)+'" '+attrs+'></label>';
   const thumb=(src,cls,alt="")=>typeof src==="string" && /^salonmedia:\/\/profile\/[a-f\d]{64}$/.test(src)?'<img class="'+cls+'" src="'+esc(src)+'" alt="'+esc(alt)+'" loading="lazy">':"";
-  const galleryItem=x=>/^(?:mx1|relay1):/i.test(x.url||x.media||"")?'<span>'+esc(tKey("Open on a phone"))+'</span>':x.type==="image" && x.src ? '<button type="button" class="sl-photo" data-sl="zoom" '+key(x.src)+'>'+thumb(x.src,"sl-art",x.caption)+'</button>' : x.type==="audio" && x.src?button("play","Play audio",key(x.src)): x.src && ["video"].includes(x.type)?'<'+x.type+' controls preload="none" src="'+esc(x.src)+'"></'+x.type+'>':"";
+  const galleryItem=x=>!x.src && /^(?:mx1|relay1):/i.test(x.url||x.media||"")?'<span>'+esc(tKey("Open on a phone"))+'</span>':x.type==="image" && x.src ? '<button type="button" class="sl-photo" data-sl="zoom" '+key(x.src)+'>'+thumb(x.src,"sl-art",x.caption)+'</button>' : x.type==="audio" && x.src?button("play","Play audio",key(x.src)): x.src && ["video"].includes(x.type)?'<'+x.type+' controls preload="none" src="'+esc(x.src)+'"></'+x.type+'>':"";
   const links=p=>p.links.map(l=>button("link",l.label || l.url,key(l.url))).join("");
   const phone=ref=>/^(?:mx1|relay1):/i.test(ref||"")?'<small>'+esc(tKey("Open on a phone"))+'</small>':"";
   const copy=(v,title)=>v?'<div class="sl-meta"><span>'+esc(tKey(title))+'</span><button data-copy="'+esc(v)+'">'+esc(v)+'</button></div>':"";
@@ -58,7 +58,13 @@
     if(!s.account)return '<h2>'+esc(tKey("The Salon"))+'</h2><p>'+esc(tKey("Start the node to open The Salon."))+'</p>';
     if(s.screen==="home")return s.account.identity?profilePage(s,s.account.profile,{...s.account.identity,url:s.account.url},true):claimForm(s);
     if(s.screen==="discover")return discover(s);if(s.screen==="feed")return feed(s);if(s.screen==="hosts")return hosts(s);
-    if(s.screen==="view")return s.view?profilePage(s,s.view.profile,s.view,false):button("refresh","Try again");
+    if(s.screen==="view") {
+      if(s.view)return profilePage(s,s.view.profile,s.view,false);
+      if(s.loading)return "";
+      const target=s.discovery?.rows.find(x=>x.tokenid===s.token) || s.account.follows.find(x=>x.tokenid===s.token);
+      return (target?'<h2>@'+esc(target.handle)+'</h2>':"")+button("refresh","Try again")+
+        (target && /^https?:\/\//i.test(target.url)?button("offlineOpen","Open in browser",key(target.url)):"");
+    }
     if(s.screen==="settings")return '<h2>'+esc(tKey("Settings"))+'</h2>'+button("hosts","Hosting destinations")+(typeof SalonMoney==="object"?button("moneySettings","Identity, messages and backups"):"")+'<label><input type="checkbox" data-keepalive '+(s.account.keepAlive?"checked":"")+'>'+esc(tKey("Keep Salon pointers visible on the square"))+'</label>';
     return "";
   }
@@ -69,17 +75,24 @@
     if(active?.host===host){if(active.running!==running){leave();}else return;}
     leave();const s=active={host,api,running,screen:"home",hosts:[],seq:0,busy:false,loading:true};
     const draw=()=>{if(active===s)host.innerHTML=markup(s);};
+    function presence() {
+      if (!s.account?.wallet || document.hidden || !document.hasFocus() || (s.lastPresence && Date.now()-s.lastPresence<30_000)) return;
+      s.lastPresence=Date.now();
+      api.salon("presence",s.account.wallet).catch(()=>{});
+    }
     async function load(screen=s.screen,force=false,token=s.token) {
       if(!running){s.loading=false;draw();return;}
-      const seq=++s.seq;s.screen=screen;s.token=token;s.loading=true;s.message="";draw();
+      const seq=++s.seq;
+      if(screen!=="view" || !s.view || s.view.tokenid!==token || force)s.view=null;
+      s.screen=screen;s.token=token;s.loading=true;s.message="";draw();
       try{
         const [account,dest]=await Promise.all([api.salon("status"),api.slnHosts.list()]);if(seq!==s.seq||active!==s)return;
-        s.account=account;s.hosts=dest;let content;
+        s.account=account;presence();s.hosts=dest;let content;
         if(screen==="discover")content=await api.salon("discover",account.wallet,0,force);
         if(screen==="view")content=await api.salon("view",account.wallet,token,force);
         if(screen==="feed")content=await api.salon("feed",account.wallet);
         if(seq!==s.seq||active!==s)return;
-        if(screen==="discover")s.discovery=content;if(screen==="view")s.view=content;if(screen==="feed")s.feed=content;
+        if(screen==="discover")s.discovery=content;if(screen==="view" && content?.tokenid===token)s.view=content;if(screen==="feed")s.feed=content;
       }catch(e){if(seq===s.seq)s.message=tKey(typeof ipcError==="function"?ipcError(e):e.message);}
       finally{if(seq===s.seq){s.loading=false;draw();}}
     }
@@ -124,8 +137,8 @@
         if(k==="default"){await api.slnHosts.setDefault(v);await load("hosts");}
         if(k==="publish"){await api.salon("publish",a.wallet,a.revision);await load("home");}
         if(k==="follow"){await api.salon("follow",a.wallet,s.token,!a.follows.some(f=>f.tokenid.toLowerCase()===s.token.toLowerCase()));await load("view");}
-        if(k==="share"){await api.clip(s.view?.url || a.url);s.message=tKey("Copied");draw();}
-        if(k==="open" || k==="link"){await api.salon("open",a.wallet,k==="link"?v:s.screen==="view"?s.view.url:a.url);}
+        if(k==="share"){const url=s.screen==="view" && s.view?.tokenid===s.token?s.view.url:s.screen==="home"?a.url:"";if(!url)return;await api.clip(url);s.message=tKey("Copied");draw();}
+        if(k==="open" || k==="link" || k==="offlineOpen"){await api.salon("open",a.wallet,k==="link" || k==="offlineOpen"?v:s.screen==="view"?s.view.url:a.url);}
       });
     };
     host.onsubmit=e=>{e.preventDefault();const type=e.target.dataset.form, f=Object.fromEntries(new FormData(e.target));
@@ -135,7 +148,7 @@
       });};
     host.onchange=e=>{if(e.target.name==="type" && s.screen==="hosts"){s.hostType=e.target.value;draw();}
       if(e.target.hasAttribute("data-keepalive"))action(async()=>{await api.salon("keepAlive",s.account.wallet,e.target.checked);await load("settings");});};
-    s.timer=setInterval(()=>{if(!s.child&&!s.busy&&!s.loading&&s.screen==="home"&&(s.account?.claim?.stage==="submitted" || ["submitted","unknown"].includes(s.account?.announcement?.stage))) {
+    s.timer=setInterval(()=>{presence();if(!s.child&&!s.busy&&!s.loading&&s.screen==="home"&&(s.account?.claim?.stage==="submitted" || ["submitted","unknown"].includes(s.account?.announcement?.stage))) {
       if(s.account.claim)load("home");else action(async()=>{await api.salon("beaconStatus",s.account.wallet);await load("home");});
     }},10000);
     load("home");

@@ -37,6 +37,7 @@ function text(value,max) {
   return value;
 }
 function clean(profile) {
+  if (profile?.type==="relay") throw Error("Encrypted relay hosting is retired. Choose an available hosting destination.");
   if (!profile || !TYPES.includes(profile.type)) throw Error("Unsupported hosting destination.");
   const type=profile.type, raw=profile[type] || {}, config={};
   for (const k of FIELDS[type]) {

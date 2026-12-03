@@ -11,11 +11,11 @@ function createStore(dir,safeStorage,platform=process.platform) {
     }
     const a=JSON.parse(src);
     if (a.v!==1 || !plain(a.profile) || !Array.isArray(a.follows) || !plain(a.announcements)) throw Error("The Salon store could not be read.");
+    if (!Object.hasOwn(a,"keepAlive")) a.keepAlive=true;
     return a;
   }
-  function save(key,a) {
+  function checkpoint(key,a) {
     const target=file(key), tmp=target+"."+randomUUID()+".tmp";
-    a.revision=(a.revision||0)+1;
     fs.mkdirSync(dir,{recursive:true,mode:0o700});
     try {
       const fd=fs.openSync(tmp,"wx",0o600);
@@ -23,6 +23,10 @@ function createStore(dir,safeStorage,platform=process.platform) {
       fs.renameSync(tmp,target);
       if (platform!=="win32") {const d=fs.openSync(dir,"r");try{fs.fsyncSync(d);}finally{fs.closeSync(d);}}
     } finally {try {fs.unlinkSync(tmp);} catch(e) {if(e.code!=="ENOENT") throw e;}}
+  }
+  function save(key,a) {
+    a.revision=(a.revision||0)+1;
+    checkpoint(key,a);
   }
   function vault() {
     if (!safeStorage?.isEncryptionAvailable() || (platform==="linux" && safeStorage.getSelectedStorageBackend()==="basic_text")) throw Error("Unlock the system keyring to use Salon messaging.");
@@ -44,6 +48,6 @@ function createStore(dir,safeStorage,platform=process.platform) {
     }
     return readSeed(a);
   }
-  return {load,save,readSeed,setSeed,ensureSeed};
+  return {load,save,checkpoint,readSeed,setSeed,ensureSeed};
 }
 module.exports={createStore};
