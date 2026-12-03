@@ -17,8 +17,8 @@ const here = __dirname, renderer = path.join(here, "..", "..", "renderer");
 let html = fs.readFileSync(path.join(renderer, "index.html"), "utf8");
 html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\s*/, "")
   .replace("<head>", `<head>\n  <base href="${pathToFileURL(renderer + path.sep)}" />`)
-  .replace('<script src="i18n.js">', `<script>window.__MAIL_WORDS = ${JSON.stringify(fs.readFileSync(path.join(here, "..", "..", "main", "mail-address-words.txt"), "utf8").trim().split(/\r?\n/))};</script>\n  <script src="${pathToFileURL(path.join(here, "atelier-plates.js"))}"></script><script src="${pathToFileURL(path.join(here, "stub.js"))}"></script>\n  <script src="i18n.js">`);
-const out = path.join(here, "preview.html");
+  .replace('<script src="i18n.js">', `<script>window.__MAIL_WORDS = ${JSON.stringify(fs.readFileSync(path.join(here, "..", "..", "main", "mail-address-words.txt"), "utf8").trim().split(/\r?\n/))};</script>\n  <script src="${pathToFileURL(path.join(here, "atelier-plates.js"))}"></script><script src="${pathToFileURL(path.join(here, "salon-fixture.js"))}"></script><script src="${pathToFileURL(path.join(here, "stub.js"))}"></script>\n  <script src="i18n.js">`);
+const out = process.env.PD_PREVIEW_FILE || path.join(here, "preview.html");
 fs.writeFileSync(out, html);
 console.log("wrote " + out);
 
@@ -65,6 +65,7 @@ if (process.argv.includes("--shots")) {
     ["vestr", "view=vestr&tray=0&vs=empty"], ["vestr-1440x900", "view=vestr&tray=0&vs=empty", 1440, 900, 1], ["vestr-contracts", "view=vestr&tray=0"], ["vestr-contracts-1440x900", "view=vestr&tray=0", 1440, 900, 1],
     ["vestr-collector", "view=vestr&tray=0&do=%5Bdata-vtab%3Dcollector%5D"], ["vestr-about", "view=vestr&tray=0&do=%5Bdata-vtab%3Dabout%5D"], ["vestr-create", "view=vestr&tray=0&do=%23vsCreate"], ["vestr-create-error", "view=vestr&tray=0&do=%23vsCreate%7C%23vcCreate"],
     ["vestr-calc", "view=vestr&tray=0&do=%23vsCalc"], ["vestr-detail", "view=vestr&tray=0&do=.vs-card"], ["vestr-stopped", "view=vestr&tray=0&state=stopped"],
+    ...[[932,732],[1024,768],[1280,800],[1440,900],[2560,1440]].map(([w,h])=>["salon-"+w+"x"+h,"view=salon&tray=0",w,h,1]),
     ["minimall", "view=minimall&tray=0"], ["minimall-1440x900", "view=minimall&tray=0", 1440, 900, 1], ["minimall-inbox", "view=minimall&tray=0&do=%5Bdata-mall%3Dinbox%5D"], ["minimall-inbox-order", "view=minimall&tray=0&do=%5Bdata-mall%3Dinbox%5D%7C%5Bdata-oref%3DORD-FAKE0002%5D"],
     ["minimall-inbox-card", "view=minimall&tray=0&do=%5Bdata-mall%3Dinbox%5D%7C%23mmCard"], ["minimall-shop", "view=minimall&tray=0&do=%5Bdata-mall%3Dshop%5D"], ["minimall-shop-empty", "view=minimall&tray=0&shop=empty&do=%5Bdata-mall%3Dshop%5D"],
     ["minimall-store", "view=minimall&tray=0&do=%5Bdata-mall%3Dshop%5D%7C%5Bdata-mine%5D%7C%5Bdata-inc%3Dp1%5D"], ["minimall-checkout", "view=minimall&tray=0&do=%5Bdata-mall%3Dshop%5D%7C%5Bdata-mine%5D%7C%5Bdata-inc%3Dp1%5D%7C%23shopCheckout"],
