@@ -16,12 +16,14 @@ const contact={peer,handle:"fixture",address}, messages=[],tips=[];
 const foreign={tokenid:"0x"+"3".repeat(64),handle:"fixture",url:"https://salon.example/fixture/profile.json"};
 const offline={tokenid:"0x"+"4".repeat(64),handle:"offline",url:"https://salon.example/offline/profile.json"};
 const holdings=[{tokenid:"0x"+"5".repeat(64),coinid:"0x"+"6".repeat(64),name:"Field studies",editions:[{src:"",caption:"Edition #12",url:"mx1:fixture"}]}];
-let copied="",opened="";api.clip=async value=>{copied=value;};api.readFixtureClipboard=()=>copied;api.readFixtureOpened=()=>opened;
+let copied="",opened="",unreadCount=3;const inboxListeners=[],calls=[];api.onSalonInbox=fn=>{inboxListeners.push(fn);return ()=>{};};api.fixtureCalls=()=>calls;api.fixtureStage=stage=>{account.publication=stage;account.announcement=stage==="draft"?null:{stage};};api.clip=async value=>{copied=value;};api.readFixtureClipboard=()=>copied;api.readFixtureOpened=()=>opened;
 Object.assign(api,{flavor:async()=>({id:"pandamonium"}),getConfig:async()=>({setupDone:true,walletDone:true,theme:"light",hiddenApps:[]}),keyMode:async()=>({mode:"classic"}),nodeStatus:async()=>({state:"starting"}),freezeList:async()=>[],slnHosts:{list:async()=>[]},shopNewCount:async()=>0,shopInit:async()=>({}),
-salon:async (op,...args)=>{if(op==="status")return account;
+salon:async (op,...args)=>{calls.push(op);if(op==="status")return {...account,unread:unreadCount};
+if(op==="unreadCount")return unreadCount;if(op==="readThread"){unreadCount=0;return 0;}if(op==="beaconStatus"){account.publication="published";account.announcement={stage:"confirmed"};return account;}
+if(op==="quickHost")return {id:args[1],type:args[1]};
 if(op==="tipPreview")return {handle:"fixture",address,label:"MxUSD",sendable:"10"};
 if(op==="sendTip"){tips.push({amount:args[3],currency:args[2],recipient:address,status:"submitted"});return {status:"submitted"};}
-if(op==="peerContact")return contact;if(op==="inbox" || op==="scan")return {contacts:[contact],rows:messages,tips,notifications:true,hasEarlier:false};
+if(op==="peerContact")return contact;if(op==="inbox" || op==="scan")return {contacts:[{...contact,unread:unreadCount}],rows:messages,tips,notifications:true,hasEarlier:false};
 if(op==="dm"){messages.push({id:"fixture",ts:1700000000,body:args[2].body,out:true,peer,status:"submitted"});return "submitted";}
 if(op==="save"){Object.assign(account.profile,args[2]);account.revision++;return account;}if(op==="discover")return {rows:[{...foreign,profile:{...account.profile,name:"Peer Gallery"},verified:true},offline],next:null};
 if(op==="view"){if(args[1]===offline.tokenid)throw Error("Profile unavailable.");return {...foreign,profile:{...account.profile,handle:foreign.handle,name:"Peer Gallery",nfts:holdings},verified:true};}
@@ -37,6 +39,7 @@ app.whenReady().then(async()=>{
   await w.loadFile(path.join(root,"index.html"));await until('TRAY_APPS.some(a=>a.id==="salon")');
   await js('running=true;document.getElementById("setup").style.display="none";selectTab("minimall");true');
   await until('document.querySelector("[data-mall=salon]")?.offsetWidth>0');
+  await until('document.getElementById("mallSalonUnread")?.textContent==="3"');
   await js('document.querySelector("[data-mall=salon]").click();true');await until('document.querySelector("#view-salon.view--active .sl-profile h2")?.textContent==="Ada Morrow"');
   const take=async(name)=>{
     if(!process.env.SALON_SHOTS)return;
@@ -54,6 +57,10 @@ app.whenReady().then(async()=>{
     throw Error("Screenshot did not paint the active Salon heading: "+name);
   };
   await take("salon-light-desktop");
+  await js('mcd.fixtureStage("unknown");document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=beacon]")');
+  await js('document.querySelector("[data-sl=beacon]").click();true');await until('document.querySelector(".sl-profile")?.textContent.includes("View published page")');
+  assert(await js('mcd.fixtureCalls().includes("beaconStatus") && !mcd.fixtureCalls().includes("publish")'));
+  await js('mcd.fixtureStage("draft");document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=publish]")');
   await js('document.querySelector("[data-sl=edit]").click();true');await until('document.querySelector("[data-salon-edit]")');
   await js('document.querySelector("input[name=bio]").value="Edited in Linux";document.querySelector("[data-edit=save]").click();true');await until('document.querySelector(".sl-status")?.textContent.includes("Draft saved")');
   await take("salon-editor");await js('document.querySelector("[data-edit=back]").click();true');await until('document.querySelector(".sl-profile-head")?.textContent.includes("Edited in Linux")');
@@ -73,14 +80,15 @@ app.whenReady().then(async()=>{
   await take("salon-dark-profile");
   await js('document.querySelector("[data-sl=tip]").click();true');await until('document.querySelector("input[name=amount]")');
   await js('document.querySelectorAll("[data-money=amount]")[1].click();true');await until('document.querySelector("input[name=amount]").value==="5"');
-  await take("salon-tip");await js('document.querySelector("[data-money=sendTip]").click();true');await until('document.querySelector(".sl-status")?.textContent==="submitted"');
+  await take("salon-tip");await js('document.querySelector("input[name=amount]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}));true');await until('document.querySelector(".sl-status")?.textContent==="submitted"');
   await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=messages]")');
   await js('document.querySelector("[data-sl=messages]").click();true');await until('document.querySelector("[data-money=thread]")');
   await js('document.querySelector("[data-money=thread]").click();true');await until('document.querySelector("textarea[name=body]")');
-  await js('document.querySelector("textarea[name=body]").value="Private fixture note";document.querySelector("[data-money=send]").click();true');
+  await js('document.querySelector("textarea[name=body]").value="Private fixture note";document.querySelector("textarea[name=body]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",metaKey:true,bubbles:true}));true');
   await until('document.querySelector(".sl-post")?.textContent.includes("Private fixture note")');
   await take("salon-thread");await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=settings]")');
   await js('document.querySelector("[data-sl=settings]").click();true');await until('document.querySelector("[data-sl=moneySettings]")');
+  await js('document.querySelector("[data-sl=quickBlossom]").click();true');await until('document.querySelector(".sl-status")?.textContent.includes("Blossom is ready")');
   await js('document.querySelector("[data-sl=moneySettings]").click();true');await until('document.querySelector("[data-money=export]")');
   await take("salon-backup-settings");await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=feed]")');
   w.setSize(520,840);await js('document.querySelector("[data-sl=feed]").click();true');await until('document.querySelector(".sl-content")?.textContent.includes("No posts")');

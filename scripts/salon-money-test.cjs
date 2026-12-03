@@ -11,7 +11,7 @@ const derive=seed=>C.deriveIdentityDomain("0x"+seed,"salon-box-v1","salon-sign-v
 async function fixture(t){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),"salon-money-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
   const k=await derive("22".repeat(32)),peer=k.publicId.toLowerCase();
-  const state={time:1_720_000_000_000,height:12,wallet:own,balance:[held(token,"self",uri)],walletCoins:[],peerCoins:[],writes:[],confirms:[],notice:[],hosts:[],next:undefined,available:"100",file:path.join(dir,"backup"),consent:true};
+  const state={time:1_720_000_000_000,height:12,wallet:own,balance:[held(token,"self",uri)],walletCoins:[],peerCoins:[],writes:[],confirms:[],notice:[],badges:[],hosts:[],next:undefined,available:"100",file:path.join(dir,"backup"),consent:true};
   const peerData={handle:"peer",tokenid:peerToken,tipaddr:foreign,msgpk:peer};
   const run=async(c,w)=>{
     const ok=response=>({status:true,response});
@@ -25,7 +25,7 @@ async function fixture(t){
     request:async()=>({status:200,body:Buffer.from(JSON.stringify(peerData))}),
     hosting:{exportSalonHosts:()=>state.hosts,prepareSalonRestore:async hosts=>({commit:()=>{state.hosts=hosts;}})},
     confirm:async(title,detail)=>{state.confirms.push({title,detail});if(state.atConfirm)state.atConfirm();return state.consent;},
-    notify:(...v)=>state.notice.push(v),chooseBackup:async()=>state.file});
+    notify:(...v)=>state.notice.push(v),inboxChanged:n=>state.badges.push(n),chooseBackup:async()=>state.file});
   const api=restart(),a=api.internal.store.load(own);a.identity={tokenid:token,handle:"self",url:uri};
   a.profile={handle:"self",tokenid:token,tipaddr:receive,name:"Self"};a.tipAddress=receive;a.url=uri;
   a.follows=[{tokenid:peerToken,handle:"peer",url:peerUrl}];api.internal.store.setSeed(a,Buffer.from(vector.recipient,"hex"));api.internal.store.save(own,a);
@@ -105,4 +105,11 @@ test("pending approvals and success without a receipt remain protected against d
     await assert.rejects(restart().sendTip(own,peerToken.toUpperCase().replace("0X","0x"),MXUSD.toLowerCase(),"1","study"),/already/);
     assert.equal(state.writes.length,1);
   }
+});
+
+test("unread counts are durable and peer-specific, duplicate scans leave the badge unchanged and opening the inbox alone preserves it",async t=>{
+  const {api,state,restart}=await fixture(t);await api.scan(own);state.walletCoins=[{coinid:token,address:receive,state:{99:"0x"+vector.sealed}}];
+  await api.scan(own);assert.equal(await api.unreadCount(),1);const contact=(await api.inbox(own)).contacts[0];assert.equal(contact.unread,1);assert.deepEqual(state.badges,[1]);
+  assert.equal(await restart().unreadCount(),1);await api.scan(own);assert.deepEqual(state.badges,[1]);assert.equal((await api.inbox(own,contact.peer)).rows.length,1);
+  const rev=(await api.status()).revision;await api.readThread(own,contact.peer);assert.equal(await restart().unreadCount(),0);assert.deepEqual(state.badges,[1,0]);assert.equal((await api.status()).revision,rev);
 });
