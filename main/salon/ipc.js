@@ -1,5 +1,5 @@
 "use strict";
-const READ = new Set(["presence","status","choose","beaconStatus","discover","view","follow","feed","keepAlive","save","assetList","unprove","holding","upload","tipPreview","sendTip","checkTip","peerContact","dm","retryDm","inbox","scan","notifications","burn","exportBackup","importBackup","restoreHosted"]);
+const READ = new Set(["previewImage","presence","status","choose","beaconStatus","discover","view","follow","feed","keepAlive","save","assetList","unprove","holding","upload","tipPreview","sendTip","checkTip","peerContact","dm","retryDm","inbox","scan","notifications","burn","exportBackup","importBackup","restoreHosted"]);
 const CONFIRM = {claim:"Claim this Salon identity?",publish:"Publish this Salon profile?",open:"Open this public link?",prove:"Sign a proof of this holding?"};
 function register({ipcMain,protocol,app,ownerWindow,flavor,salon,confirm,guard}) {
   const authorized = event => {
@@ -7,6 +7,10 @@ function register({ipcMain,protocol,app,ownerWindow,flavor,salon,confirm,guard})
     if(flavor.id!=="pandamonium" || !w || w.isDestroyed() || event.sender!==w.webContents || event.senderFrame!==w.webContents.mainFrame) throw Error("The Salon requires the Pandamonium window.");
     guard();
   };
+  ipcMain.handle("mcd:salon:droppedFile",(event,wallet,revision,kind,host,file)=>{
+    authorized(event);
+    return salon.uploadDropped(wallet,revision,kind,host,file);
+  });
   ipcMain.handle("mcd:salon",async(event,op,...args)=>{
     authorized(event);
     if(!READ.has(op) && !Object.hasOwn(CONFIRM,op) && op!=="open")throw Error("Unknown Salon action.");

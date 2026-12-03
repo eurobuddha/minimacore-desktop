@@ -17,7 +17,7 @@ function draftChanges(input) {
     if(!Array.isArray(items) || items.length>cap)throw Error("This section has too many entries.");
     for(const x of items){
       if(!D.plain(x))throw Error("Invalid profile entry.");
-      if(key==="links" && (typeof x.label!=="string" || x.label.length>256 || !/^https?:\/\//i.test(x.url) || !D.remoteUrl(x.url)))throw Error("Check the link and label.");
+      if(key==="links" && (typeof x.label!=="string" || x.label.length>256 || !D.webLink(x.url)))throw Error("Check the link and label.");
       if(key==="gallery" && (!(["image","audio","video"].includes(x.type)) || !D.mediaUrl(x.url) || typeof x.caption!=="string" || x.caption.length>1024))throw Error("Check the gallery entry.");
       if(key==="posts" && (!(Number.isSafeInteger(x.ts)&&x.ts>0&&x.ts<100000000000) || typeof x.text!=="string" || x.text.length>8192 || (!x.text && !x.media) || (x.media && (!D.mediaUrl(x.media) || !["image","video","audio"].includes(x.type)))))throw Error("Check the post and attachment.");
     }
@@ -80,10 +80,10 @@ function createEditor(core,{pickFile,resizeJpeg}) {
     else v=await proof.verify(checkedRun,item,tid);
     await same(w);if(cache.size>=32)cache.delete(cache.keys().next().value);cache.set(id,v);return v;
   }
-  const upload=(w,rev,kind,hostId)=>withWrite(async(key,a)=>{
+  const uploadFile=(w,rev,kind,hostId,select)=>withWrite(async(key,a)=>{
     if(!Object.hasOwn(limits,kind))throw Error("Invalid media type.");await owner(key,a,rev);
     const host=hosting.list("salon").find(p=>p.id===(hostId||a.hostId));if(!host)throw Error("Choose a hosting destination first.");
-    const file=await pickFile(kind);if(!file)return null;await same(key);
+    const file=await select(kind);if(!file)return null;await same(key);
     const limit=Math.min(limits[kind],host.type==="keets"?24*MB:Infinity),fd=await open(file,"r");
     let b;
     try{const stat=await fd.stat();if(!stat.isFile() || stat.size<1 || stat.size>limit)throw Error("This media file exceeds the size limit.");
@@ -96,8 +96,15 @@ function createEditor(core,{pickFile,resizeJpeg}) {
     const ext=({"audio/mpeg":"mp3","audio/mp4":"m4a","image/jpeg":"jpg"})[type] || type.split("/")[1];
     const name=kind+"-"+Date.now().toString(36)+"-"+randomUUID().slice(0,8)+"."+ext;await same(key);
     const url=await hosting.putFile("salon",host.id,{relPath:a.profile.handle+"/media/"+name,bytes:b,mime:type});
-    await same(key);if(!D.remoteUrl(url))throw Error("The host returned an invalid media URL.");return {url,type:family};
+    await same(key);if(!D.remoteUrl(url))throw Error("The host returned an invalid media URL.");return {url,type:family,...(profiles?.mediaSrc?{src:profiles.mediaSrc(url,family)}:{})};
   },w);
-  return {save,assetList,prove,unprove,holding,upload};
+  async function previewImage(w,rev,url) {
+    await same(w);const account=store.load(w);if(!account.identity || account.revision!==rev)return "";
+    return D.mediaUrl(url)?profiles.mediaSrc(url,"image"):"";
+  }
+  return {save,assetList,prove,unprove,holding,previewImage,
+    upload:(w,rev,kind,hostId)=>uploadFile(w,rev,kind,hostId,pickFile),
+    uploadDropped:(w,rev,kind,hostId,file)=>uploadFile(w,rev,kind,hostId,()=>file)
+  };
 }
 module.exports={createEditor,draftChanges,mime,limits};

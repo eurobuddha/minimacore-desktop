@@ -1,24 +1,30 @@
 /* Exercise miniMall -> The Salon in the real renderer, with a fixture preload and no node or network. */
 "use strict";
 if(process.platform!=="linux" || !process.versions.electron)throw Error("Run in the isolated Linux Electron fixture.");
-const {app,BrowserWindow,nativeTheme,session}=require("electron"),fs=require("node:fs"),path=require("node:path"),os=require("node:os"),assert=require("node:assert/strict");
+const {app,BrowserWindow,nativeTheme,session,protocol,ipcMain}=require("electron"),fs=require("node:fs"),path=require("node:path"),os=require("node:os"),assert=require("node:assert/strict");
 const root=path.join(__dirname,"../renderer"),tmp=fs.mkdtempSync(path.join(os.tmpdir(),"salon-ui-"));
 app.on("window-all-closed",()=>{});  // The production-shell window closes before the separate generic preview opens.
 app.setPath("userData",tmp);app.commandLine.appendSwitch("use-angle","swiftshader");
 const files=fs.readdirSync(root).filter(f=>f.endsWith(".js"));
 const names=[...new Set(files.flatMap(f=>[...fs.readFileSync(path.join(root,f),"utf8").matchAll(/\bapi\.(\w+)\b/g)].map(m=>m[1])))];
 const createSalonPreview=require("./dev-preview/salon-fixture");
+protocol.registerSchemesAsPrivileged([{scheme:"salonmedia",privileges:{standard:true,secure:true,stream:true,supportFetchAPI:true}}]);
 const preload=path.join(tmp,"preload.js");
 fs.writeFileSync(preload,`
 const {contextBridge}=require("electron");
 const api=Object.fromEntries(${JSON.stringify(names)}.map(k=>[k,k.startsWith("on")?()=>{}:async()=>null]));
-Object.assign(api,{flavor:async()=>({id:"pandamonium"}),getConfig:async()=>({setupDone:true,walletDone:true,theme:"light",hiddenApps:[]}),keyMode:async()=>({mode:"classic"}),nodeStatus:async()=>({state:"starting"}),freezeList:async()=>[],shopNewCount:async()=>0,shopInit:async()=>({})},(${createSalonPreview.toString()})());
+Object.assign(api,{flavor:async()=>({id:"pandamonium"}),getConfig:async()=>({setupDone:true,walletDone:true,theme:"light",hiddenApps:[]}),keyMode:async()=>({mode:"classic"}),nodeStatus:async()=>({state:"starting"}),freezeList:async()=>[],shopNewCount:async()=>0,shopInit:async()=>({})},(${createSalonPreview.toString()})(true));
 contextBridge.exposeInMainWorld("mcd",api);`);
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 app.whenReady().then(async()=>{
+  const wav=Buffer.alloc(44+8000*15*2);
+  wav.write("RIFF");wav.writeUInt32LE(wav.length-8,4);wav.write("WAVEfmt ",8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);
+  wav.writeUInt32LE(8000,24);wav.writeUInt32LE(16000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write("data",36);wav.writeUInt32LE(wav.length-44,40);
+  const icon=fs.readFileSync(path.join(root,"icons/salon.svg"));
+  protocol.handle("salonmedia",req=>req.url.endsWith("c".repeat(64))?new Response(wav,{headers:{"Content-Type":"audio/wav"}}):new Response(icon,{headers:{"Content-Type":"image/svg+xml"}}));
   nativeTheme.themeSource="light";
   const w=new BrowserWindow({show:false,width:1440,height:960,webPreferences:{contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false,preload}});
-  const js=code=>w.webContents.executeJavaScript(code);
+  const js=code=>w.webContents.executeJavaScript(code,true);
   const until=async(code)=>{for(let i=0;i<100;i++){if(await js("Boolean("+code+")").catch(()=>false))return;await wait(70);}throw Error("Missing: "+code+"; view="+await js('document.querySelector("#salonBody").innerText.slice(0,180)'));};
   w.webContents.on("console-message",(e,l,m)=>{if(l>=3)console.error("Renderer:",m.slice(0,160));});
   await w.loadFile(path.join(root,"index.html"));await until('TRAY_APPS.some(a=>a.id==="salon")');
@@ -41,6 +47,23 @@ app.whenReady().then(async()=>{
     throw Error("Screenshot did not paint the active Salon heading: "+name);
   };
   await take("salon-light-desktop");
+  const key=(key,mod=false)=>js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:'+JSON.stringify(key)+',ctrlKey:'+!!mod+',bubbles:true,cancelable:true}));true');
+  await js('document.querySelector("[data-sl=zoom]").click();true');await until('document.querySelector("dialog[open] img")');
+  await js('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Zoom in").click();true');await until('document.querySelector("dialog img").style.width==="150%"');
+  await key("ArrowRight");await until('document.querySelector("dialog img").src.endsWith("b".repeat(64))');
+  await js('document.querySelector("dialog").close();true');await until('document.activeElement.dataset.sl==="zoom"');
+  await js('document.querySelector("[data-sl=play]").click();true');await until('document.querySelector(".sl-player audio").currentTime>0');
+  await key("f",true);await until('document.activeElement.hasAttribute("data-salon-filter")');
+  await js('const field=document.activeElement;field.value="offline";field.dispatchEvent(new Event("input",{bubbles:true}));true');
+  assert.equal(await js('document.querySelectorAll(".sl-card:not([hidden])").length'),1);
+  await js('document.activeElement.value="";document.activeElement.dispatchEvent(new Event("input",{bubbles:true}));true');
+  await key("n",true);await until('document.activeElement.name==="newPost"');
+  await js('document.querySelector("[name=bio]").value="Live edit";document.querySelector("[name=bio]").dispatchEvent(new Event("input",{bubbles:true}));true');
+  await until('document.querySelector("[data-salon-preview] .sl-profile-head")?.textContent.includes("Live edit")');
+  await js('document.querySelector("[data-edit=back]").click();true');await until('document.querySelector("[data-sl=edit]")');
+  assert(await js('document.querySelector(".sl-player audio").currentTime>0 && !document.querySelector(".sl-player audio").paused'));
+  await js('document.querySelector(".sl-player button").click();true');
+
   await js('document.querySelector("[data-sl=edit]").click();true');await until('document.querySelector("[data-salon-edit]")');
   await js('document.querySelector("input[name=bio]").value="Edited in Linux";document.querySelector("[data-edit=save]").click();true');await until('document.querySelector(".sl-status")?.textContent.includes("Draft saved")');
   await take("salon-editor");await js('document.querySelector("[data-edit=back]").click();true');await until('document.querySelector(".sl-profile-head")?.textContent.includes("Edited in Linux")');
@@ -106,6 +129,20 @@ app.whenReady().then(async()=>{
       if(process.env.SALON_SHOTS)fs.writeFileSync(path.join(process.env.SALON_SHOTS,theme+"-salon-"+width+"x"+height+".png"),img.toPNG());
     }
   }
+  const dropFile=path.join(tmp,"field-recording.wav");fs.writeFileSync(dropFile,wav);
+  let uploaded=0;
+  ipcMain.handle("mcd:salon:droppedFile",(_event,wallet,revision,kind,dest,file)=>{assert.equal(file,dropFile);assert.equal(kind,"audio");uploaded++;return true;});
+  const page=path.join(tmp,"native-drop.html");
+  fs.writeFileSync(page,'<div id="salonBody"><div style="width:400px;height:200px" data-salon-drop="gallery">Gallery</div></div><script>const target=document.querySelector("[data-salon-drop]");target.ondragover=e=>e.preventDefault();target.ondrop=e=>{e.preventDefault();window.mcd.salonUploadDrop("wallet",1,"audio","destination").catch(()=>{});};</script>');
+  ipcMain.on("mcd:langGet",event=>{event.returnValue="en";});
+  const dropWin=new BrowserWindow({show:true,webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,preload:path.join(__dirname,"../main/preload.js")}});
+  await dropWin.loadFile(page);
+  dropWin.webContents.debugger.attach("1.3");
+  for(const type of ["dragEnter","dragOver","drop"])await dropWin.webContents.debugger.sendCommand("Input.dispatchDragEvent",{type,x:65,y:65,data:{items:[],files:[dropFile],dragOperationsMask:1}});
+  for(let i=0;i<40&&!uploaded;i++)await wait(50);
+  assert.equal(uploaded,1);
+  assert.equal(await dropWin.webContents.executeJavaScript('window.mcd.salonUploadDrop("wallet",1,"audio","destination").then(()=>false,()=>true)'),true);
+  dropWin.destroy();
   console.log("PASS: miniMall launcher, full interaction paths, and generic ?view=salon at five sizes in both themes.");
   generic.destroy();app.exit(0);
 }).catch(e=>{console.error(e);app.exit(1);});

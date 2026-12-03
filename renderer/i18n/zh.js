@@ -6887,3 +6887,18 @@
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", { "EASIEST": "最简单" });
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", { "Trust host key": "信任主机密钥", "Verify the SFTP server fingerprint": "核对 SFTP 服务器指纹" });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Following": "关注中",
+  "Preview": "预览",
+  "Zoom in": "放大",
+  "Zoom out": "缩小",
+  "Choose one media file.": "请选择一个媒体文件。"
+});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The Salon": "沙龙",
+  "Profiles, posts and collections": "个人资料、动态和藏集",
+  "A Salon operation is in progress. Wait for its result before stopping the node.": "沙龙正在执行操作。请等待操作结果，再停止节点。",
+  "Salon backup": "沙龙备份"
+});

@@ -1,6 +1,6 @@
 /* Offline fixture shared by the generic preview and the Electron interaction proof. */
 "use strict";
-function createSalonPreview() {
+function createSalonPreview(withMedia=false) {
   const id = n => "0x"+n.repeat(64);
   const account = {
     wallet:id("1"), revision:2, hostId:"fixture", identity:{tokenid:id("2"),handle:"ada"},
@@ -9,6 +9,11 @@ function createSalonPreview() {
       about:"A working notebook of sketches, paintings and editions.",
       posts:[{ts:1686927600,text:"A new series of charcoal studies."}], links:[], gallery:[], nfts:[]}
   };
+  if(withMedia){
+    const gallery=account.profile.gallery;
+    const art=(type,key,caption)=>({type,url:"https://salon.example/art/"+key,src:"salonmedia://profile/"+key.repeat(64),caption});
+    gallery.push(art("image","a","Drawing I"),art("image","b","Drawing II"),art("audio","c","Field recording"));
+  }
   const peer = "0x"+"ab".repeat(64), address = "0x"+"bc".repeat(32);
   const visitor = {tokenid:id("3"), handle:"fixture", url:"https://salon.example/fixture/profile.json"};
   const offline = {tokenid:id("4"),handle:"offline",url:"https://salon.example/offline/profile.json"};
@@ -20,6 +25,9 @@ function createSalonPreview() {
     switch(op) {
       case "status": return account;
       case "presence": return true;
+      case "publish": account.announcement={stage:"confirmed"};return account;
+      case "previewImage": return "";
+      case "upload": return {url:"https://salon.example/selected",type:"image",src:"salonmedia://profile/"+"a".repeat(64)};
       case "tipPreview": return {handle:contact.handle,address,label:"MxUSD",sendable:"10"};
       case "sendTip":
         tips.push({amount:args[3],currency:args[2],recipient:address,status:"submitted"});

@@ -6900,3 +6900,18 @@
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", { "EASIEST": "НАЙПРОСТІШЕ" });
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", { "Trust host key": "Довіряти ключу сервера", "Verify the SFTP server fingerprint": "Перевірте відбиток сервера SFTP" });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Following": "Підписки",
+  "Preview": "Попередній перегляд",
+  "Zoom in": "Збільшити",
+  "Zoom out": "Зменшити",
+  "Choose one media file.": "Виберіть один медіафайл."
+});
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The Salon": "Салон",
+  "Profiles, posts and collections": "Профілі, дописи й колекції",
+  "A Salon operation is in progress. Wait for its result before stopping the node.": "Салон виконує операцію. Дочекайтеся результату перед зупинкою вузла.",
+  "Salon backup": "Резервна копія Салону"
+});
