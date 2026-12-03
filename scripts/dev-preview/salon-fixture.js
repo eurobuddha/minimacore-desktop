@@ -11,7 +11,10 @@ function createSalonPreview() {
   };
   const peer = "0x"+"ab".repeat(64), address = "0x"+"bc".repeat(32);
   const visitor = {tokenid:id("3"), handle:"fixture", url:"https://salon.example/fixture/profile.json"};
-  const profile = {...account.profile,handle:visitor.handle,name:"Quinn Harper",bio:"Prints and paper studies."};
+  const offline = {tokenid:id("4"),handle:"offline",url:"https://salon.example/offline/profile.json"};
+  const holdings=[{tokenid:id("5"),coinid:id("6"),name:"Field studies",editions:[{src:"",caption:"Edition #12",url:"mx1:fixture"}]}];
+  let copied="",opened="";
+  const profile = {...account.profile,handle:visitor.handle,name:"Peer Gallery",bio:"Prints and paper studies.",nfts:holdings};
   const contact = {peer,handle:visitor.handle,address}, messages = [], tips = [];
   async function salon(op,...args) {
     switch(op) {
@@ -28,8 +31,9 @@ function createSalonPreview() {
         messages.push({id:"fixture",ts:1700000000,body:args[2].body,out:true,peer,status:"submitted"});
         return "submitted";
       case "save": Object.assign(account.profile,args[2]);account.revision++;return account;
-      case "discover": return {rows:[{...visitor,profile,verified:true}],next:null};
-      case "view": return {...visitor,profile,verified:true};
+      case "discover": return {rows:[{...visitor,profile,verified:true},offline],next:null};
+      case "open": opened=args[1];return true;
+      case "view": if(args[1]===offline.tokenid)throw Error("Profile unavailable.");return {...visitor,profile,verified:true};
       case "feed": return {rows:[],unavailable:0};
       case "keepAlive": account.keepAlive=args[1]===true;return account;
       case "follow": account.follows=args[2]?[visitor]:[];return account;
@@ -37,6 +41,6 @@ function createSalonPreview() {
       default: throw Error("Unsupported Salon preview action: "+op);
     }
   }
-  return {salon, slnHosts:{list:async()=>[]}};
+  return {salon,clip:async value=>{copied=value;},readFixtureClipboard:()=>copied,readFixtureOpened:()=>opened,slnHosts:{list:async()=>[]}};
 }
 if(typeof module!=="undefined" && module.exports)module.exports=createSalonPreview;

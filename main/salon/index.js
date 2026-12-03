@@ -212,6 +212,14 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
     }));
     await same(w);rows.sort((a,b)=>b.ts-a.ts);return {rows:rows.slice(0,500),unavailable};
   }
+  const renewal=require("./renewal").createRenewal({now,square,cmd,same,verified,myTokens,
+    checkpoint:async(w,a)=>{await same(w);store.checkpoint(w,a);},
+    dispatch:async(command,w,beforeSubmit)=>{await same(w);return run(command,beforeSubmit);}});
+  async function presence(w) {
+    // A tab heartbeat selects the cadence only. The actual pass re-reads node identity under withWrite.
+    if (w!==latestWallet || !D.TOKEN(w)) await same(w);
+    renewal.presence(w);
+  }
   async function keepAlive(w,enable) {return withWrite(async(key,a)=>{a.keepAlive=enable===true;await persist(key,a);return summary(key,a);},w);}
   async function tick() {
     if(lock || !fs.existsSync(dir)) return;
@@ -220,32 +228,14 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
       if(a.tipAddress || a.profile.tipaddr)await money.poll(w,a).catch(()=>{});
       const id=a.identity.tokenid.toLowerCase(),pending=a.announcements[id];
       if(pending && ["submitted","unknown"].includes(pending.stage)) {await announce(w,a,false);return;}
-      if(!a.keepAlive) return;
-      const fresh=await square(FRESH), others=await square(SCAN), seen=new Set(fresh.map(r=>r.tokenid.toLowerCase()));
-      a.renewals ||= {};
-      let changed=false;
-      for(const confirmed of seen) if(a.renewals[confirmed]) {delete a.renewals[confirmed];changed=true;}
-      let posts=0;
-      const own={...a.identity,url:a.url};
-      for(const link of [own,...a.follows,...others]) {
-        const id=link.tokenid.toLowerCase();
-        if(seen.has(id) || a.renewals[id] || posts>=6) continue;
-        if(id!==own.tokenid.toLowerCase() && !await verified(link)) continue;
-        if(id===own.tokenid.toLowerCase() && !(await myTokens()).some(row=>row.tokenid.toLowerCase()===id)) continue;
-        a.renewals[id]={url:link.url,at:now()}; await persist(w,a);
-        let response;
-        try { response=await run(D.announceCommand(link)); } catch {}
-        if(response?.status===false && !response.pending && !response.response?.txpowid) delete a.renewals[id];
-        seen.add(id); posts++;changed=true;
-      }
-      if(changed) await persist(w,a);
+      await renewal.tick(w,a);
     });
   }
   async function open(w, url) {
     await same(w);
     if (!D.remoteUrl(url) || !/^https?:/.test(url)) throw Error("This Salon link cannot open in a browser.");
     const a=store.load(w), owned=[a.url, ...(a.profile.links || []).map(x=>x.url)];
-    if (!owned.includes(url) && !profiles.hasLink(url)) throw Error("Select a link from the current Salon.");
+    if (!owned.includes(url) && !profiles.hasLink(url) && !a.follows.some(f=>f.url===url) && !Array.from(known.values()).some(f=>f.url===url)) throw Error("Select a link from the current Salon.");
     await openPublic(url);
   }
   const internal={store,withWrite,cmd,run,same,keys,profiles,persist,summary,linkFor,verified,now,hosting};
@@ -253,7 +243,7 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
   const money=require("./money").createMoney(internal,{confirm,notify});
   const backups=require("./backup").createBackup(internal,{chooseBackup,confirm});
   return {...editor,...backups,tipPreview:money.tipPreview,sendTip:money.sendTip,checkTip:money.checkTip,peerContact:money.peerContact,dm:money.dm,retryDm:money.retryDm,inbox:money.inbox,scan:money.scan,notifications:money.notifications,burn:money.burn,
-    status,open,choose,claim,publish,beaconStatus,discover,view,follow,feed,keepAlive,tick,readSalonOwner,readSalonSeed,
+    status,open,choose,claim,publish,beaconStatus,discover,view,follow,feed,keepAlive,presence,tick,readSalonOwner,readSalonSeed,
     serveMedia:profiles.serve, busy:()=>lock,
     internal};
 }

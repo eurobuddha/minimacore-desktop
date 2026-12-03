@@ -47,6 +47,16 @@ app.whenReady().then(async()=>{
   nativeTheme.themeSource="dark";await until('matchMedia("(prefers-color-scheme: dark)").matches');
   await js('document.documentElement.dataset.theme="dark";document.querySelector("[data-sl=discover]").click();true');await until('document.querySelector("[data-sl=view].sl-card")');
   await js('document.querySelector("[data-sl=view].sl-card").click();true');await until('document.querySelector("[data-sl=follow]")');
+  await until('document.querySelector(".sl-profile")?.textContent.includes("Edition #12")');
+  await js('document.querySelector("[data-sl=share]").click();true');await until('mcd.readFixtureClipboard()==="https://salon.example/fixture/profile.json"');
+  await js('document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=publish]")');
+  await js('document.querySelector("[data-sl=share]").click();true');await until('mcd.readFixtureClipboard()==="https://salon.example/ada/profile.json"');
+  await js('document.querySelector("[data-sl=discover]").click();true');await until('document.querySelectorAll("[data-sl=view].sl-card").length===2');
+  await js('document.querySelectorAll("[data-sl=view].sl-card")[1].click();true');await until('document.querySelector("[data-sl=offlineOpen]")');
+  assert(await js('!document.querySelector(".sl-profile") && !document.querySelector("[data-sl=tip]") && !document.querySelector("[data-sl=message]")'));
+  await js('document.querySelector("[data-sl=offlineOpen]").click();true');await until('mcd.readFixtureOpened()==="https://salon.example/offline/profile.json"');
+  await js('document.querySelector("[data-sl=discover]").click();true');await until('document.querySelector("[data-sl=view].sl-card")');
+  await js('document.querySelector("[data-sl=view].sl-card").click();true');await until('document.querySelector("[data-sl=follow]")');
   await take("salon-dark-profile");
   await js('document.querySelector("[data-sl=tip]").click();true');await until('document.querySelector("input[name=amount]")');
   await js('document.querySelectorAll("[data-money=amount]")[1].click();true');await until('document.querySelector("input[name=amount]").value==="5"');
