@@ -50,6 +50,7 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     const url=new URL(requested.url), entry=media.get(url.pathname.slice(1));
     if (requested.method!=="GET" || url.host!=="profile" || !entry) return new Response(null,{status:404});
     try {
+      if(entry.type!=="image" && !entry.url.startsWith("keets://")) return require("./stream").serve(httpUrl(entry.url),entry.type,requested);
       let bytes,type;
       if (entry.url.startsWith("keets://")) bytes=await fetchKeets(entry.url);
       else {
@@ -57,14 +58,7 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
         if (r.status!==200) throw Error(); bytes=r.body;
       }
       const b=Buffer.from(bytes);
-      if (b.subarray(0,8).equals(Buffer.from("89504e470d0a1a0a","hex"))) type="image/png";
-      else if (b[0]===255 && b[1]===216 && b[2]===255) type="image/jpeg";
-      else if (/^GIF8[79]a/.test(b.toString("ascii",0,6))) type="image/gif";
-      else if (b.toString("ascii",0,4)==="RIFF" && b.toString("ascii",8,12)==="WEBP") type="image/webp";
-      else if (b.toString("ascii",4,8)==="ftyp") type=entry.type==="audio"?"audio/mp4":"video/mp4";
-      else if (b.toString("ascii",0,4)==="OggS") type="audio/ogg";
-      else if (b.toString("ascii",0,3)==="ID3" || (b[0]===255 && (b[1]&224)===224)) type="audio/mpeg";
-      else if (b.subarray(0,4).equals(Buffer.from("1a45dfa3","hex"))) type="video/webm";
+      type=require("./editor").mime(b,entry.type);
       if (!type || !type.startsWith(entry.type+"/")) throw Error();
       return new Response(b,{headers:{"Content-Type":type,"X-Content-Type-Options":"nosniff","Cache-Control":"private, max-age=90"}});
     } catch {return new Response(null,{status:404});}

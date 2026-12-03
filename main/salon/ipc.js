@@ -1,6 +1,6 @@
 "use strict";
-const READ = new Set(["status","choose","beaconStatus","discover","view","follow","feed","keepAlive"]);
-const CONFIRM = {claim:"Claim this Salon identity?",publish:"Publish this Salon profile?",open:"Open this public link?"};
+const READ = new Set(["status","choose","beaconStatus","discover","view","follow","feed","keepAlive","save","assetList","unprove","holding","upload"]);
+const CONFIRM = {claim:"Claim this Salon identity?",publish:"Publish this Salon profile?",open:"Open this public link?",prove:"Sign a proof of this holding?"};
 function register({ipcMain,protocol,app,ownerWindow,flavor,salon,confirm,guard}) {
   const authorized = event => {
     const w=ownerWindow();
@@ -12,7 +12,7 @@ function register({ipcMain,protocol,app,ownerWindow,flavor,salon,confirm,guard})
     if(!READ.has(op) && !Object.hasOwn(CONFIRM,op) && op!=="open")throw Error("Unknown Salon action.");
     if(Object.hasOwn(CONFIRM,op)){
       await salon.internal.same(args[0]);
-      const detail=op==="open"?String(args[1]).slice(0,4096):op==="claim"?"@"+String(args[1]?.handle || "").slice(0,40):"The profile and current Salon pointer will be public.";
+      const detail=op==="prove"?String(args[2]).slice(0,80):op==="open"?String(args[1]).slice(0,4096):op==="claim"?"@"+String(args[1]?.handle || "").slice(0,40):"The profile and current Salon pointer will be public.";
       if(!await confirm(CONFIRM[op],detail))throw Error("Cancelled");
       authorized(event);
     }

@@ -7,7 +7,7 @@ const pageBytes=fs.readFileSync(path.join(__dirname,"public-page.html"));
 if(createHash("sha256").update(pageBytes).digest("hex")!==require("./page-manifest.json").sha256) throw Error("The pinned Salon public page failed verification.");
 const page=code=>Buffer.from(pageBytes.toString().replace("__SALON_LANGUAGE__",({en:"en",zh:"zh-Hans","zh-Hans":"zh-Hans",ru:"ru",uk:"uk"})[code] || "en"));
 const FRESH=1000,SCAN=1500;
-function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},language=()=>"en",now=Date.now,readWallet,openPublic}) {
+function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},language=()=>"en",now=Date.now,readWallet,openPublic,pickFile,resizeJpeg}) {
   const store=createStore(dir,safeStorage,platform);
   const profiles=createProfiles({request,now,fetchKeets:ref=>hosting.fetchSalonKeets(ref)});
   let lock=false,latestWallet="",entriesCache=null;
@@ -243,8 +243,10 @@ function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},
     if (!owned.includes(url) && !profiles.hasLink(url)) throw Error("Select a link from the current Salon.");
     await openPublic(url);
   }
-  return {status,open,choose,claim,publish,beaconStatus,discover,view,follow,feed,keepAlive,tick,readSalonOwner,readSalonSeed,
+  const internal={store,withWrite,cmd,run,same,keys,profiles,persist,summary,linkFor,verified,now,hosting};
+  const editor=require("./editor").createEditor(internal,{pickFile,resizeJpeg});
+  return {...editor,status,open,choose,claim,publish,beaconStatus,discover,view,follow,feed,keepAlive,tick,readSalonOwner,readSalonSeed,
     serveMedia:profiles.serve, busy:()=>lock,
-    internal:{store,withWrite,cmd,run,same,keys,profiles,persist,summary,linkFor,verified,now,hosting}};
+    internal};
 }
 module.exports={createSalon,page};
