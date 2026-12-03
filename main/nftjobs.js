@@ -44,7 +44,36 @@ const TXPOW_OVERHEAD = 12000;
 let workerTimeout = 180000;
 const ENGINE_VERBS = /^(?:block|balance|tokens|tokencreate|coins|send|txn(?:create|delete|check|input|output|state|sign|basics|post))(?: |$)/;
 const root = () => path.join(app.getPath("userData"), "nftwallet");
-const log = (line) => { try { require("./node-manager").log("[nftwallet] " + line); } catch (e) { /* no node log in a test */ } };
+const logWallet = new (require("node:async_hooks").AsyncLocalStorage)();
+const {createNodeLog, fileText, scrub} = require("./nodelog");
+function walletLog(id) {
+  if (!HEX.test(id)) throw Error("Invalid wallet identity");
+  return createNodeLog(path.join(root(),"logs",id),{maxBytes:256*1024});
+}
+function log(line) {
+  try {
+    const node=require("./node-manager");
+    node.log("[nftwallet] " + line);
+    const id=logWallet.getStore();
+    if (id) {
+      fs.mkdirSync(root(),{recursive:true,mode:0o700});
+      walletLog(id).append(scrub(line,node.secret).slice(0,8192));
+    }
+  } catch { /* Diagnostic storage cannot interrupt a mint or transfer. */ }
+}
+async function engineLog(id,clear=false) {
+  if (!HEX.test(id) || typeof clear!=="boolean") throw Error("Invalid wallet identity");
+  return withWallet(id,()=>{
+    const files=walletLog(id);
+    if (clear) {
+      for (const file of [files.older,files.file]) {
+        try {fs.unlinkSync(file);} catch(e) {if (e.code!=="ENOENT") throw e;}
+      }
+      return [];
+    }
+    return fileText(files).trimEnd().split("\n").filter(Boolean).slice(-250).reverse();
+  });
+}
 let queue = Promise.resolve(), ticking = false, lastTick = "";
 // main.js: freeze.isFrozen("nftwallet"), one check for every spend NFTwallet makes (nftwallet.move, nftcoins.post and distribute,
 // Mint again), each made before its journal row is written.
@@ -100,7 +129,7 @@ async function withWallet(id, fn) {
     const actual = await identity();
     if (id && id !== actual) throw Error("The node wallet changed. Review the action again.");
     const state = read(actual);
-    return fn(state, () => save(actual,state), actual);
+    return logWallet.run(actual, fn, state, () => save(actual,state), actual);
   });
 }
 function safeText(value, max) {
@@ -652,7 +681,7 @@ async function activeWork() {
     return out;
   });
 }
-module.exports={survey,nextJobId,status,mint,tick,withWallet,identity,assertIdentity,recover,cleanBuilt,txnGone,activeWork,setValidationUploader,setFrozenCheck,assertNotFrozen,frozen:()=>frozen(),
+module.exports={engineLog,survey,nextJobId,status,mint,tick,withWallet,identity,assertIdentity,recover,cleanBuilt,txnGone,activeWork,setValidationUploader,setFrozenCheck,assertNotFrozen,frozen:()=>frozen(),
   _txpowRefusal:txpowRefusal,_TXPOW_OVERHEAD:TXPOW_OVERHEAD,_androidJson:androidJson,_nodeLen:nodeLen,_collectionMeta:collectionMeta,_jointGate:jointGate,_checkTokencreate:checkTokencreate,
   _setWorkerTimeout:(ms)=>{ workerTimeout=ms; }};
 // Only custom spends made by NFTwallet have a node transaction to delete. Legacy Token/NFT mint

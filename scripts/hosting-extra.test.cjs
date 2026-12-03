@@ -107,3 +107,15 @@ test("Keets checks its own drive, authenticates local media requests, verifies r
   const h="b".repeat(64),big=n=>"keets://"+drive+"/salon/owner/media/"+n+"-"+h+".mp4?hash="+h;
   assert.throws(()=>usage(Buffer.from(JSON.stringify({a:big(15*1024*1024),b:big(10*1024*1024)}))),/24 MB/);
 });
+
+test("freezing during native Arweave consent stops payment and private wallet backup",async()=>{
+  let held=false,posts=0;
+  const dest=path.join(root,"must-not-be-written.json");
+  const svc=make("ar-hold",{guardFor:()=>()=>{if(held)throw Error("wallet held");},
+    confirmSpend:()=>{held=true;return true;},chooseWalletBackup:()=>{held=true;return dest;},
+    request:async(method)=>{if(method==="POST")posts++;return reply(200);}});
+  const p=await svc.save("atelier",{type:"arweave",arweave:{jwk:JSON.stringify(fixture.jwk)}});
+  await assert.rejects(svc.putFile("atelier",p.id,{relPath:"a/photo.jpg",mime:"image/jpeg",bytes:Buffer.alloc(110000)}),/held/);
+  assert.equal(posts,0);
+  held=false;await assert.rejects(svc.backupWallet("atelier",p.id),/held/);assert.ok(!fs.existsSync(dest));
+});

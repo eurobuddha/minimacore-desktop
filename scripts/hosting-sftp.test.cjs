@@ -32,7 +32,7 @@ function serverFixture(name,extra={}) {
       dials.push([pin,port]);
       const server=new Server({hostKeys:[key]},client=>{
         client.on("error",()=>{}).on("authentication",ctx=>{
-          if(ctx.method==="none") return ctx.reject(["password","publickey"]);
+          if(ctx.method==="none") {extra.beforeAuth?.();return ctx.reject(["password","publickey"]);}
           accepted.push(ctx.method);
           if(ctx.method==="password" && ctx.password==="fixture-password") ctx.accept();
           else if (ctx.method==="publickey" && extra.acceptKey) ctx.accept();
@@ -75,7 +75,7 @@ function serverFixture(name,extra={}) {
   const confirms=[],svc=createHosting({file:path.join(root,name),safeStorage:keyring,platform:"linux",checkHost:async()=>{},
     request:async()=>({status:206,body:Buffer.from("x")}),sftpOptions:options,
     confirmHostKey:async args=>{confirms.push(args);return extra.confirm?extra.confirm(args):true;},
-    readSalonOwner:extra.owner});
+    readSalonOwner:extra.owner,guardFor:extra.guardFor});
   return {svc,accepted,dials,paths,files,confirms,changeKey:()=>{key=keys[1];}};
 }
 
@@ -144,4 +144,21 @@ test("Salon stable documents publish twice with the OpenSSH extension; standard 
     assert.deepEqual([...f.files.keys()],["/publish/artist/index.html"]);
     assert.equal(f.files.get("/publish/artist/index.html").toString(),atomicRename?"second":"first");
   }
+});
+
+test("wallet hold during native SFTP trust leaves the fingerprint unpinned and sends no credentials",async()=>{
+  let held=false;
+  const f=serverFixture("held",{guardFor:()=>()=>{if(held)throw Error("wallet held");},confirm:()=>{held=true;return true;}});
+  const p=await f.svc.save("atelier",base);
+  await assert.rejects(f.svc.putFile("atelier",p.id,data),/wallet held/);
+  held=false;assert.ok(!f.svc.list("atelier")[0].sftp.hostKeyFp);
+  assert.deepEqual(f.accepted,[]);assert.equal(f.files.size,0);
+});
+
+test("freezing after SSH key exchange but before its credential request withholds authentication",async()=>{
+  let held=false;
+  const f=serverFixture("held-before-auth",{guardFor:()=>()=>{if(held)throw Error("wallet held");},beforeAuth:()=>{held=true;}});
+  const profile=await f.svc.save("atelier",base);
+  await assert.rejects(f.svc.putFile("atelier",profile.id,data),/wallet held/);
+  assert.deepEqual(f.accepted,[]);assert.equal(f.files.size,0);
 });

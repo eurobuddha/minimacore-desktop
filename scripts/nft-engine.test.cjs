@@ -1508,3 +1508,17 @@ test("Atelier Studio persists web validation and edition traits, and a repeated 
   const commands=n.sent.filter(v=>v.startsWith("tokencreate "));assert.equal(commands.length,1);
   assert.match(commands[0],/"name":"Edition","description":"","url":/);assert.match(commands[0],/"attributes":\[{"trait_type":"Paper","value":"Linen"}\]/);assert.match(commands[0],/ signtoken:0xAB/);
 });
+
+test("the Atelier log follows the verified mint wallet, clears only its own history, and leaves the node diagnostic log intact",async()=>{
+  await notAccepted();
+  const entries=await jobs.engineLog(PK);
+  assert.ok(entries.some(line=>line.includes("was not accepted")));
+  const global=LOGS.slice();
+  await assert.rejects(jobs.engineLog(T2,true),/wallet changed/);
+  const otherLog=path.join(DIR,"nftwallet","logs",T2,"node.log");
+  fs.mkdirSync(path.dirname(otherLog),{recursive:true});fs.writeFileSync(otherLog,"another wallet");
+  assert.deepEqual(await jobs.engineLog(PK,true),[]);
+  assert.deepEqual(await jobs.engineLog(PK),[]);
+  assert.equal(fs.readFileSync(otherLog,"utf8"),"another wallet");
+  assert.deepEqual(LOGS,global);
+});

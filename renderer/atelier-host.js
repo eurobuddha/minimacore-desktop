@@ -1,7 +1,6 @@
 /* The opaque atroom frame receives a private MessagePort. It has no wallet or file path API. */
 "use strict";
 const AtelierArt = (() => {
-  const draftKey = "pandamonium.atelier.art.v1";
   const data64 = /^[A-Za-z0-9+/]+={0,2}$/;
   const svgTags = new Set("svg g defs use circle ellipse image line linearGradient radialGradient clipPath path pattern polygon polyline rect stop".split(" "));
   const attrs = new Set("xmlns xmlns:xlink viewBox x y x1 x2 y1 y2 r rx ry cx cy d fill fill-opacity fill-rule height width clip-path clip-rule href xlink:href id offset opacity patternUnits patternTransform points shape-rendering stop-color stop-opacity stroke stroke-dasharray stroke-linecap stroke-linejoin stroke-opacity stroke-width transform transform-origin gradientTransform gradientUnits fx fy preserveAspectRatio".split(" "));
@@ -44,6 +43,9 @@ const AtelierArt = (() => {
   }
   function open(host, options = {}) {
     if (!["generative", "photo", "filtr"].includes(options.lane)) throw new Error("Unknown Atelier art room");
+    if (typeof options.walletId !== "string" || !/^0x[0-9a-f]{64}$/i.test(options.walletId))
+      throw Error("The node wallet changed. Review the action again.");
+    const draftKey = "pandamonium.atelier.art.v1." + options.walletId.toLowerCase();
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.title = options.lane === "filtr" ? "FILTR" : "Atelier";

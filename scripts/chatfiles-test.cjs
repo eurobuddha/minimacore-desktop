@@ -625,7 +625,7 @@ function loadChat() {
   return require("../main/chat");
 }
 // (0.19.196: the fetch's file path is quoted, as the data folder holds a space; the stand-in takes the quotes off)
-test("0.19.6: the page's policy lets a voice note play: what Chat hands the player is a data: URL, and media-src allows exactly that", async () => {
+test("0.19.6: the page's policy lets a voice note play: what Chat hands the player is a data: URL, and media-src also allows guarded Salon media", async () => {
   const chat = loadChat();
   chat._setRunner(async (cmd) => { const f = cmd.split(" file:")[1].replace(/^"|"$/g, ""); fs.writeFileSync(f, Buffer.from("OggS-not-really")); return { status: true, response: {} }; });
   const url = await chat.fetchMedia("keets://" + "ab".repeat(32) + "/chat/vn-1.ogg?hash=" + "cd".repeat(32));
@@ -635,7 +635,7 @@ test("0.19.6: the page's policy lets a voice note play: what Chat hands the play
   const policy = Object.fromEntries(csp.split(";").map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([k, ...v]) => [k, v]));
   const allowed = (dir, u) => (policy[dir] || policy["default-src"]).includes(new URL(u).protocol);
   assert.ok(allowed("media-src", url), "the player's URL is allowed (with no media-src, default-src 'none' blocked it)");
-  assert.deepEqual(policy["media-src"], ["data:"], "and nothing wider: no blob:, no file, no network");
+  assert.deepEqual(policy["media-src"], ["data:","salonmedia:"], "and nothing wider: no blob:, no file, no network");
   assert.deepEqual(policy["default-src"], ["'none'"]);
 });
 

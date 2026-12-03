@@ -54,3 +54,21 @@ test("The vendored paprika model processes a synthetic 512-square picture with t
     assert.notEqual(output.data[300], output.data[509]);
   } finally { await session.release(); }
 });
+
+test("the art room only resumes the validated current wallet's draft",()=>{
+  const vm=require("node:vm"),source=fs.readFileSync(path.join(__dirname,"../renderer/atelier-host.js"),"utf8");
+  const storage=new Map([["pandamonium.atelier.art.v1",'{"seed":"unowned","cfgs":{}}']]);
+  let frame,channel,opened;
+  const env={window:{},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
+    MessageChannel:class {constructor(){channel=this;this.port1={close(){}};this.port2={};}},
+    document:{documentElement:{dataset:{}},createElement(){return frame={setAttribute(){},style:{},remove(){},addEventListener(_e,fn){this.load=fn;},contentWindow:{postMessage(data){opened=data;}}};}}};
+  vm.runInNewContext(source,env);
+  const host={replaceChildren(){}}, a="0x"+"a".repeat(64),b="0x"+"b".repeat(64);
+  function open(id) {const panel=env.window.AtelierArt.open(host,{lane:"generative",walletId:id});frame.load();return panel;}
+  for (const id of [undefined,"",a+"x",{}]) assert.throws(()=>open(id),/wallet changed/);
+  const first=open(a);assert.equal(opened.draft,"");
+  const draft=JSON.stringify({seed:"artist",cfgs:{}});
+  channel.port1.onmessage({data:{type:"draft",json:draft}});first.close();
+  open(b).close();assert.equal(opened.draft,"");
+  open("0x"+a.slice(2).toUpperCase()).close();assert.equal(opened.draft,draft);
+});

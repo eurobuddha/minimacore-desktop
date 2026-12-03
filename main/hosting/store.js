@@ -44,6 +44,10 @@ function createStore(file,safeStorage,platform=process.platform) {
       const fd=fs.openSync(tmp,"wx",0o600);
       try { fs.writeFileSync(fd,JSON.stringify(db)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
       fs.renameSync(tmp,file);
+      if (process.platform !== "win32") {
+        const parent=fs.openSync(dir,"r");
+        try { fs.fsyncSync(parent); } finally { fs.closeSync(parent); }
+      }
     } catch(e) { try { fs.unlinkSync(tmp); } catch {} throw Error("Hosting destinations could not be saved."); }
   }
   function row(db,id) {

@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
   let frame;
   async function open(lane) {
     console.log("Opening",lane);
-    await host("window.active?.close(); window.received=null; window.active=AtelierArt.open(document.querySelector('main'),{lane:"+JSON.stringify(lane)+", onCollection(v){received=v}, onNft(v){received=v}});true");
+    await host("window.active?.close(); window.received=null; window.active=AtelierArt.open(document.querySelector('main'),{lane:"+JSON.stringify(lane)+", walletId:'0x'+'a'.repeat(64), onCollection(v){received=v}, onNft(v){received=v}});true");
     frame = await until(() => win.webContents.mainFrame.frames.find(f => f.url === "atroom://studio/index.html"),"custom scheme frame");
     await until(() => frame.executeJavaScript("typeof roomPort !== 'undefined' && !!roomPort"),"studio handshake");
   }

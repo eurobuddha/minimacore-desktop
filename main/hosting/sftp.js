@@ -18,6 +18,7 @@ function dial(address, port) {
 }
 async function openSftp(profile, options={}) {
   const cfg=profile.sftp, pin=await (options.vetHost || vetHost)(cfg.host);
+  options.check?.();
   if (!pin) throw Error("The SFTP host is not publicly reachable.");
   const keyMode=cfg.auth==="key";
   if (keyMode && !cfg.privateKey) throw Error("Enter the unencrypted SFTP private key.");
@@ -30,7 +31,13 @@ async function openSftp(profile, options={}) {
   socket.setTimeout?.(15000);
   client.on("timeout",()=>{broken=true;socket.destroy();});
   client.on("error",()=>{broken=true;});   // also installed after the handshake, until the socket closes
-  let sftp;
+  // Use ssh2's normal none → configured method order, checking the wallet again at the authentication callback.
+  const authMethods=["none",keyMode?"publickey":"password"];
+  let sftp,guardError;
+  function authorized() {
+    try {options.check?.();return true;}
+    catch(e) {guardError=e;return false;}
+  }
   try {
     sftp=await new Promise((resolve,reject)=>{
       const fail=e=>{cleanup();reject(e);};
@@ -40,13 +47,16 @@ async function openSftp(profile, options={}) {
       client.once("error",fail).once("close",lost).once("ready",ready);
       client.connect({sock:socket,username:cfg.user,readyTimeout:15000,
         ...(keyMode?{privateKey:cfg.privateKey}:{password:cfg.password}),
+        authHandler:()=>authorized() && (authMethods.shift() || false),
         hostVerifier:key=>{
+          if (!authorized()) return false;
           seen=fingerprint(key);
           return Boolean(cfg.hostKeyFp) && seen===cfg.hostKeyFp;
         }});
     });
   } catch(e) {
     close();
+    if (guardError) throw guardError;
     if (seen && !cfg.hostKeyFp) throw new FirstContact(seen);
     if (seen && seen!==cfg.hostKeyFp) throw Error("HOST KEY CHANGED for "+cfg.host+". Server fingerprint "+seen+". Verify the server before trusting a new destination.");
     if (e.level==="client-authentication") throw Error(keyMode ? "The SFTP server rejected the key. Check that it is unencrypted and authorized for this user." : "The SFTP server rejected the password. Check the username and password, or use an authorized private key.");
@@ -54,6 +64,7 @@ async function openSftp(profile, options={}) {
   }
   // Keep server text out of errors. SSH_FX_NO_SUCH_FILE alone establishes that a target is free.
   async function operation(name,...args) {
+    options.check?.();
     if (broken || closed) throw Error("The SFTP connection was interrupted.");
     return new Promise((resolve,reject)=>{
       let done=false;
