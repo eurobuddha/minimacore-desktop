@@ -55,3 +55,11 @@ test("only a confirmed non-StateNFT definition unfiles a departed adoption",asyn
   fixture([],{[token]:{status:false}},[row]);
   assert.equal((await gallery.gallery()).collections[0].id,3);
 });
+
+test("a definition without the requested token identity cannot change adoption",async()=>{
+  const prior={id:4,created:0,name:"Paper",phase:"DONE",tokenid:token,items:[]};
+  fixture([item],{[token]:{status:true,response:{script:"RETURN TRUE"}}},[prior]);
+  assert.equal((await gallery.gallery()).collections[0].id,4);
+  fixture([item],{[token]:{status:true,response:{script,name:item.token}}});
+  assert.equal((await gallery.gallery()).collections.length,0);
+});

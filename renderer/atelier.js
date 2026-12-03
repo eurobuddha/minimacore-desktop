@@ -261,7 +261,7 @@ const AtelierGallery = (() => {
       wireNftActivity(recovery,snapshot.walletId,api.atelierRecover,open);
       inspector.append(recovery);
     }
-    if (window.AtelierDispatch && owned.some(c => c.edition)) {
+    if (window.AtelierDispatch && row.id && row.tokenid && snapshot.walletId) {
       inspector.append(button(t("Airdrop"),()=> {
         section = "dispatch";
         root().replaceChildren();

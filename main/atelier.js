@@ -58,7 +58,7 @@ async function gallery() {
         try { definition = await read("tokens tokenid:" + tokenid); }
         catch { unavailable++; continue; }
         if (typeof definition?.script !== "string" || !definition.script.trim() ||
-            (definition.tokenid && String(definition.tokenid).toLowerCase() !== tokenid.toLowerCase())) { unavailable++; continue; }
+            String(definition.tokenid || "").toLowerCase() !== tokenid.toLowerCase()) { unavailable++; continue; }
         const pk = engineStateNftPk(definition.script);
         if (HEX.test(pk || "")) {
           if (prior) continue;

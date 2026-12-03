@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.54 · The Salon in miniMall
+
+Claim or adopt a Salon identity, publish its profile, discover other Salons and follow their posts. Pending identity mints and announcements survive a restart.
+
 ## 0.20.46 · NFTwallet collection minting and recovery
 
 Pandamonium Desktop now uses the same StateNFT collection engine as Atelier on Android. It signs splits and stamps with the collection creator’s key, recognises unit coins reported as `1.000000`, and records each edition’s coin before posting its stamp. Restarting Desktop or receiving a stale coin list keeps that edition on the same coin.

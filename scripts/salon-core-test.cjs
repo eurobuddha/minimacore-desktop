@@ -1,0 +1,74 @@
+"use strict";
+const assert=require("node:assert/strict"),test=require("node:test"),fs=require("node:fs"),os=require("node:os"),path=require("node:path");
+const {createSalon,page}=require("../main/salon"),D=require("../main/salon/domain"),{createProfiles}=require("../main/salon/profiles"),{createStore}=require("../main/salon/store");
+const {markup}=require("../renderer/salon/view");
+const key="0x"+"1".repeat(64),token="0x"+"2".repeat(64),addr="0x"+"3".repeat(64),url="https://salon.example/art/profile.json";
+const form={handle:"art",name:"Artist",bio:"Painter",hostId:"host"};
+const coin=(id=token,h="art",u=url)=>({tokenid:id,token:{salon:"1",handle:h,url:u},confirmed:"1.00000000"});
+const sq=(o=false)=>({state:o?{"0":token,"1":D.hex(url),"2":D.hex("art")}:[{port:1,data:D.hex(url)},{port:0,data:token},{port:2,data:D.hex("art")}]});
+const vault={isEncryptionAvailable:()=>true,getSelectedStorageBackend:()=>"gnome_libsecret",encryptString:s=>Buffer.from(s),decryptString:b=>b.toString()};
+function fixture(t){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"salon-fixture-"));t.after(()=>fs.rmSync(dir,{force:true,recursive:true}));
+  const state={wallet:key,balance:[],square:[],mint:undefined,beacon:undefined,calls:[],files:new Map(),profile:{handle:"art",name:"Original",bio:"Art"}};
+  const ok=response=>({status:true,response});
+  const run=async c=>{state.calls.push(c);if(c==="balance")return ok(state.balance);if(c==="getaddress")return ok({address:addr});
+    if(c.startsWith("coins address:"))return ok(state.square);if(c.startsWith("tokencreate "))return state.mint;if(c.startsWith("send "))return state.beacon;
+    if(c.startsWith("tokens "))return ok([]);throw Error("Unexpected fixture command "+c);};
+  const hosting={list:()=>[{id:"host",type:"webdav",def:true,webdav:{urlPrefix:"https://salon.example"}}],verify:async()=>true,
+    async putFile(app,id,x){assert.equal(app,"salon");assert.equal(id,"host");if(state.files.has(x.relPath))throw Error("Already exists");state.files.set(x.relPath,Buffer.from(x.bytes));},
+    async putSalonDocument(id,name,b){state.files.set("art/"+name,Buffer.from(b));}};
+  const restart=()=>createSalon({dir,safeStorage:vault,platform:"linux",readWallet:async()=>state.wallet,hosting,run,
+    request:async(verb,uri)=>({status:200,body:state.files.get(new URL(uri).pathname.slice(1))||Buffer.from(JSON.stringify(state.profile))})});
+  return {restart,state,dir,count:prefix=>state.calls.filter(c=>c.startsWith(prefix)).length};
+}
+test("unknown mint survives restart, unrelated holdings cannot adopt it, and matching identity announces once",async t=>{
+  const {restart,state,count}=fixture(t);let api=restart();
+  const s=await api.claim(key,form);assert.equal(s.claim.stage,"submitted");assert.equal(count("tokencreate "),1);
+  assert.equal(Object.keys(s).includes("msgseed"),false);assert.deepEqual(await api.readSalonOwner(),{handle:"art",hostId:"host",url});
+  api=restart();state.balance=[coin("0x"+"4".repeat(64),"other")];assert.equal((await api.status()).identity,null);
+  await assert.rejects(api.claim(key,form),/pending/);assert.equal(count("tokencreate "),1);
+  state.balance=[coin()];const adopted=await api.status();assert.equal(adopted.identity.tokenid,token);assert.equal(adopted.announcement.stage,"unknown");
+  await restart().publish(key,adopted.revision);await restart().tick();assert.equal(count("send "),1);
+  state.square=[sq()];assert.equal((await api.beaconStatus(key)).announcement.stage,"confirmed");
+});
+test("a definitive rejection permits an explicit retry and a malformed balance cannot start a mint",async t=>{
+  const {restart,state,count}=fixture(t);const api=restart();state.balance={};await assert.rejects(api.claim(key,form),/identities/);assert.equal(count("tokencreate "),0);
+  state.balance=[];state.mint={status:false};await assert.rejects(api.claim(key,form),/rejected/);assert.equal(count("tokencreate "),1);
+  state.mint={status:true};await restart().claim(key,form);assert.equal(count("tokencreate "),2);
+});
+test("adoption hydrates only the selected, held token and preserves the published messaging identity",async t=>{
+  const {restart,state}=fixture(t),api=restart();const pk="0x"+"ab".repeat(64);state.profile.msgpk=pk;state.balance=[coin(),coin("0x"+"d".repeat(64),"second")];
+  assert.equal((await api.status()).candidates.length,2);const a=await api.choose(key,token);assert.equal(a.profile.name,"Original");assert.equal(a.profile.msgpk,pk);
+  assert.equal((await api.status()).identity.tokenid,token);assert.equal((await api.status()).candidates.length,0);
+  state.wallet="0x"+"a".repeat(64);await assert.rejects(api.publish(key,a.revision),/wallet changed/);
+});
+test("object and array square states agree, malformed entries do not reach the discovery list",()=>{
+  assert.deepEqual(D.entries([sq()]),D.entries([sq(true)]));assert.deepEqual(D.entries([sq(),sq(true)]).length,1);
+  assert.deepEqual(D.entries([{state:{0:token,1:"not encoded",2:D.hex("art")}}]),[]);
+});
+test("profile readers enforce byte cap, object shape, shared in-flight reads, and guarded redirect failures",async()=>{
+  for(const body of [Buffer.alloc(2_000_000),Buffer.from("[]")]){
+    const p=createProfiles({request:async()=>({status:200,body})});await assert.rejects(p.get(url));
+  }
+  let calls=0;const p=createProfiles({request:async(verb,href,opts)=>{calls++;assert.equal(opts.redirects,3);throw Error("Rejected redirect address");}});
+  await Promise.all([assert.rejects(p.get(url)),assert.rejects(p.get(url))]);assert.equal(calls,1);
+  const bytes=Buffer.from('{"handle":"art","name":"A"}');const read=createProfiles({request:async()=>({status:200,body:bytes})});
+  assert.equal((await read.get(url)).name,"A");assert.equal((await read.serve({url:"salonmedia://profile/unknown",method:"GET"})).status,404);
+});
+test("profile names are escaped, public page is pinned and the safe store rejects basic_text",t=>{
+  const me={wallet:key,follows:[],profile:D.projectProfile({handle:"art",name:'<img alt="name">'}),identity:{tokenid:token,handle:"art"},url};
+  const html=markup({account:me,screen:"home"});assert.ok(html.includes("&lt;img alt=&quot;name&quot;&gt;"));assert.ok(!html.includes('<img alt="name">'));
+  assert.ok(!page("uk").toString().includes("__SALON_LANGUAGE__"));assert.notDeepEqual(page("zh"),page("en"));
+  const {dir}=fixture(t),store=createStore(dir,{...vault,getSelectedStorageBackend:()=>"basic_text"},"linux");assert.throws(()=>store.ensureSeed(key,store.load(key)),/keyring/);
+});
+
+test("a rejected announcement can be explicitly retried and a confirmed pointer prevents a third send", async t=>{
+  const {restart,state,count}=fixture(t),api=restart();state.mint={status:true};await api.claim(key,form);state.balance=[coin()];state.beacon={status:false};
+  const failed=await api.status();assert.equal(failed.announcement.stage,"rejected");assert.equal(count("send "),1);
+  state.beacon={status:true};const retry=await api.publish(key,failed.revision);assert.equal(retry.announcement.stage,"submitted");assert.equal(count("send "),2);
+  state.square=[sq(true)];assert.equal((await api.beaconStatus(key)).announcement.stage,"confirmed");assert.equal(count("send "),2);
+});
+test("keep-alive attempts survive restarts and cannot submit another wallet’s pointer without a signed match",async t=>{
+  const {restart,state,count}=fixture(t),api=restart();state.balance=[coin()];await api.status();await api.keepAlive(key,true);await api.tick();await restart().tick();
+  assert.equal(count("send "),1);state.square=[sq()];await restart().tick();state.balance=[];state.square=[];await restart().tick();assert.equal(count("send "),1);
+});

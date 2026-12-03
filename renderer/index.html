@@ -2,12 +2,13 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src data:; script-src 'self'; font-src 'self'; frame-src dxroom: atroom:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: salonmedia:; media-src data: salonmedia:; script-src 'self'; font-src 'self'; frame-src dxroom: atroom:;" />
   <title>Minima Core</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="app.css" />
   <link rel="stylesheet" href="shell.css" />   <!-- the Pandamonium shell: toolbar, tabs, tray, menu, footer -->
   <link rel="stylesheet" href="mail.css" />   <!-- the Mail panel, scoped to .mailapp -->
+  <link rel="stylesheet" href="salon/view.css" />
   <link rel="stylesheet" href="chat.css" />   <!-- the KeetChat panel, scoped to .chatapp -->
   <link rel="stylesheet" href="atelier.css" />
   <link rel="stylesheet" href="apps.css" />   <!-- the tray apps in their originals' own designs (ETH Wallet, Vestr, miniMall, Web Wallet, Faucet) -->
@@ -116,6 +117,7 @@
 
       <section class="view" id="view-minimawallet"><div id="minimaWalletBody"></div></section>
       <section class="view" id="view-atelier"><div id="atelierBody"></div></section>
+      <section class="view" id="view-salon"><div id="salonBody"></div></section>
       <section class="view" id="view-nftwallet"><div id="nftWalletBody"></div></section>
       <section class="view" id="view-webwallet">
         <div id="webwalletBody"></div>
@@ -326,6 +328,7 @@
   <script src="apps-tools.js"></script>   <!-- the Phase 5b tray apps (KeyUses, Minima Explorer, Entropy): only functions, called by app.js -->
   <script src="onboarding.js"></script>
   <script src="atelier-host.js"></script>
+  <script src="salon/view.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

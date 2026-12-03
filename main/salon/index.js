@@ -1,0 +1,250 @@
+"use strict";
+const fs=require("node:fs"),path=require("node:path"),{createHash}=require("node:crypto");
+const D=require("./domain"),{createStore}=require("./store"),{createProfiles}=require("./profiles");
+const {publicUrl}=require("../hosting/pure");
+const crypto=require("../mailcrypto");
+const pageBytes=fs.readFileSync(path.join(__dirname,"public-page.html"));
+if(createHash("sha256").update(pageBytes).digest("hex")!==require("./page-manifest.json").sha256) throw Error("The pinned Salon public page failed verification.");
+const page=code=>Buffer.from(pageBytes.toString().replace("__SALON_LANGUAGE__",({en:"en",zh:"zh-Hans","zh-Hans":"zh-Hans",ru:"ru",uk:"uk"})[code] || "en"));
+const FRESH=1000,SCAN=1500;
+function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},language=()=>"en",now=Date.now,readWallet,openPublic}) {
+  const store=createStore(dir,safeStorage,platform);
+  const profiles=createProfiles({request,now,fetchKeets:ref=>hosting.fetchSalonKeets(ref)});
+  let lock=false,latestWallet="",entriesCache=null;
+  const known=new Map();
+  function remember(link) { if(known.size>=2048 && !known.has(link.tokenid.toLowerCase())) known.delete(known.keys().next().value);known.set(link.tokenid.toLowerCase(),link);return link; }
+  async function cmd(command) {
+    const reply=await run(command);
+    if (!reply || reply.status!==true || reply.pending) throw Error("The node could not confirm the Salon request.");
+    return reply.response;
+  }
+  async function walletKey() {
+    guard();
+    const key=await readWallet();
+    if (!D.TOKEN(key)) throw Error("The node wallet identity is unavailable.");
+    const wallet=key.toLowerCase();
+    if (latestWallet!==wallet) {known.clear();profiles.clear();entriesCache=null;latestWallet=wallet;}
+    return wallet;
+  }
+  async function same(wallet) {if (await walletKey()!==wallet) throw Error("The node wallet changed. Reopen The Salon.");}
+  async function withWrite(fn,userWallet) {
+    if(lock) throw Error("Another Salon action is running.");
+    lock=true;
+    try {
+      const w=await walletKey(); if(userWallet && w!==userWallet) throw Error("The node wallet changed. Reopen The Salon.");
+      return await fn(w,store.load(w));
+    } finally {lock=false;}
+  }
+  async function readSalonSeed() {const w=await walletKey();return store.readSeed(store.load(w));}
+  async function myTokens() {return D.identities(await cmd("balance"));}
+  async function readSalonOwner() {
+    const w=await walletKey(),a=store.load(w);
+    if (!a.hostId || !a.profile.handle || (!a.identity && !a.claim)) return null;
+    if (a.identity && !(await myTokens()).some(i=>i.tokenid.toLowerCase()===a.identity.tokenid.toLowerCase())) return null;
+    await same(w);
+    return {handle:a.profile.handle,hostId:a.hostId,url:a.url || ""};
+  }
+  async function keys(w,a) {
+    const seed=store.ensureSeed(w,a);
+    const identity=await crypto.deriveIdentityDomain("0x"+seed.toString("hex"),"salon-box-v1","salon-sign-v1");
+    if (a.profile.msgpk && a.profile.msgpk.toLowerCase()!==identity.publicId.toLowerCase()) throw Error("The saved messaging key does not match this Salon.");
+    a.profile.msgpk=identity.publicId;
+    return identity;
+  }
+  async function persist(w,a) {await same(w);store.save(w,a);}
+  async function fetchMine(w,a,identity) {
+    const hosted=await profiles.get(identity.url,true).catch(()=>null);
+    await same(w);
+    if (hosted && hosted.handle===identity.handle && (!hosted.tokenid || hosted.tokenid.toLowerCase()===identity.tokenid.toLowerCase())) {
+      for (const k of ["name","bio","about","avatar","banner","links","gallery","posts","nfts","webvalidate","msgpk","tipaddr","mxaddr"]) if (hosted[k]) a.profile[k]=hosted[k];
+    }
+  }
+  function adopt(w,a,identity) {
+    a.identity=identity; a.url=identity.url;
+    a.profile={...a.profile,handle:identity.handle,tokenid:identity.tokenid,name:a.profile.name || identity.name,bio:a.profile.bio || identity.bio};
+    delete a.claim;store.save(w,a);
+  }
+  function summary(w,a,candidates=[]) {
+    return {wallet:w,revision:a.revision,profile:profiles.display(D.projectProfile(a.profile)),url:a.url || "",hostId:a.hostId || "",
+      identity:a.identity || null,claim:a.claim ? {stage:a.claim.stage,handle:a.claim.handle,url:a.claim.url || ""} : null,
+      announcement:a.identity ? a.announcements[a.identity.tokenid.toLowerCase()] || null : null,
+      follows:a.follows,keepAlive:a.keepAlive,candidates};
+  }
+  async function status() {
+    const w=await walletKey(),a=store.load(w);
+    if (lock || a.identity) return summary(w,a);
+    // Never adopt an unrelated coin during a claim. Rows whose balance cannot be read confer no authority to mint.
+    let candidates=[]; try {candidates=await myTokens();} catch {return summary(w,a);}
+    const candidate=a.claim ? candidates.find(i=>i.handle===a.claim.handle && i.url===a.claim.url)
+      : candidates.length===1 ? candidates[0] : null;
+    if (!candidate || lock) return summary(w,a,a.claim?[]:candidates);
+    return withWrite(async (key,current)=>{
+      if (current.identity || current.revision!==a.revision) return summary(key,current);
+      if(!current.claim)await fetchMine(key,current,candidate);
+      await same(key);const claimed=!!current.claim;adopt(key,current,candidate);
+      if(claimed) await announce(key,current,true);
+      return summary(key,current);
+    },w);
+  }
+  async function choose(w,tokenid) {
+    return withWrite(async(key,a)=>{
+      if(a.claim || a.identity || !D.TOKEN(tokenid)) throw Error("Reopen The Salon and check the current identity.");
+      const c=(await myTokens()).find(i=>i.tokenid.toLowerCase()===tokenid.toLowerCase());if(!c)throw Error("The identity token is not in this wallet.");
+      await fetchMine(key,a,c);await same(key);adopt(key,a,c);return summary(key,a);
+    },w);
+  }
+  async function publishFiles(w,a,host) {
+    await keys(w,a);
+    a.profile.updated=String(Math.floor(now()/1000));
+    const addr=await cmd("getaddress"); if(!D.TOKEN(addr.address)) throw Error("The node’s receiving address is unavailable.");
+    a.profile.tipaddr=addr.address;
+    const bytes=a.claim?.profileJSON || JSON.stringify(D.projectProfile(a.profile));
+    const data=Buffer.from(bytes);
+    if(a.claim)a.claim.profileJSON=bytes;
+    if(data.length>1_000_000) throw Error("The profile exceeds one megabyte.");
+    await persist(w,a);
+    if(["sftp","github","webdav"].includes(host.type)) {
+      const path=a.profile.handle+"/",url=publicUrl(host,path+"profile.json",false);
+      if(!D.remoteUrl(url)) throw Error("This destination has no public profile URL.");
+      const first=!(a.url===url && a.identity);
+      if(first) {
+        // A first publication may create new files; existing bytes are never replaced by a claimant.
+        const dest=async(name,bytes,mime)=>{
+          await same(w);
+          try { return await hosting.putFile("salon",host.id,{relPath:path+name,bytes,mime}); }
+          catch(e) {
+            // A crash between the two create-only uploads may leave the first file in place.
+            const check=await request("GET",publicUrl(host,path+name,false),{maxBytes:1_000_000,redirects:0}).catch(()=>null);
+            if(check?.status!==200 || !Buffer.from(check.body).equals(bytes)) throw e;
+          }
+        };
+        await dest("index.html",page(language()),"text/html"); await dest("profile.json",data,"application/json");
+      } else {await hosting.putSalonDocument(host.id,"index.html",page(language()));await same(w);await hosting.putSalonDocument(host.id,"profile.json",data);}
+      await hosting.verify(url,host.type);return url;
+    }
+    if(typeof hosting.publishSalonProfile!=="function") throw Error("This hosting destination is unavailable.");
+    await same(w);
+    return hosting.publishSalonProfile(host.id,a.profile.handle,data,page(language()));
+  }
+  function destination(id) {const p=hosting.list("salon").find(x=>id?x.id===id:x.def);if(!p)throw Error("Choose a hosting destination first.");return p;}
+  async function claim(w,opts) {
+    return withWrite(async(key,a)=>{
+      if(a.identity)throw Error("This wallet already has a Salon.");
+      const input=D.claimFields(opts),host=destination(opts.hostId);
+      if(a.claim && (a.claim.handle!==input.handle || a.hostId!==host.id || a.claim.stage==="submitted")) throw Error("An identity claim is pending. Check its status first.");
+      const existing=(await myTokens()).find(i=>i.handle===input.handle);
+      if(existing){await fetchMine(key,a,existing);await same(key);adopt(key,a,existing);return summary(key,a);}
+      a.profile={...a.profile,...input};a.hostId=host.id;a.claim={...a.claim,...input,stage:"hosting",url:a.claim?.url || ""};
+      await persist(key,a);
+      const url=a.claim.url || await publishFiles(key,a,host);
+      a.url=url;a.claim.url=url;a.claim.stage="hosted";await persist(key,a);
+      const mine=(await myTokens()).find(i=>i.handle===input.handle);
+      if(mine){await same(key);adopt(key,a,mine);return summary(key,a);}
+      const command=D.createCommand({...input,url},key);
+      a.claim.stage="submitted";await persist(key,a);
+      let reply;try{reply=await run(command);}catch{}
+      if(reply?.status===false && !reply.pending && !reply.response?.txpowid) {
+        a.claim.stage="rejected";await persist(key,a);throw Error("The node rejected the identity mint. You can retry this claim.");
+      }
+      return summary(key,a);
+    },w);
+  }
+  async function square(depth) {return D.entries(await cmd("coins address:"+D.SQUARE+" order:desc depth:"+depth));}
+  function setStage(w,a,stage) {a.announcements[a.identity.tokenid.toLowerCase()]={stage,url:a.url,at:now()};store.save(w,a);}
+  async function announce(w,a,allowPost) {
+    const id=a.identity.tokenid.toLowerCase(), previous=a.announcements[id],entries=await square(FRESH);
+    await same(w);
+    if(entries.some(e=>e.tokenid.toLowerCase()===id && e.url===a.url)) {setStage(w,a,"confirmed");return;}
+    if(!allowPost || previous?.stage==="submitted" || previous?.stage==="unknown") return;
+    const c=D.announceCommand({...a.identity,url:a.url});
+    setStage(w,a,"submitted");
+    let reply;try{reply=await run(c);}catch{}
+    await same(w);
+    if(reply?.status===false && !reply.pending && !reply.response?.txpowid) setStage(w,a,"rejected");
+    else if(!reply || (!reply.status && !reply.pending)) setStage(w,a,"unknown");
+    entriesCache=null;
+  }
+  async function publish(w,rev) {
+    return withWrite(async(key,a)=>{
+      if(!a.identity || a.revision!==rev) throw Error("The profile changed. Review it again.");
+      if(!(await myTokens()).some(i=>i.tokenid.toLowerCase()===a.identity.tokenid.toLowerCase()))throw Error("The identity token is no longer in this wallet.");
+      const prev=a.announcements[a.identity.tokenid.toLowerCase()];
+      if(prev && ["unknown","submitted"].includes(prev.stage)) {await announce(key,a,false);return summary(key,a);}
+      const host=destination(a.hostId);
+      const url=await publishFiles(key,a,host);
+      a.url=url;await persist(key,a);await announce(key,a,true);return summary(key,a);
+    },w);
+  }
+  async function beaconStatus(w) {return withWrite(async(key,a)=>{if(a.identity) await announce(key,a,false);return summary(key,a);},w);}
+  async function verified(link) {
+    try {
+      const tok=await cmd("tokens tokenid:"+link.tokenid),m=D.meta(tok?.name);
+      if (!m || String(m.salon)!=="1" || m.handle!==link.handle || m.url!==link.url || !D.TOKEN(m.signedby) || !D.TOKEN(tok.coinid) || !/^0x(?:[a-f\d]{2}){1,30000}$/i.test(m.signature || "")) return false;
+      return (await run("verify publickey:"+m.signedby+" data:"+tok.coinid+" signature:"+m.signature))?.status===true;
+    } catch {return false;}
+  }
+  async function discover(w,offset=0,force=false) {
+    await same(w);
+    if(force || !entriesCache || now()-entriesCache.at>90000) entriesCache={at:now(),rows:await square(SCAN)};
+    const a=store.load(w), rows=entriesCache.rows.slice();
+    if(a.identity) {const i=rows.findIndex(r=>r.tokenid.toLowerCase()===a.identity.tokenid.toLowerCase());if(i>=0) rows.splice(i,1);rows.unshift({...a.identity,url:a.url});}
+    const start=Number.isSafeInteger(offset)&&offset>=0?offset:0, result=[];
+    for(const link of rows.slice(start,start+24)) {remember(link);const [valid,p]=await Promise.all([verified(link),profiles.get(link.url).catch(()=>null)]);
+      result.push({...link,verified:valid,profile:p?profiles.display(p):null});}
+    await same(w);result.sort((x,y)=>Number(y.tokenid===a.identity?.tokenid)-Number(x.tokenid===a.identity?.tokenid) || Number(y.verified)-Number(x.verified));
+    return {rows:result,next:start+24<rows.length?start+24:null};
+  }
+  function linkFor(a,token) {
+    if(!D.TOKEN(token))throw Error("Select a Salon from Discover or your follows.");
+    const id=token.toLowerCase(), link=known.get(id) || a.follows.find(x=>x.tokenid.toLowerCase()===id) || (a.identity?.tokenid.toLowerCase()===id && {...a.identity,url:a.url});
+    if(!link)throw Error("Refresh Discover and select the Salon again.");return link;
+  }
+  async function view(w,token,force=false) {await same(w);const link=linkFor(store.load(w),token);const p=await profiles.get(link.url,force);await same(w);return {...link,verified:await verified(link),profile:profiles.display(p)};}
+  async function follow(w,token,on) {return withWrite(async(key,a)=>{const link=linkFor(a,token),id=link.tokenid.toLowerCase();a.follows=a.follows.filter(x=>x.tokenid.toLowerCase()!==id);if(on && a.follows.length<500) a.follows.push({handle:link.handle,url:link.url,tokenid:link.tokenid});await persist(key,a);return summary(key,a);},w);}
+  async function feed(w) {
+    await same(w);const a=store.load(w),rows=[];let unavailable=0;
+    for(let i=0;i<a.follows.length;i+=4) await Promise.all(a.follows.slice(i,i+4).map(async f=>{
+      try {const p=profiles.display(await profiles.get(f.url));for(const post of p.posts) rows.push({...post,author:f,avatarSrc:p.avatarSrc});}catch{unavailable++;}
+    }));
+    await same(w);rows.sort((a,b)=>b.ts-a.ts);return {rows:rows.slice(0,500),unavailable};
+  }
+  async function keepAlive(w,enable) {return withWrite(async(key,a)=>{a.keepAlive=enable===true;await persist(key,a);return summary(key,a);},w);}
+  async function tick() {
+    if(lock || !fs.existsSync(dir)) return;
+    return withWrite(async(w,a)=>{
+      if(!a.identity) return;
+      const id=a.identity.tokenid.toLowerCase(),pending=a.announcements[id];
+      if(pending && ["submitted","unknown"].includes(pending.stage)) {await announce(w,a,false);return;}
+      if(!a.keepAlive) return;
+      const fresh=await square(FRESH), others=await square(SCAN), seen=new Set(fresh.map(r=>r.tokenid.toLowerCase()));
+      a.renewals ||= {};
+      let changed=false;
+      for(const confirmed of seen) if(a.renewals[confirmed]) {delete a.renewals[confirmed];changed=true;}
+      let posts=0;
+      const own={...a.identity,url:a.url};
+      for(const link of [own,...a.follows,...others]) {
+        const id=link.tokenid.toLowerCase();
+        if(seen.has(id) || a.renewals[id] || posts>=6) continue;
+        if(id!==own.tokenid.toLowerCase() && !await verified(link)) continue;
+        if(id===own.tokenid.toLowerCase() && !(await myTokens()).some(row=>row.tokenid.toLowerCase()===id)) continue;
+        a.renewals[id]={url:link.url,at:now()}; await persist(w,a);
+        let response;
+        try { response=await run(D.announceCommand(link)); } catch {}
+        if(response?.status===false && !response.pending && !response.response?.txpowid) delete a.renewals[id];
+        seen.add(id); posts++;changed=true;
+      }
+      if(changed) await persist(w,a);
+    });
+  }
+  async function open(w, url) {
+    await same(w);
+    if (!D.remoteUrl(url) || !/^https?:/.test(url)) throw Error("This Salon link cannot open in a browser.");
+    const a=store.load(w), owned=[a.url, ...(a.profile.links || []).map(x=>x.url)];
+    if (!owned.includes(url) && !profiles.hasLink(url)) throw Error("Select a link from the current Salon.");
+    await openPublic(url);
+  }
+  return {status,open,choose,claim,publish,beaconStatus,discover,view,follow,feed,keepAlive,tick,readSalonOwner,readSalonSeed,
+    serveMedia:profiles.serve, busy:()=>lock,
+    internal:{store,withWrite,cmd,run,same,keys,profiles,persist,summary,linkFor,verified,now,hosting}};
+}
+module.exports={createSalon,page};

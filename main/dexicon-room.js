@@ -34,7 +34,7 @@ function roomFile(host, pathname) {
 /** Call before app "ready" (a scheme is registered as privileged only then). */
 function register(electron, additionalSchemes = []) {
   const { protocol, app } = electron;
-  protocol.registerSchemesAsPrivileged([{ scheme: "dxroom", privileges: { standard: true, secure: true } }, ...additionalSchemes]);
+  protocol.registerSchemesAsPrivileged([{ scheme: "dxroom", privileges: { standard: true, secure: true } }, { scheme: "salonmedia", privileges: { standard: true, secure: true, stream: true } }, ...additionalSchemes]);
   app.whenReady().then(() => protocol.handle("dxroom", async (req) => {
     const u = new URL(req.url), file = req.method === "GET" ? roomFile(u.host, u.pathname) : null;
     if (!file) return new Response("not found", { status: 404, headers: { "content-security-policy": CSP } });
