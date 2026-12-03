@@ -7,10 +7,12 @@ const pageBytes=fs.readFileSync(path.join(__dirname,"public-page.html"));
 if(createHash("sha256").update(pageBytes).digest("hex")!==require("./page-manifest.json").sha256) throw Error("The pinned Salon public page failed verification.");
 const page=code=>Buffer.from(pageBytes.toString().replace("__SALON_LANGUAGE__",({en:"en",zh:"zh-Hans","zh-Hans":"zh-Hans",ru:"ru",uk:"uk"})[code] || "en"));
 const FRESH=1000,SCAN=1500;
+const PAGE_SIZE=24, REVIEW_LIMIT=48, READ_BATCH=4;
 function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guard=()=>{},language=()=>"en",now=Date.now,readWallet,openPublic,pickFile,resizeJpeg,chooseBackup,confirm,notify}) {
   const store=createStore(dir,safeStorage,platform);
   const profiles=createProfiles({request,now,fetchKeets:ref=>hosting.fetchSalonKeets(ref)});
   let lock=false,lockWallet="",latestWallet="",entriesCache=null;
+  let discoveryId=0;
   const known=new Map();
   const run=(command,beforeSubmit)=>dispatch(command,lockWallet,beforeSubmit);
   function remember(link) { if(known.size>=2048 && !known.has(link.tokenid.toLowerCase())) known.delete(known.keys().next().value);known.set(link.tokenid.toLowerCase(),link);return link; }
@@ -166,7 +168,7 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
     await same(w);
     if(reply?.status===false && !reply.pending && !reply.response?.txpowid) setStage(w,a,"rejected");
     else if(!reply || (!reply.status && !reply.pending)) setStage(w,a,"unknown");
-    entriesCache=null;
+    if(entriesCache) entriesCache.at=-Infinity; // Ongoing pagination keeps its original square snapshot.
   }
   async function publish(w,rev) {
     return withWrite(async(key,a)=>{
@@ -183,20 +185,77 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
   async function verified(link) {
     try {
       const tok=await cmd("tokens tokenid:"+link.tokenid),m=D.meta(tok?.name);
-      if (!m || String(m.salon)!=="1" || m.handle!==link.handle || m.url!==link.url || !D.TOKEN(m.signedby) || !D.TOKEN(tok.coinid) || !/^0x(?:[a-f\d]{2}){1,30000}$/i.test(m.signature || "")) return false;
-      return (await run("verify publickey:"+m.signedby+" data:"+tok.coinid+" signature:"+m.signature))?.status===true;
+      if (!D.TOKEN(tok?.tokenid) || tok.tokenid.toLowerCase()!==link.tokenid.toLowerCase() || !m || String(m.salon)!=="1" || m.handle!==link.handle || m.url!==link.url || !D.TOKEN(m.signedby) || !D.TOKEN(tok.coinid) || !/^0x(?:[a-f\d]{2}){1,30000}$/i.test(m.signature || "")) return false;
+      return (await cmd("verify publickey:"+m.signedby+" data:"+tok.coinid+" signature:"+m.signature))==="Signature valid";
     } catch {return false;}
   }
-  async function discover(w,offset=0,force=false) {
+  function beginDiscovery(a) {
+    const own=a.identity?.tokenid.toLowerCase();
+    const inventory={id:++discoveryId,at:now(),own,ownUrl:a.url,checked:0,emitted:0,
+      priority:[],unverified:[],pages:[],pending:null};
+    entriesCache=inventory;
+    inventory.links=square(SCAN).then(rows=>own
+      ? [{...a.identity,url:a.url},...rows.filter(row=>row.tokenid.toLowerCase()!==own)] : rows);
+    inventory.links.catch(()=>{if(entriesCache===inventory)entriesCache=null;});
+    return inventory;
+  }
+  function currentInventory(inventory) {
+    if(inventory!==entriesCache)throw Error("Refresh Discover and select the Salon again.");
+  }
+  async function rankPage(w,inventory) {
+    const links=await inventory.links, start=inventory.emitted;
+    const limit=Math.min(inventory.checked+REVIEW_LIMIT,links.length);
+    // Withhold unsigned pointers until the last candidate has been checked. A sparse page may have a continuation.
+    while(inventory.checked<limit && inventory.priority.length<start+PAGE_SIZE) {
+      currentInventory(inventory);
+      const batch=links.slice(inventory.checked,Math.min(inventory.checked+READ_BATCH,limit));
+      const marks=await Promise.all(batch.map(verified));
+      currentInventory(inventory);
+      batch.forEach((link,i)=>{
+        const list=marks[i] || link.tokenid.toLowerCase()===inventory.own ? inventory.priority : inventory.unverified;
+        list.push({...link,verified:marks[i]});
+      });
+      inventory.checked+=batch.length;
+    }
+    const done=inventory.checked===links.length;
+    const rows=inventory.priority.slice(start,start+PAGE_SIZE);
+    if(done && rows.length<PAGE_SIZE) {
+      const first=Math.max(0,start-inventory.priority.length);
+      rows.push(...inventory.unverified.slice(first,first+PAGE_SIZE-rows.length));
+    }
+    await same(w);currentInventory(inventory);
+    inventory.emitted+=rows.length;
+    const next=(!done || inventory.emitted<links.length)?{id:inventory.id,page:inventory.pages.length+1}:null;
+    const page={rows,next};inventory.pages.push(page);return page;
+  }
+  async function discover(w,cursor=0,force=false) {
     await same(w);
-    if(force || !entriesCache || now()-entriesCache.at>90000) entriesCache={at:now(),rows:await square(SCAN)};
-    const a=store.load(w), rows=entriesCache.rows.slice();
-    if(a.identity) {const i=rows.findIndex(r=>r.tokenid.toLowerCase()===a.identity.tokenid.toLowerCase());if(i>=0) rows.splice(i,1);rows.unshift({...a.identity,url:a.url});}
-    const start=Number.isSafeInteger(offset)&&offset>=0?offset:0, result=[];
-    for(const link of rows.slice(start,start+24)) {remember(link);const [valid,p]=await Promise.all([verified(link),profiles.get(link.url).catch(()=>null)]);
-      result.push({...link,verified:valid,profile:p?profiles.display(p):null});}
-    await same(w);result.sort((x,y)=>Number(y.tokenid===a.identity?.tokenid)-Number(x.tokenid===a.identity?.tokenid) || Number(y.verified)-Number(x.verified));
-    return {rows:result,next:start+24<rows.length?start+24:null};
+    let inventory=entriesCache;
+    const first=cursor===0;
+    if(first) {
+      const a=store.load(w),own=a.identity?.tokenid.toLowerCase();
+      if(force || !inventory || now()-inventory.at>90_000 || inventory.own!==own || inventory.ownUrl!==a.url)
+        inventory=beginDiscovery(a);
+    } else if(!inventory || cursor?.id!==inventory.id || !Number.isSafeInteger(cursor.page) ||
+              cursor.page<1 || cursor.page>inventory.pages.length || !inventory.pages[cursor.page-1]?.next) {
+      throw Error("Refresh Discover and select the Salon again.");
+    }
+    const number=first?0:cursor.page;
+    let page=inventory.pages[number];
+    if(!page) {
+      if(!inventory.pending)inventory.pending=rankPage(w,inventory).finally(()=>{inventory.pending=null;});
+      page=await inventory.pending;
+    }
+    const result=[];
+    for(let i=0;i<page.rows.length;i+=READ_BATCH) {
+      currentInventory(inventory);
+      const batch=page.rows.slice(i,i+READ_BATCH);
+      const profilesFound=await Promise.all(batch.map(link=>profiles.get(link.url).catch(()=>null)));
+      currentInventory(inventory);
+      result.push(...batch.map((link,j)=>({...link,profile:profilesFound[j]?profiles.display(profilesFound[j]):null})));
+    }
+    await same(w);currentInventory(inventory);for(const link of page.rows)remember(link);
+    return {rows:result,next:page.next};
   }
   function linkFor(a,token) {
     if(!D.TOKEN(token))throw Error("Select a Salon from Discover or your follows.");
