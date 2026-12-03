@@ -220,10 +220,15 @@ async function watchCreates(state) {
       const here = await checkedCommand("coins relevant:true coinid:" + c);
       if (!Array.isArray(here) || here.some(x => x?.coinid !== c)) continue;
       if (here.length) { if (c in gone) { delete gone[c]; changed = true; } }
-      else if (!(c in gone)) { gone[c] = state.tip; changed = true; }
+      else if (!(c in gone)) {
+        // A block can land between the tick's initial height and this coin read.
+        const after = Number((await checkedCommand("block"))?.block);
+        if (Number.isSafeInteger(after) && after > 0 && after >= state.tip) { gone[c] = after; changed = true; }
+      }
     }
     r.inputgone = gone;
-    const spent = inputs.find(c => spentFor(state, r, c, state.tip));
+    const cancels=submittedInvalidations(state,r);
+    const spent = inputs.find(c => spentFor(r,c,state.tip,cancels));
     if (spent && !(Number(r.createdead) > 0)) {
       r.createdead = state.tip; changed = true;
       log(r.name + ": the collection's creation (posted at block " + r.postedat + ") can no longer be mined: its coin " + spent + " has been spent since block " + gone[spent] + ". Nothing was minted.");
@@ -274,17 +279,31 @@ async function walletTokens() {
   });
 }
 const OPEN_SPEND = ["building", "submitting", "unknown", "submitted"];
-const openInvalidation = (state, row) => state.payments.find(p => p.kind === "cancel" && p.job === row.id && OPEN_SPEND.includes(p.status));
+// A replacement create reuses the collection's job id but names a new set of funding inputs.
+function attemptCancellations(state,row) {
+  const inputs=createInputs(row);
+  return state.payments.filter(p=>p.kind==="cancel" && p.job===row.id && Array.isArray(p.inputs) && p.inputs.some(c=>inputs.includes(c)));
+}
+const openInvalidation = (state, row) => attemptCancellations(state,row).find(p => OPEN_SPEND.includes(p.status));
 /** Input c of this row's create is not unspent (inputgone) and has been spent CREATE_DEAD blocks, or this job's own
  *  invalidation spend of it is confirmed (3 confirmations, nftcoins.reconcile): the create can never be mined. */
-const spentFor = (state, row, c, tip) => !!row.inputgone && c in row.inputgone && (tip - row.inputgone[c] >= CREATE_DEAD
-  || state.payments.some(p => p.kind === "cancel" && p.job === row.id && p.status === "confirmed" && (p.inputs || []).includes(c)));
-/** spentFor, with the coin read again now (it is not among the unspent coins). */
+function submittedInvalidations(state, row) {
+  return attemptCancellations(state,row).filter(p=>["submitting","unknown","submitted","confirmed"].includes(p.status));
+}
+function spentFor(row, c, tip, cancels) {
+  if (!row.inputgone || !(c in row.inputgone)) return false;
+  if (cancels.length) return cancels.some(p => p.status==="confirmed" && p.inputs?.includes(c));
+  return tip - row.inputgone[c] >= CREATE_DEAD;
+}
+/** Recheck the original input and any journaled cancellation receipt against this chain at the moment of rearming. */
 async function createDead(state, row, tip) {
+  const cancels=submittedInvalidations(state,row);
   for (const c of createInputs(row)) {
-    if (!spentFor(state, row, c, tip)) continue;
-    const here = await checkedCommand("coins relevant:true coinid:" + c);
-    if (Array.isArray(here) && here.length === 0) return true;
+    if (!spentFor(row,c,tip,cancels)) continue;
+    const here=await checkedCommand("coins relevant:true coinid:"+c);
+    if (!Array.isArray(here) || here.length) continue;
+    if (!cancels.length) return true;
+    for(const p of cancels) if(p.status==="confirmed" && p.inputs?.includes(c) && await require("./nftcoins").confirmedByCoin(p)) return true;
   }
   return false;
 }
@@ -337,7 +356,7 @@ async function remint(state, persist, row, wallet) {
     for (const k of ["createinputs", "notaccepted", "createdead", "inputgone", "createlanded"]) delete row[k];
     return;
   }
-  const open = openInvalidation(state, row);
+  const open = openInvalidation(state, row) || submittedInvalidations(state,row).find(p=>p.status==="confirmed");
   if (open) throw Error("The first creation is being made impossible to mine (transaction " + open.id + ", coin " + open.inputs[0] + "). Mint again sends a new creation once that transaction has " + CREATE_DEAD + " confirmations. Nothing was minted again.");
   if (!(Number(row.notaccepted) > 0)) throw Error("The first creation can still be mined. Nothing was minted again; wait for its token, or use Recover mint.");
   await invalidateCreate(state, persist, row, wallet);

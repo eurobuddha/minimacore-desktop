@@ -999,7 +999,7 @@ test("★ live C: a create shown not accepted that appears late is adopted, neve
   m.coins = [MINIMA(0xC1)];
   m.txlist = minimaTxn;
   await jobs.recover(PK, 1, "remint");   // the invalidation spend
-  m.coins = [];
+  m.coins = []; m.chain = [{...MINIMA(0x0E), created:m.tip+1}];
   for (let i = 0; i < 4; i++) await tick(m);   // its coin spent, then 3 confirmations
   await jobs.recover(PK, 1, "remint");   // re-armed
   r = readState().collections[0];
@@ -1521,4 +1521,71 @@ test("the Atelier log follows the verified mint wallet, clears only its own hist
   assert.deepEqual(await jobs.engineLog(PK),[]);
   assert.equal(fs.readFileSync(otherLog,"utf8"),"another wallet");
   assert.deepEqual(LOGS,global);
+});
+
+test("the first observation of a spent create input starts at the height after its coin read", async () => {
+  const n=makeNode(), source=coin(0xC1);
+  writeState([row({phase:"CREATE",tokenid:"",createinputs:[source],postedat:n.tip-24})]);
+  n.coins=[MINIMA(0xC1)];
+  const original=n.reply;
+  let landed=0;
+  n.reply=async c=>{
+    if(!landed && c==="coins relevant:true coinid:"+source){landed=++n.tip;n.coins=[];}
+    return original(c);
+  };
+  await tick(n);
+  assert.equal(readState().collections[0].inputgone[source],landed);
+  await tick(n,2);
+  assert.equal(readState().collections[0].createdead,undefined);
+  await assert.rejects(jobs.recover(PK,1,"remint"));
+  assert.equal(readState().collections[0].posted,1);
+  await tick(n);
+  assert.equal(readState().collections[0].createdead,landed+3);
+});
+
+test("a submitted cancel needs its own confirmed coin or actual signed receipt even when another create input disappeared",async()=>{
+  const n=makeNode(), source=coin(0xC1), other=coin(0xC2), output=coin(0xC3), receipt=coin(0xF00D),id=coin(0x7A);
+  const payment={kind:"cancel",job:1,id:"cancel-1",time:Date.now(),status:"submitted",transactionid:id,txpowid:receipt,
+    token:"0x00",inputs:[source],outputs:[{coinid:output,address:ADDR,amount:"10"}]};
+  writeState([row({phase:"CREATE",tokenid:"",createinputs:[source,other],postedat:n.tip-25,
+    inputgone:{[source]:n.tip-8,[other]:n.tip-9},notaccepted:n.tip-5})],{payments:[payment]});
+  const original=n.reply;
+  let matched=false, onchain=true, rightOutput=false;
+  n.reply=async c=>{
+    if(c==="txpow onchain:"+receipt)return {status:true,response:{found:onchain,blockid:coin(101),block:n.tip-4,tip:n.tip,confirmations:4}};
+    if(c==="txpow txpowid:"+receipt)return {status:true,response:{txpowid:receipt,istransaction:true,body:{txn:{transactionid:matched?id:coin(0xBADD),inputs:[{coinid:source,tokenid:"0x00"}],outputs:[{...MINIMA(0xC3),coinid:rightOutput?output:other}]}}}};
+    return original(c);
+  };
+  await tick(n);
+  assert.equal(readState().collections[0].createdead,undefined);
+  assert.equal(readState().payments[0].status,"submitted");
+  await assert.rejects(jobs.recover(PK,1,"remint"),/being made impossible/);
+  matched=true;await tick(n);
+  assert.equal(readState().collections[0].createdead,undefined);
+  rightOutput=true;await tick(n);
+  assert.ok(readState().collections[0].createdead);
+  assert.equal(readState().payments[0].status,"confirmed");
+  onchain=false;
+  await assert.rejects(jobs.recover(PK,1,"remint"),/being made impossible/);
+  assert.equal(readState().collections[0].posted,1);
+  onchain=true;await jobs.recover(PK,1,"remint");
+  assert.equal(readState().collections[0].posted,0);
+});
+
+test("an earlier confirmed cancellation on the same job cannot block a later create on different inputs",async()=>{
+  const n=makeNode(),source=coin(0xC1),nextSource=coin(0xD1);
+  n.txlist=minimaTxn;
+  writeState([row({phase:"CREATE",tokenid:"",posted:0,postedat:0})]);
+  n.create=()=>created(13851,[source]);n.coins=[MINIMA(0xC1)];await tick(n);
+  await tick(n,20);await jobs.recover(PK,1,"remint");
+  const originalCancel=readState().payments[0];assert.ok(originalCancel);
+  const out=originalCancel.outputs[0];
+  n.coins=[];n.chain=[{...MINIMA(0),coinid:out.coinid,created:n.tip}];await tick(n,3);
+  assert.equal(readState().payments[0].status,"confirmed");await jobs.recover(PK,1,"remint");
+  n.create=()=>created(13851,[nextSource]);n.coins=[MINIMA(0xD1)];await tick(n);
+  assert.deepEqual(readState().collections[0].createinputs,[nextSource]);
+  n.coins=[];await tick(n);await tick(n,3);
+  assert.ok(readState().collections[0].createdead);await jobs.recover(PK,1,"remint");
+  assert.equal(readState().collections[0].posted,0);
+  assert.equal(readState().payments.length,1);
 });

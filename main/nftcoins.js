@@ -200,7 +200,15 @@ async function recoveryRead(cmd) {
 }
 async function confirmedReceipt(record, txpows) {
   if (!HEX.test(record.transactionid)) return false;
-  const match=txpows.find(pow=>pow.istransaction && pow.body?.txn?.transactionid===record.transactionid);
+  const match=txpows.find(pow=>{
+    const tx=pow?.body?.txn;
+    if (!pow?.istransaction || tx?.transactionid!==record.transactionid) return false;
+    if (record.kind!=="cancel") return true;
+    try {
+      compareDraft(tx,record.inputs.map(coinid=>({coinid})),record.outputs,record.token);
+      return tx.outputs.every((o,i)=>o.coinid.toLowerCase()===record.outputs[i].coinid.toLowerCase());
+    } catch { return false; }
+  });
   if (!match || !HEX.test(match.txpowid))return false;
   const inclusion=await recoveryRead("txpow onchain:"+match.txpowid);
   if (!inclusion?.found || !HEX.test(inclusion.blockid) || /^0x0+$/i.test(inclusion.blockid)) return false;
@@ -213,11 +221,17 @@ async function confirmedReceipt(record, txpows) {
  *  it fell out of the last 8 transactions): its txpow on chain with 3 confirmations, or its first output coin, 3 blocks old,
  *  at its address with its token and amount. */
 async function confirmedByCoin(r) {
-  if (HEX.test(r.txpowid) && await confirmedReceipt(r,[{istransaction:true,txpowid:r.txpowid,body:{txn:{transactionid:r.transactionid}}}])) return true;
+  if (r.kind!=="cancel" && HEX.test(r.txpowid) && await confirmedReceipt(r,[{istransaction:true,txpowid:r.txpowid,body:{txn:{transactionid:r.transactionid}}}])) return true;
   const o=Array.isArray(r.outputs) ? r.outputs[0] : null;
   if (!o || !HEX.test(o.coinid)) return false;
   const seen=await recoveryRead("coins coinid:"+o.coinid+" coinage:3");
-  return Array.isArray(seen) && seen.some(c=>c.coinid===o.coinid && String(c.address).toLowerCase()===String(o.address).toLowerCase() && c.tokenid===r.token && units(c)===amount(o.amount));
+  if (Array.isArray(seen) && seen.some(c=>c.coinid===o.coinid && String(c.address).toLowerCase()===String(o.address).toLowerCase() && c.tokenid===r.token && units(c)===amount(o.amount))) return true;
+  // A spent cancellation output can still be proved by the actual signed transaction on chain.
+  if (r.kind!=="cancel" || !HEX.test(r.txpowid)) return false;
+  const reply=await wallet.nodeReply("txpow txpowid:"+r.txpowid);
+  const pow=reply?.response?.txpow || reply?.response;
+  if (reply?.status!==true || reply.pending || pow?.txpowid!==r.txpowid) return false;
+  return confirmedReceipt(r,[pow]);
 }
 /** A one-coin transfer or burial that never went: half an hour on, its input is still in this wallet, unspent and not being
  *  spent. The hold on that coin is then let go (a new transfer spends the SAME coin, so both can never land). */
@@ -269,3 +283,4 @@ async function releaseDead(state,persist) {
   }
 }
 module.exports.reconcile=reconcile;
+module.exports.confirmedByCoin=confirmedByCoin;
