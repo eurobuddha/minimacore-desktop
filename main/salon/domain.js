@@ -63,23 +63,26 @@ function identities(rows) {
   return out;
 }
 const fields = {name:128,bio:1024,about:8192};
+function mediaUrl(v) {
+  return remoteUrl(v) || (typeof v==="string" && v.length<=4096 && /^(?:mx1|relay1):[^\s\x00-\x1f]+$/i.test(v) ? v : "");
+}
 function projectProfile(source) {
   if (!plain(source)) throw Error("The hosted profile is unavailable.");
   const profile = {v:"1",handle:HANDLE.test(source.handle || "") ? source.handle : "",name:text(source.name,128),bio:text(source.bio,1024),about:text(source.about,8192),
-    avatar:remoteUrl(source.avatar),banner:remoteUrl(source.banner),tokenid:TOKEN(source.tokenid) ? source.tokenid : "",webvalidate:remoteUrl(source.webvalidate),
+    avatar:mediaUrl(source.avatar),banner:mediaUrl(source.banner),tokenid:TOKEN(source.tokenid) ? source.tokenid : "",webvalidate:remoteUrl(source.webvalidate),
     tipaddr:looksLikeMinimaAddress(source.tipaddr) ? source.tipaddr : "",msgpk:isValidPublicId(source.msgpk) ? source.msgpk : ""};
   if (typeof source.mxaddr === "string" && source.mxaddr.length <= 16384) profile.mxaddr=source.mxaddr;
   profile.updated = String(source.updated || "");
   profile.links=(Array.isArray(source.links)?source.links:[]).slice(0,300).filter(plain).map(x=>({label:text(x.label,256),url:remoteUrl(x.url)})).filter(x=>x.url);
-  profile.gallery=(Array.isArray(source.gallery)?source.gallery:[]).slice(0,500).filter(plain).map(x=>({type:x.type,url:remoteUrl(x.url),caption:text(x.caption,1024)})).filter(x=>x.url && ["image","video","audio"].includes(x.type));
+  profile.gallery=(Array.isArray(source.gallery)?source.gallery:[]).slice(0,500).filter(plain).map(x=>({type:x.type,url:mediaUrl(x.url),caption:text(x.caption,1024)})).filter(x=>x.url && ["image","video","audio"].includes(x.type));
   profile.posts=(Array.isArray(source.posts)?source.posts:[]).slice(0,1000).filter(plain).map(x=>{
     const row={ts:Number.isSafeInteger(Number(x.ts)) ? Number(x.ts) : 0,text:text(x.text,8192)};
-    if (remoteUrl(x.media) && ["audio","video","image"].includes(x.type)) Object.assign(row,{media:x.media,type:x.type});
+    if (mediaUrl(x.media) && ["audio","video","image"].includes(x.type)) Object.assign(row,{media:x.media,type:x.type});
     return row;
   });
   profile.nfts=(Array.isArray(source.nfts)?source.nfts:[]).slice(0,300).filter(plain).filter(x=>TOKEN(x.tokenid) && TOKEN(x.coinid)).map(x=>{
     const row={}; for (const k of ["tokenid","coinid","coinproof","script","publickey","sig","name","image"]) row[k]=text(x[k],(k==="sig" || k==="coinproof")?1048576:16384);
-    if (Array.isArray(x.editions)) row.editions=x.editions.slice(0,120).filter(plain).filter(e=>typeof e.url==="string" && e.url.length<1024 && remoteUrl(e.url)).map(e=>({url:e.url,caption:text(e.caption,256)}));
+    if (Array.isArray(x.editions)) row.editions=x.editions.slice(0,120).filter(plain).filter(e=>typeof e.url==="string" && e.url.length<1024 && mediaUrl(e.url)).map(e=>({url:e.url,caption:text(e.caption,256)}));
     return row;
   });
   return profile;
@@ -105,4 +108,4 @@ function createCommand(claim, signer) {
   if (parsed.error || parsed.verb!=="tokencreate" || names.join(",")!=="name,amount,decimals,signtoken") throw Error("The identity metadata cannot be used in a node command.");
   return cmd;
 }
-module.exports={SQUARE,DUST,ID,TOKEN,HANDLE,plain,text,meta,hex,unhex,remoteUrl,httpUrl,state,entries,identities,projectProfile,claimFields,announceCommand,createCommand,fields};
+module.exports={SQUARE,DUST,ID,TOKEN,HANDLE,plain,text,meta,hex,unhex,remoteUrl,mediaUrl,httpUrl,state,entries,identities,projectProfile,claimFields,announceCommand,createCommand,fields};

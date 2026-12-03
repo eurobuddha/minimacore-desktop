@@ -6,7 +6,7 @@ function createStore(dir,safeStorage,platform=process.platform) {
   function load(key) {
     let src;
     try { src=fs.readFileSync(file(key),"utf8"); } catch(e) {
-      if (e.code==="ENOENT") return {v:1,profile:{},follows:[],announcements:{},keepAlive:false,revision:0};
+      if (e.code==="ENOENT") return {v:1,profile:{},follows:[],announcements:{},keepAlive:true,revision:0};
       throw Error("The Salon store is unavailable.");
     }
     const a=JSON.parse(src);

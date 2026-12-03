@@ -7,14 +7,15 @@
   const key=k=>'data-key="'+esc(k)+'"';
   const textField=(name,title,value="",attrs="")=>'<label>'+esc(tKey(title))+'<input name="'+esc(name)+'" value="'+esc(value)+'" '+attrs+'></label>';
   const thumb=(src,cls,alt="")=>typeof src==="string" && /^salonmedia:\/\/profile\/[a-f\d]{64}$/.test(src)?'<img class="'+cls+'" src="'+esc(src)+'" alt="'+esc(alt)+'" loading="lazy">':"";
-  const galleryItem=x=>x.type==="image" && x.src ? '<button type="button" class="sl-photo" data-sl="zoom" '+key(x.src)+'>'+thumb(x.src,"sl-art",x.caption)+'</button>' : x.type==="audio" && x.src?button("play","Play audio",key(x.src)): x.src && ["video"].includes(x.type)?'<'+x.type+' controls preload="none" src="'+esc(x.src)+'"></'+x.type+'>':"";
+  const galleryItem=x=>/^(?:mx1|relay1):/i.test(x.url||x.media||"")?'<span>'+esc(tKey("Open on a phone"))+'</span>':x.type==="image" && x.src ? '<button type="button" class="sl-photo" data-sl="zoom" '+key(x.src)+'>'+thumb(x.src,"sl-art",x.caption)+'</button>' : x.type==="audio" && x.src?button("play","Play audio",key(x.src)): x.src && ["video"].includes(x.type)?'<'+x.type+' controls preload="none" src="'+esc(x.src)+'"></'+x.type+'>':"";
   const links=p=>p.links.map(l=>button("link",l.label || l.url,key(l.url))).join("");
+  const phone=ref=>/^(?:mx1|relay1):/i.test(ref||"")?'<small>'+esc(tKey("Open on a phone"))+'</small>':"";
   const copy=(v,title)=>v?'<div class="sl-meta"><span>'+esc(tKey(title))+'</span><button data-copy="'+esc(v)+'">'+esc(v)+'</button></div>':"";
   function collection(p,section) {
     if(section==="links" && p.links.length)return '<section><h3>'+esc(tKey("Links"))+'</h3><div class="sl-actions">'+links(p)+'</div></section>';
     if(section==="gallery" && p.gallery.length)return '<section><h3>'+esc(tKey("Gallery"))+'</h3><div class="sl-grid">'+p.gallery.map(x=>'<figure>'+galleryItem(x)+'<figcaption>'+esc(x.caption)+'</figcaption></figure>').join("")+'</div></section>';
-    if(section==="posts" && p.posts.length)return '<section><h3>'+esc(tKey("Posts"))+'</h3>'+p.posts.slice().sort((a,b)=>b.ts-a.ts).map(x=>'<article class="sl-post"><time>'+esc(new Date(x.ts*1000).toLocaleDateString())+'</time><p>'+esc(x.text)+'</p>'+galleryItem({src:x.src,type:x.type})+'</article>').join("")+'</section>';
-    if(section==="nfts" && p.nfts.length)return '<section><h3>'+esc(tKey("Holdings"))+'</h3><div class="sl-grid">'+p.nfts.map((x,i)=>'<article>'+thumb(x.src,"sl-art",x.name)+'<strong>'+esc(x.name)+'</strong>'+copy(x.tokenid,"Token ID")+button("holding","Verify holding",key(i))+'</article>').join("")+'</div></section>';
+    if(section==="posts" && p.posts.length)return '<section><h3>'+esc(tKey("Posts"))+'</h3>'+p.posts.slice().sort((a,b)=>b.ts-a.ts).map(x=>'<article class="sl-post"><time>'+esc(new Date(x.ts*1000).toLocaleDateString())+'</time><p>'+esc(x.text)+'</p>'+galleryItem({src:x.src,type:x.type,media:x.media})+'</article>').join("")+'</section>';
+    if(section==="nfts" && p.nfts.length)return '<section><h3>'+esc(tKey("Holdings"))+'</h3><div class="sl-grid">'+p.nfts.map((x,i)=>'<article>'+thumb(x.src,"sl-art",x.name)+'<strong>'+esc(x.name)+'</strong>'+copy(x.tokenid,"Token ID")+(x.editions||[]).map(ed=>'<figure>'+galleryItem({type:"image",src:ed.src,url:ed.url,caption:ed.caption})+'<figcaption>'+esc(ed.caption)+'</figcaption></figure>').join("")+button("holding","Verify holding",key(i))+'</article>').join("")+'</div></section>';
     return "";
   }
   function profilePage(s,profile,link,mine) {
@@ -22,7 +23,7 @@
     const followed=me.follows.some(x=>x.tokenid.toLowerCase()===link.tokenid?.toLowerCase());
     const actions=mine?(typeof SalonEditor==="object"?button("edit","Edit my page"):"")+button("publish",me.announcement && ["submitted","unknown"].includes(me.announcement.stage)?"Check publication":"Publish", "",true)
       :button("follow",followed?"Unfollow":"Follow","",true)+(typeof SalonMoney==="object"?button("tip","Tip")+button("message","Message"):"");
-    return '<div class="sl-profile">'+thumb(p.bannerSrc,"sl-banner")+'<header class="sl-profile-head">'+thumb(p.avatarSrc,"sl-avatar")+'<div><p>@'+esc(p.handle || link.handle)+'</p><h2>'+esc(p.name || link.handle)+'</h2><p>'+esc(p.bio)+'</p></div></header><div class="sl-actions">'+actions+(link.url?button("open","Open in browser")+button("share","Share my page"):"")+'</div>'+
+    return '<div class="sl-profile">'+(thumb(p.bannerSrc,"sl-banner") || phone(p.banner))+'<header class="sl-profile-head">'+(thumb(p.avatarSrc,"sl-avatar") || phone(p.avatar))+'<div><p>@'+esc(p.handle || link.handle)+'</p><h2>'+esc(p.name || link.handle)+'</h2><p>'+esc(p.bio)+'</p></div></header><div class="sl-actions">'+actions+(link.url?button("open","Open in browser")+button("share","Share my page"):"")+'</div>'+
       (p.about?'<section><h3>'+esc(tKey("About"))+'</h3><p>'+esc(p.about)+'</p></section>':"")+["links","gallery","posts","nfts"].map(k=>collection(p,k)).join("")+'</div>';
   }
   function aside(s) {
@@ -44,7 +45,7 @@
       button("hosts","Hosting destinations")+'<button class="sl-btn sl-primary" '+(!s.hosts.length?"disabled":"")+'>'+esc(tKey("Claim identity"))+'</button></form>';
   }
   function discover(s) {return '<h2>'+esc(tKey("Discover"))+'</h2>'+button("refresh","Refresh")+'<div class="sl-grid">'+(s.discovery?.rows||[]).map(r=>'<button class="sl-card" data-sl="view" '+key(r.tokenid)+'>'+thumb(r.profile?.avatarSrc,"sl-avatar")+'<strong>'+esc(r.profile?.name||r.handle)+'</strong><span>@'+esc(r.handle)+'</span><p>'+esc(r.profile?.bio || "")+'</p><small>'+esc(tKey(r.verified?"Verified identity":"Unverified pointer"))+'</small></button>').join("")+'</div>'+(!s.loading && !s.discovery?.rows.length?'<p>'+esc(tKey("No Salons found on the square."))+'</p>':"")+(s.discovery?.next!=null?button("more","Load more"):"");}
-  function feed(s){return '<h2>'+esc(tKey("Feed"))+'</h2>'+button("refresh","Refresh")+(s.feed?.rows||[]).map(p=>'<article class="sl-post">'+button("view","@"+p.author.handle,key(p.author.tokenid))+thumb(p.avatarSrc,"sl-avatar")+'<time>'+esc(new Date(p.ts*1000).toLocaleDateString())+'</time><p>'+esc(p.text)+'</p>'+galleryItem({src:p.src,type:p.type})+'</article>').join("")+
+  function feed(s){return '<h2>'+esc(tKey("Feed"))+'</h2>'+button("refresh","Refresh")+(s.feed?.rows||[]).map(p=>'<article class="sl-post">'+button("view","@"+p.author.handle,key(p.author.tokenid))+thumb(p.avatarSrc,"sl-avatar")+'<time>'+esc(new Date(p.ts*1000).toLocaleDateString())+'</time><p>'+esc(p.text)+'</p>'+galleryItem({src:p.src,type:p.type,media:p.media})+'</article>').join("")+
     (!s.feed?.rows.length&&!s.loading?'<p>'+esc(tKey("No posts yet from anyone you follow."))+'</p>'+button("discover","Go to Discover"):"")+(s.feed?.unavailable?'<p>'+esc(tKey("Unavailable profiles"))+' · '+s.feed.unavailable+'</p>':"");}
   const providers={webdav:["endpoint","urlPrefix","user","password"],github:["owner","repo","branch","token"],sftp:["host","port","remoteRoot","urlPrefix","user","password"],kubo:["apiUrl","gateway","user","password"],pinata:["gateway","jwt"],blossom:["server"],keets:[]};
   function hosts(s) {
@@ -58,7 +59,7 @@
     if(s.screen==="home")return s.account.identity?profilePage(s,s.account.profile,{...s.account.identity,url:s.account.url},true):claimForm(s);
     if(s.screen==="discover")return discover(s);if(s.screen==="feed")return feed(s);if(s.screen==="hosts")return hosts(s);
     if(s.screen==="view")return s.view?profilePage(s,s.view.profile,s.view,false):button("refresh","Try again");
-    if(s.screen==="settings")return '<h2>'+esc(tKey("Settings"))+'</h2>'+button("hosts","Hosting destinations")+'<label><input type="checkbox" data-keepalive '+(s.account.keepAlive?"checked":"")+'>'+esc(tKey("Keep Salon pointers visible on the square"))+'</label>';
+    if(s.screen==="settings")return '<h2>'+esc(tKey("Settings"))+'</h2>'+button("hosts","Hosting destinations")+(typeof SalonMoney==="object"?button("moneySettings","Identity, messages and backups"):"")+'<label><input type="checkbox" data-keepalive '+(s.account.keepAlive?"checked":"")+'>'+esc(tKey("Keep Salon pointers visible on the square"))+'</label>';
     return "";
   }
   function markup(s) {return '<div class="sl-layout"><nav class="sl-nav"><img src="icons/salon.svg" alt=""><h1>'+esc(tKey("The Salon"))+'</h1>'+[["feed","Feed"],["discover","Discover"],["home","My Salon"],["messages","Messages"],["settings","Settings"]].filter(([k])=>k!=="messages" || typeof SalonMoney==="object").map(([k,v])=>button(k,v,s.screen===k?'aria-current="page"':"")).join("")+'</nav><main class="sl-content" aria-busy="'+!!s.loading+'">'+body(s)+'<p class="sl-status" role="status">'+esc(s.message || (s.loading?tKey("Loading…"):""))+'</p></main>'+aside(s)+'</div>';}
@@ -79,16 +80,19 @@
         if(screen==="feed")content=await api.salon("feed",account.wallet);
         if(seq!==s.seq||active!==s)return;
         if(screen==="discover")s.discovery=content;if(screen==="view")s.view=content;if(screen==="feed")s.feed=content;
-      }catch(e){if(seq===s.seq)s.message=e.message;}
+      }catch(e){if(seq===s.seq)s.message=tKey(typeof ipcError==="function"?ipcError(e):e.message);}
       finally{if(seq===s.seq){s.loading=false;draw();}}
     }
     async function action(fn) {
       if(s.busy)return;s.busy=true;
-      try{await fn();}catch(e){s.message=e.message;draw();}finally{s.busy=false;}
+      try{await fn();}catch(e){s.message=tKey(typeof ipcError==="function"?ipcError(e):e.message);draw();}finally{s.busy=false;}
     }
     host.onclick=e=>{
       const b=e.target.closest("[data-sl]");if(!b || !host.contains(b))return;
       const k=b.dataset.sl,v=b.dataset.key,a=s.account;
+      if(["tip","message","messages","moneySettings"].includes(k) && a && typeof SalonMoney==="object"){
+        s.child=SalonMoney.open(host,{api,account:a,token:s.token,screen:k==="moneySettings"?"settings":k,onClose(){s.child?.close();s.child=null;leave();render(host,api,running);}});return;
+      }
       if(k==="edit" && a && typeof SalonEditor==="object"){
         s.child=SalonEditor.open(host,{api,account:a,onClose(){s.child?.close();s.child=null;leave();render(host,api,running);}});return;
       }

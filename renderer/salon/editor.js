@@ -63,7 +63,7 @@ window.SalonEditor = (() => {
           if(op==="publish"){await api.salon("publish",me.wallet,me.revision);onClose();return;}
           error=trText("Draft saved");
         }
-      }catch(e){error=e.message;}finally{busy=false;draw();}
+      }catch(e){error=trText(typeof ipcError==="function"?ipcError(e):e.message);}finally{busy=false;draw();}
     };
     host.onsubmit=e=>e.preventDefault();draw();
     api.slnHosts.list().then(rows=>{if(active&&!busy){capture();hosts=rows;draw();}}).catch(()=>{});

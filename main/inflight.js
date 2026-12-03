@@ -75,6 +75,7 @@ function inFlight(work, how, nowMs, t) {
   else if (fc && fc.posted > 0) busy.push(t("{n} Future Cash Next collects or sweeps are under way. {off} the app cannot follow them to their end, and a coin collected onto an at-risk address is not moved to your safe address.", { n: fc.posted, off: quit ? t("While the app is closed") : t("While the node is stopped") }));
 
   // ---- miniMall: a payment at the node in this process (0.19.288): stopped now, whether it went through is not known ----
+  if (work.salon) busy.push(t("A Salon operation is in progress. Wait for its result before stopping the node."));
   if (work.shop > 0) busy.push(t("A miniMall payment is being sent to the node. Stopped now, it may or may not go through: wait for its answer, then look at the order."));
 
   const lines = busy.slice();

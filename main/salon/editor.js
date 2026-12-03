@@ -10,7 +10,7 @@ function draftChanges(input) {
     checked[key]=input[key];
   }
   for(const key of ["avatar","banner","webvalidate"]) {
-    if(input[key] && !D.remoteUrl(input[key]))throw Error("Check the profile URL.");checked[key]=input[key]||"";
+    if(input[key] && !(key==="webvalidate"?D.remoteUrl(input[key]):D.mediaUrl(input[key])))throw Error("Check the profile URL.");checked[key]=input[key]||"";
   }
   for(const [key,cap] of [["links",300],["gallery",500],["posts",1000]]) {
     const items=input[key];
@@ -18,8 +18,8 @@ function draftChanges(input) {
     for(const x of items){
       if(!D.plain(x))throw Error("Invalid profile entry.");
       if(key==="links" && (typeof x.label!=="string" || x.label.length>256 || !/^https?:\/\//i.test(x.url) || !D.remoteUrl(x.url)))throw Error("Check the link and label.");
-      if(key==="gallery" && (!(["image","audio","video"].includes(x.type)) || !D.remoteUrl(x.url) || typeof x.caption!=="string" || x.caption.length>1024))throw Error("Check the gallery entry.");
-      if(key==="posts" && (!(Number.isSafeInteger(x.ts)&&x.ts>0&&x.ts<100000000000) || typeof x.text!=="string" || x.text.length>8192 || (!x.text && !x.media) || (x.media && (!D.remoteUrl(x.media) || !["image","video","audio"].includes(x.type)))))throw Error("Check the post and attachment.");
+      if(key==="gallery" && (!(["image","audio","video"].includes(x.type)) || !D.mediaUrl(x.url) || typeof x.caption!=="string" || x.caption.length>1024))throw Error("Check the gallery entry.");
+      if(key==="posts" && (!(Number.isSafeInteger(x.ts)&&x.ts>0&&x.ts<100000000000) || typeof x.text!=="string" || x.text.length>8192 || (!x.text && !x.media) || (x.media && (!D.mediaUrl(x.media) || !["image","video","audio"].includes(x.type)))))throw Error("Check the post and attachment.");
     }
     checked[key]=D.projectProfile({[key]:items})[key];
   }

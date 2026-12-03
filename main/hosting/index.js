@@ -13,11 +13,18 @@ function createHosting({file,safeStorage,platform,request=netfetch.request,check
   const pending=new Set();
   async function save(app,profile) {
     profile=structuredClone(profile);
+    await validateDestination(profile);
+    return store.save(app,profile);
+  }
+  async function validateDestination(profile) {
     const normalized=clean(profile), cfg=normalized[normalized.type];
     const endpoints=["endpoint","urlPrefix","apiUrl","pagesPrefix","gateway"].map(k=>cfg[k]).filter(Boolean);
     if (normalized.type==="sftp" && !await (sftpOptions?.vetHost || netfetch.vetHost)(cfg.host)) throw Error("The SFTP host is not publicly reachable.");
     await Promise.all([...new Set(endpoints)].map(url=>checkHost(url)));
-    return store.save(app,profile);
+  }
+  async function prepareSalonRestore(rows) {
+    for(const row of rows)await validateDestination(row);
+    return store.prepareSalonRows(rows);
   }
   // A profile is resolved once for a batch. A second call cannot race the preflight for that destination.
   async function writing(app,id,run,authorize) {
@@ -93,7 +100,7 @@ function createHosting({file,safeStorage,platform,request=netfetch.request,check
       catch { return {url,uploaded:true,verified:false}; }
     });
   }
-  return {putSalonDocument,list:store.list,save,remove:store.remove,setDefault:store.setDefault,putFile,putSequence,test,
+  return {exportSalonHosts:store.exportSalonHosts,prepareSalonRestore,putSalonDocument,list:store.list,save,remove:store.remove,setDefault:store.setDefault,putFile,putSequence,test,
     verify:(url,type)=>verifyUrl(url,type,request,sleep)};
 }
 module.exports={createHosting};

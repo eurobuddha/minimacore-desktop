@@ -7,11 +7,12 @@ const pageBytes=fs.readFileSync(path.join(__dirname,"public-page.html"));
 if(createHash("sha256").update(pageBytes).digest("hex")!==require("./page-manifest.json").sha256) throw Error("The pinned Salon public page failed verification.");
 const page=code=>Buffer.from(pageBytes.toString().replace("__SALON_LANGUAGE__",({en:"en",zh:"zh-Hans","zh-Hans":"zh-Hans",ru:"ru",uk:"uk"})[code] || "en"));
 const FRESH=1000,SCAN=1500;
-function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},language=()=>"en",now=Date.now,readWallet,openPublic,pickFile,resizeJpeg}) {
+function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guard=()=>{},language=()=>"en",now=Date.now,readWallet,openPublic,pickFile,resizeJpeg,chooseBackup,confirm,notify}) {
   const store=createStore(dir,safeStorage,platform);
   const profiles=createProfiles({request,now,fetchKeets:ref=>hosting.fetchSalonKeets(ref)});
-  let lock=false,latestWallet="",entriesCache=null;
+  let lock=false,lockWallet="",latestWallet="",entriesCache=null;
   const known=new Map();
+  const run=(command,beforeSubmit)=>dispatch(command,lockWallet,beforeSubmit);
   function remember(link) { if(known.size>=2048 && !known.has(link.tokenid.toLowerCase())) known.delete(known.keys().next().value);known.set(link.tokenid.toLowerCase(),link);return link; }
   async function cmd(command) {
     const reply=await run(command);
@@ -32,8 +33,8 @@ function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},
     lock=true;
     try {
       const w=await walletKey(); if(userWallet && w!==userWallet) throw Error("The node wallet changed. Reopen The Salon.");
-      return await fn(w,store.load(w));
-    } finally {lock=false;}
+      lockWallet=w;return await fn(w,store.load(w));
+    } finally {lockWallet="";lock=false;}
   }
   async function readSalonSeed() {const w=await walletKey();return store.readSeed(store.load(w));}
   async function myTokens() {return D.identities(await cmd("balance"));}
@@ -56,7 +57,7 @@ function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},
     const hosted=await profiles.get(identity.url,true).catch(()=>null);
     await same(w);
     if (hosted && hosted.handle===identity.handle && (!hosted.tokenid || hosted.tokenid.toLowerCase()===identity.tokenid.toLowerCase())) {
-      for (const k of ["name","bio","about","avatar","banner","links","gallery","posts","nfts","webvalidate","msgpk","tipaddr","mxaddr"]) if (hosted[k]) a.profile[k]=hosted[k];
+      for (const k of ["name","bio","about","avatar","banner","links","gallery","posts","nfts","webvalidate"]) if (hosted[k]) a.profile[k]=hosted[k];
     }
   }
   function adopt(w,a,identity) {
@@ -96,8 +97,11 @@ function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},
   async function publishFiles(w,a,host) {
     await keys(w,a);
     a.profile.updated=String(Math.floor(now()/1000));
-    const addr=await cmd("getaddress"); if(!D.TOKEN(addr.address)) throw Error("The node’s receiving address is unavailable.");
-    a.profile.tipaddr=addr.address;
+    if(!a.tipAddress){
+      const addr=await cmd("getaddress"); if(!D.TOKEN(addr.address))throw Error("The node’s receiving address is unavailable.");
+      a.tipAddress=addr.address;
+    }
+    a.profile.tipaddr=a.tipAddress;
     const bytes=a.claim?.profileJSON || JSON.stringify(D.projectProfile(a.profile));
     const data=Buffer.from(bytes);
     if(a.claim)a.claim.profileJSON=bytes;
@@ -213,6 +217,7 @@ function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},
     if(lock || !fs.existsSync(dir)) return;
     return withWrite(async(w,a)=>{
       if(!a.identity) return;
+      if(a.tipAddress || a.profile.tipaddr)await money.poll(w,a).catch(()=>{});
       const id=a.identity.tokenid.toLowerCase(),pending=a.announcements[id];
       if(pending && ["submitted","unknown"].includes(pending.stage)) {await announce(w,a,false);return;}
       if(!a.keepAlive) return;
@@ -245,7 +250,10 @@ function createSalon({dir,safeStorage,platform,run,hosting,request,guard=()=>{},
   }
   const internal={store,withWrite,cmd,run,same,keys,profiles,persist,summary,linkFor,verified,now,hosting};
   const editor=require("./editor").createEditor(internal,{pickFile,resizeJpeg});
-  return {...editor,status,open,choose,claim,publish,beaconStatus,discover,view,follow,feed,keepAlive,tick,readSalonOwner,readSalonSeed,
+  const money=require("./money").createMoney(internal,{confirm,notify});
+  const backups=require("./backup").createBackup(internal,{chooseBackup,confirm});
+  return {...editor,...backups,tipPreview:money.tipPreview,sendTip:money.sendTip,checkTip:money.checkTip,peerContact:money.peerContact,dm:money.dm,retryDm:money.retryDm,inbox:money.inbox,scan:money.scan,notifications:money.notifications,burn:money.burn,
+    status,open,choose,claim,publish,beaconStatus,discover,view,follow,feed,keepAlive,tick,readSalonOwner,readSalonSeed,
     serveMedia:profiles.serve, busy:()=>lock,
     internal};
 }

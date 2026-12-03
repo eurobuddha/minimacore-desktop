@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.56 · Salon tips, messages and recovery
+
+Send MxUSD or MINIMA tips, exchange signed and encrypted on-chain messages, and back up Salon keys and hosting destinations through native file dialogs.
+
 ## 0.20.55 · Salon profile editor and holdings
 
 Edit the public page, attach media to posts and gallery items, and add holdings with proofs tied to the Salon identity. Visitors can verify a holding on their own node.
