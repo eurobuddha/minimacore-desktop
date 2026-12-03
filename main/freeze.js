@@ -175,6 +175,7 @@ function nftwalletBlockers(w) {
   if (w.mints) out.push(n(w.mints, "collection mint is under way", "collection mints are under way"));
   if (w.sends) out.push(n(w.sends, "NFT transfer sent in the last hour is not confirmed yet", "NFT transfers sent in the last hour are not confirmed yet"));
   if (w.distributions) out.push(n(w.distributions, "distribution is under way", "distributions are under way"));
+  if (w.airdrops) out.push(n(w.airdrops, "airdrop is under way", "airdrops are under way"));
   return out;
 }
 

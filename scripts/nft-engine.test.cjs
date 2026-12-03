@@ -1358,3 +1358,140 @@ test("the collection viewer includes departed editions once and never signs", as
   n.reply=c=>c.startsWith("coins ") ? {status:false,error:"unavailable"} : reply(c);
   assert.equal((await jobs.survey(PK,TOKEN)).partial,true);
 });
+
+// S8 uses the real wallet journal, transfer builder and serialization queue. No chain or real wallet is used.
+const dispatch = require("../main/atelier-airdrop");
+function dropNode(count=1) {
+  const n=makeNode();
+  writeState([row({phase:"DONE"})]);
+  n.coins=Array.from({length:count},(_,i)=>({...ED(i+1,i+1),spent:false,storestate:true}));
+  n.tokens[TOKEN]={tokenid:TOKEN,script:script("url")};
+  const existing=n.txlist;
+  n.txlist=id=>{
+    const tx=existing(id), c=n.coins.find(c=>c.coinid===tx.inputs[0].coinid);
+    tx.inputs[0]={...c};tx.transactionid=coin(180+Number(c.state[0].data));tx.state=c.state;
+    tx.outputs[0]={...tx.outputs[0],coinid:coin(100+Number(c.state[0].data)),storestate:true};return tx;
+  };
+  return n;
+}
+const recipients=(n)=>n.coins.map(c=>({coinid:c.coinid,idx:Number(c.state[0].data),to:coin(80+Number(c.state[0].data))}));
+const drops=()=>readState().airdrops[0];
+test("S8: Airdrop reviews exact coins/destinations, persists the receipt before submission, and posts only one lot per tick",async()=>{
+  const n=dropNode(2), map=recipients(n);
+  assert.equal(await dispatch.status(PK,TOKEN),null);
+  await assert.rejects(dispatch.start(PK,TOKEN,[map[0],map[0]]),/verified/);
+  await assert.rejects(dispatch.start(PK,TOKEN,[{...map[0],idx:2}]),/verified/);
+  await dispatch.start(PK,TOKEN,map); await assert.rejects(dispatch.start(PK,TOKEN,map),/already/);
+  await assert.rejects(nftwallet.transfer(map[0].coinid,coin(777),PK),/queued in an airdrop/);
+  n.onPost=()=>{const s=readState(), e=s.airdrops[0].entries.find(e=>e.status==="POSTING");
+    const p=s.payments.find(p=>p.id===e.record);assert.equal(p.status,"submitting");assert.equal(p.recipient,e.address);assert.ok(p.outputs[0].coinid);};
+  await tick(n); assert.deepEqual(drops().entries.map(e=>e.status),["POSTED","PENDING"]);assert.equal(n.posted.length,1);
+  await tick(n); assert.deepEqual(drops().entries.map(e=>e.status),["POSTED","POSTED"]);assert.equal(n.posted.length,2);
+  // Disappearance proves nothing. A different recipient, amount, edition state or output ID proves nothing either.
+  const first=n.coins.shift(), original=readState().payments[0], out=original.outputs[0];
+  for(const difference of [{address:coin(999)},{tokenamount:"2"},{storestate:false},{state:[{port:0,data:"7"}]},{coinid:coin(902)}]){
+    n.chain=[{...first,...out,tokenamount:"1",coinid:out.coinid,...difference}];
+    await tick(n);assert.equal(drops().entries[0].status,"POSTED");
+  }
+  n.chain=[{...first,...out,tokenamount:"1",coinid:out.coinid}];
+  await tick(n);assert.equal(drops().entries[0].status,"DONE");
+  n.chain=[];await tick(n);assert.equal(drops().entries[0].status,"DONE","recipient may have moved it on");
+  n.coins.push(first);await tick(n);assert.equal(drops().entries[0].status,"UNKNOWN","owned input returned after a reorg");
+  assert.equal(n.posted.length,2);
+});
+test("S8: An uncertain post survives restart and elapsed blocks without a second send, and clear cannot erase its hold",async()=>{
+  const n=dropNode(), map=recipients(n);await dispatch.start(PK,TOKEN,map);
+  n.post=()=>({status:true,pending:true,response:{txpowid:coin(711)}});
+  await tick(n);const j=drops();assert.equal(j.entries[0].status,"UNKNOWN");
+  await tick(n,100);assert.equal(n.posted.length,1);
+  await dispatch.action(PK,TOKEN,j.id,"check");await tick(n,100);assert.equal(n.posted.length,1);
+  await assert.rejects(dispatch.action(PK,TOKEN,j.id,"clear"),/Unsettled/);
+  const s=readState();s.airdrops[0].entries[0].status="POSTING";s.payments[0].status="submitting";writeState(s.collections,s);
+  await tick(n,200);assert.equal(drops().entries[0].status,"UNKNOWN");assert.equal(n.posted.length,1);
+});
+test("S8: Only a proven pre-post failure requeues at six blocks; it cannot override another pending spend",async()=>{
+  const n=dropNode();await dispatch.start(PK,TOKEN,recipients(n));n.check=()=>({status:true,response:{validtransaction:false}});
+  await tick(n);let s=readState(),e=s.airdrops[0].entries[0],r=s.payments[0];
+  assert.equal(r.status,"notsent");assert.equal(r.txnDeleted,true);assert.equal(e.status,"PENDING");
+  n.check=()=>({status:true,response:{validtransaction:true}});await tick(n,5);assert.equal(s.payments.length,1);assert.equal(n.posted.length,0);
+  s=readState();s.payments.push({id:"other",kind:"transfer",inputs:[e.coinid],status:"unknown"});writeState(s.collections,s);
+  await tick(n);assert.equal(n.posted.length,0);assert.equal(drops().entries[0].error,"held");
+  s=readState();s.payments.pop();writeState(s.collections,s);await tick(n);
+  s=readState();assert.equal(n.posted.length,1);assert.equal(s.payments[0].status,"superseded");
+  assert.equal(s.payments[0].supersededBy,s.airdrops[0].entries[0].record);
+});
+test("S8: Missing reviewed input and oversized token/state fail before signing, unfinished lots can be abandoned and cleared",async()=>{
+  const n=dropNode(2);await dispatch.start(PK,TOKEN,recipients(n));n.coins.shift();n.tokens[TOKEN].payload="a".repeat(21000);
+  await tick(n);assert.deepEqual(drops().entries.map(e=>e.error),["missing","large"]);assert.equal(n.posted.length,0);
+  await dispatch.action(PK,TOKEN,drops().id,"clear");assert.equal(await dispatch.status(PK,TOKEN),null);
+  await dispatch.start(PK,TOKEN,recipients(n));await dispatch.action(PK,TOKEN,drops().id,"abandon");
+  assert.equal(drops().entries[0].error,"abandoned");await tick(n,100);assert.equal(n.posted.length,0);
+});
+test("S8: interrupted cleanup, changing node replies and wallet state cannot turn an uncertain transfer into a retry",async()=>{
+  const n=dropNode();await dispatch.start(PK,TOKEN,recipients(n));
+  // An unsigned transaction with a forged state fails before txnpost and is eventually eligible for the proven pre-post path.
+  const build=n.txlist;n.txlist=id=>({...build(id),state:[{port:0,data:"6"}]});
+  await tick(n);assert.equal(n.posted.length,0);assert.equal(drops().entries[0].error,"prepost");
+  const s=readState();s.payments[0].txnDeleted=false;writeState(s.collections,s);
+  const original=n.reply;n.reply=cmd=>cmd.startsWith("txndelete ") ? {status:true,pending:true,response:"Deleted"} : original(cmd);
+  n.txlist=build;await tick(n,20);assert.equal(n.posted.length,0,"definite cleanup is required independently of age");
+  n.reply=original;await tick(n);assert.equal(n.posted.length,1,"the next tick recovers without a restart");
+  await assert.rejects(nftwallet.buryCollection(PK,TOKEN,[n.coins[0].coinid]),/unsettled airdrop/);
+  assert.equal(readState().collections[0].phase,"DONE");
+});
+test("S8: a positive status with a pending or malformed RPC answer cannot establish input absence, delivery or a queue",async()=>{
+  const n=dropNode(), map=recipients(n), original=wallet.nodeReply;
+  try {
+    wallet.nodeReply=async cmd=>cmd.startsWith("coins ") ? {status:true,pending:true,response:[]} : original(cmd);
+    await assert.rejects(dispatch.start(PK,TOKEN,map),/verify the node/);
+    wallet.nodeReply=original;await dispatch.start(PK,TOKEN,map);
+    wallet.nodeReply=async cmd=>cmd.startsWith("coins ") ? {status:true,pending:true,response:[]} : original(cmd);
+    await tick(n);assert.equal(drops().entries[0].status,"PENDING");assert.equal(n.posted.length,0);
+    wallet.nodeReply=original;await tick(n);assert.equal(drops().entries[0].status,"POSTED");
+    wallet.nodeReply=async cmd=>cmd.startsWith("coins coinid:") ? {status:true,response:{}} : original(cmd);
+    await tick(n);assert.equal(drops().entries[0].status,"POSTED");assert.equal(n.posted.length,1);
+  } finally {wallet.nodeReply=original;}
+});
+test("S8: a corrupted saved queue cannot post or free reserved editions",async()=>{
+  const n=dropNode(), map=recipients(n);await dispatch.start(PK,TOKEN,map);
+  const s=readState();s.airdrops[0].schema=1;writeState(s.collections,s);
+  assert.deepEqual(await dispatch.status(PK,TOKEN),{invalid:true});
+  await tick(n);assert.equal(n.posted.length,0);
+  await assert.rejects(nftwallet.transfer(map[0].coinid,coin(200),PK),/queued in an airdrop/);
+  await assert.rejects(dispatch.action(PK,TOKEN,drops().id,"clear"),/verified/);
+});
+test("S8: an edition already moved on is delivered by its exact signed transaction at three confirmations, not a different on-chain body",async()=>{
+  const n=dropNode(), map=recipients(n);await dispatch.start(PK,TOKEN,map);await tick(n);
+  const r=readState().payments[0],tx=n.txlist(r.id);n.coins=[];
+  const original=wallet.nodeReply;let depth=2,found=true,wrong=true;
+  try {
+    wallet.nodeReply=async cmd=>{
+      if(cmd==="txpow onchain:"+r.txpowid)return {status:true,response:{found,blockid:coin(400),block:300,tip:300+depth,confirmations:depth}};
+      if(cmd==="txpow txpowid:"+r.txpowid)return {status:true,response:{txpowid:r.txpowid,body:{txn:wrong?{...tx,state:[{port:0,data:"99"}]}:tx}}};
+      return original(cmd);
+    };
+    await tick(n);assert.equal(drops().entries[0].status,"POSTED");
+    depth=3;await tick(n);assert.equal(drops().entries[0].status,"POSTED");
+    wrong=false;await tick(n);assert.equal(drops().entries[0].status,"DONE");
+    found=false;await tick(n);assert.equal(drops().entries[0].status,"UNKNOWN");assert.equal(n.posted.length,1);
+  } finally {wallet.nodeReply=original;}
+});
+
+test("S8: saved DONE without its confirmed transfer journal is never displayed or cleared as delivered",async()=>{
+  const n=dropNode();await dispatch.start(PK,TOKEN,recipients(n));await tick(n);
+  const s=readState(),j=s.airdrops[0];Object.assign(j.entries[0],{status:"DONE",confirmed:true,confirmedAt:n.tip});
+  writeState(s.collections,s);assert.deepEqual(await dispatch.status(PK,TOKEN),{invalid:true});
+  await assert.rejects(dispatch.action(PK,TOKEN,j.id,"clear"),/verified/);assert.equal(n.posted.length,1);
+});
+
+test("S8: node decimal notation for one edition survives signing and receipt checks; a fractional lot never queues",async()=>{
+  const n=dropNode(), mapping=recipients(n);
+  n.coins[0].tokenamount="1.5";
+  await assert.rejects(dispatch.start(PK,TOKEN,mapping),/verified/);
+  n.coins[0].tokenamount="1.0";
+  await dispatch.start(PK,TOKEN,mapping);await tick(n);
+  assert.equal(drops().entries[0].status,"POSTED");
+  const input=n.coins.shift(), output=readState().payments[0].outputs[0];
+  n.chain=[{...input,...output,tokenamount:"1.000"}];
+  await tick(n);assert.equal(drops().entries[0].status,"DONE");
+});

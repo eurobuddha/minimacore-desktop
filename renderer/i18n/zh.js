@@ -7051,3 +7051,5 @@
   "Burial in progress": "销毁中",
   "Buried": "已销毁"
 }, { review: ["View artwork", "Creating", "Moving", "Splitting", "Numbering editions", "Paused", "Awaiting artwork", "Damaged", "Burial in progress", "Buried"] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {"The Salon": "沙龙", "Profiles, posts and collections": "个人资料、动态和藏集"}, { review: ["The Salon", "Profiles, posts and collections"] });

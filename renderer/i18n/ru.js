@@ -7073,3 +7073,5 @@
   "Burial in progress": "Сжигается",
   "Buried": "Сожжено"
 }, { review: ["View artwork", "Creating", "Moving", "Splitting", "Numbering editions", "Paused", "Awaiting artwork", "Damaged", "Burial in progress", "Buried"] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {"The Salon": "Салон", "Profiles, posts and collections": "Профили, публикации и коллекции"}, { review: ["The Salon", "Profiles, posts and collections"] });
