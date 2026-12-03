@@ -1167,6 +1167,21 @@ vestr.emitter.on("update", () => { if (win && !win.isDestroyed()) win.webContent
 let vestrStarted = false;
 node.on("status", (s) => { if (s.state === "running") { vestrStarted = true; freeze.start("vestr"); } });
 
+// Atelier and Salon use the same saved destinations, but choose defaults independently.
+const hosting = require("./hosting").createHosting({
+  file: path.join(app.getPath("userData"), "hosting-destinations.json"), safeStorage: require("electron").safeStorage
+});
+for (const appId of ["atelier", "salon"]) {
+  for (const operation of ["list", "save", "remove", "setDefault", "test", "putFile", "putSequence"]) {
+    ipcMain.handle("mcd:" + appId + ":hosting:" + operation, (event, ...args) => {
+      if (flavor.id !== "pandamonium" || !win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
+        throw new Error("Hosting requires the Pandamonium window.");
+      requireRunning();
+      return hosting[operation](appId, ...args);
+    });
+  }
+}
+
 // Classic Web Wallet. Only public reads and signed transactions reach the node.
 const nftJobs = require("./nftjobs");
 if (flavor.id === "pandamonium") {

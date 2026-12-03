@@ -7,7 +7,22 @@
  */
 const { contextBridge, ipcRenderer } = require("electron");
 
+function hostingBridge(appId) {
+  const host = "mcd:" + appId + ":hosting:";
+  return {
+    list: () => ipcRenderer.invoke(host+"list"),
+    save: profile => ipcRenderer.invoke(host+"save", profile),
+    remove: (id,revision) => ipcRenderer.invoke(host+"remove", id, revision),
+    setDefault: id => ipcRenderer.invoke(host+"setDefault", id),
+    test: id => ipcRenderer.invoke(host+"test", id),
+    putFile: (id,file) => ipcRenderer.invoke(host+"putFile", id, file),
+    putSequence: (id,dir,files) => ipcRenderer.invoke(host+"putSequence", id, dir, files)
+  };
+}
+
 contextBridge.exposeInMainWorld("mcd", {
+  atlHosts: hostingBridge("atelier"),
+  slnHosts: hostingBridge("salon"),
   // node command over RPC → { status, response } (same shape the Android NodeApi consumes)
   cmd: (command) => ipcRenderer.invoke("mcd:cmd", command),
   secretGate: (command, typed) => ipcRenderer.invoke("mcd:secretGate", command, typed),
