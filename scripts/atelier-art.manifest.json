@@ -1,0 +1,16 @@
+{
+  "source": "mds/statenft-suite/minidapp",
+  "commit": "e5dc3b012abeb3198e0ccdfbe2c15a9af4cb9624",
+  "files": {
+    "art.js": "72c2e7c9efb7955bab099ab5a13d1328d79f24691cd23dd36be603a41e687570",
+    "photo.js": "08e4e2fe3c59fd77312fbe3105db88e248ece9dfa5b49d3b55b5f2131e332563",
+    "styles.css": "bdac4341cda8e18b0f16590ef2d59a7b8cfd82b38d07b46a4a766c690e9309d6",
+    "filtr.js": "252edadfcff37cc037b4be0a8894109db40c8bab1d010519c03f6bb781c48b30",
+    "filtr-engine.js": "1d33beae92a1c7de09eab17b1360c01c3efd6571dc042ffd756a965f069daf18",
+    "filtr-sheet.js": "18398bd6d18c1287a1930678f6b54f7ca09e2704843086f0fb932e95aa3fc42a",
+    "ort.wasm.min.js": "e66568724f8848e57cc2a56e4bea3a5b86ce3ff81b2da11eac8ed7ab02b27bd4",
+    "ort-wasm-simd-threaded.mjs": "745eb7c0ce6f18a6aa521971b2877babc7ffb27eecb58ab3bc6e5ef4692672e8",
+    "ort-wasm-simd-threaded.wasm": "207d02be4591c156b0a98f024f3d58005b5b04c92274d759fb390338c63559ea",
+    "facepaint.onnx": "1b83c95cd172424e80917cec43b6c2d867e915bba9a123da1658b4f736ce562d"
+  }
+}

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atelier</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="room.css"></head>
+<body><header><h1 id="heading">Generative studio</h1><button class="btn btn-ghost" id="back">Back</button></header>
+<p id="notice" role="status" aria-live="polite"></p>
+<section id="studio" hidden><aside class="packs"><h2>Style packs</h2><div id="art-style-picker" class="style-picker"></div></aside>
+<main class="proof"><h2>Proof sheet</h2><div class="sheet-tools"><label>Editions <input id="art-pv-n" class="pv-n" type="number" min="2" max="20" value="12"></label>
+<button id="art-regen" class="btn btn-ghost">Generate</button><button id="handoff" class="btn btn-gold">Send to collection wizard</button></div><p id="art-pv-stats" role="status"></p><div id="art-preview-grid" class="art-grid"></div></main>
+<aside class="settings"><div id="photo-section" class="hidden"><h2>Photo Cartoon</h2><label class="art-drop" id="photo-drop"><span id="photo-hint">Choose photo</span>
+<input type="file" accept="image/*" class="slot-input" id="photo-file"></label><button id="photo-clear" class="btn btn-ghost">Clear photo</button></div>
+<label for="art-seed">Collection seed</label><div><input id="art-seed" maxlength="128" value="atelier-genesis"><button class="dice" id="art-reseed" aria-label="Random seed">⚄</button></div>
+<h2>Rarity and traits</h2><div class="toolbar"><button id="art-shuffle-rarity" class="btn btn-ghost">Shuffle rarity</button><button id="art-shuffle-pool" class="btn btn-ghost">Shuffle traits</button><button id="art-reset-weights" class="btn btn-ghost">Reset</button></div>
+<div id="art-capacity" class="capacity"></div><div id="art-slots"></div></aside></section>
+<div id="art-insp-backdrop" class="modal-backdrop hidden">
+  <div class="modal">
+    <p class="modal-kicker">Generative &middot; Item</p>
+    <h2 id="art-insp-title" class="modal-title">&mdash;</h2>
+    <p id="art-insp-sub" class="cert-note"></p>
+    <div class="art-insp-grid">
+      <div id="art-insp-art" class="art-insp-art"></div>
+      <table id="art-insp-traits" class="trait-table"></table>
+    </div>
+    <div class="modal-actions">
+      <button id="art-insp-dl" class="btn btn-ghost">Download SVG</button>
+      <button id="art-insp-close" class="btn btn-gold">Close</button>
+    </div>
+  </div>
+</div>
+  <section id="view-filtr" class="hidden">
+    <div id="filtr-unsupported" class="empty-state hidden">
+      <p class="empty-glyph">&#9670;</p>
+      <p>WebGL2 is unavailable on this device.</p>
+    </div>
+    <div id="filtr-layout" class="filtr-layout">
+      <div class="filtr-rail">
+        <div class="filtr-panel" id="filtr-panel-import">
+          <p class="wizard-kick">Import</p>
+          <label class="art-drop filtr-drop" id="filtr-drop">
+            <span id="filtr-drop-hint">+ drop / tap to choose &middot; paste &#8984;V</span>
+            <input type="file" accept="image/*" class="slot-input" id="filtr-file"/>
+          </label>
+          <p class="filtr-meta mono" id="filtr-meta">no image loaded</p>
+        </div>
+        <div class="filtr-panel" id="filtr-panel-effects">
+          <p class="wizard-kick">Effects</p>
+          <div id="filtr-fx-list"></div>
+        </div>
+        <div class="filtr-panel" id="filtr-panel-presets">
+          <p class="wizard-kick">Presets</p>
+          <div id="filtr-presets" class="filtr-presets"></div>
+        </div>
+      </div>
+      <div class="filtr-center">
+        <div class="toolbar filtr-toolbar">
+          <button class="filtr-tool" id="filtr-tool-crop">Crop</button>
+          <button class="filtr-tool" id="filtr-rotl" title="rotate left">&#10226;</button>
+          <button class="filtr-tool" id="filtr-rotr" title="rotate right">&#10227;</button>
+          <button class="filtr-tool" id="filtr-fliph">Flip H</button>
+          <button class="filtr-tool" id="filtr-flipv">Flip V</button>
+          <button class="filtr-tool" id="filtr-tool-erase">Erase</button>
+          <button class="filtr-tool" id="filtr-resize">Resize</button>
+          <button class="filtr-tool" id="filtr-tool-bubble">Bubble</button>
+          <button class="filtr-tool" id="filtr-tool-text">Text</button>
+          <span class="spacer" style="flex:1"></span>
+          <button class="filtr-tool" id="filtr-undo">Undo</button>
+          <button class="filtr-tool" id="filtr-redo">Redo</button>
+          <button class="filtr-tool warn" id="filtr-ab" title="hold to compare">A/B</button>
+          <button class="filtr-tool" id="filtr-fit">Fit</button>
+          <span class="filtr-note" id="filtr-zoominfo"></span>
+        </div>
+        <div class="filtr-stage filtr-empty" id="filtr-stage">
+          <div class="filtr-emptyhint">
+            <span class="fe-glyph">&#8681;</span>
+            <span class="fe-title">Tap to import an image</span>
+            <span class="fe-sub">or drop / paste one here</span>
+          </div>
+          <div id="filtr-zoomwrap" class="filtr-zoomwrap">
+            <canvas id="filtr-canvas"></canvas>
+            <div id="filtr-overlay" class="filtr-overlay"></div>
+            <div id="filtr-cropbox" class="filtr-cropbox hidden"></div>
+          </div>
+        </div>
+        <div class="toolbar filtr-toolbar" id="filtr-toolopts"></div>
+        <div class="toolbar filtr-toolbar">
+          <button class="btn btn-gold" id="filtr-apply"
+                  title="bake the current look into the image, then layer the next effect">
+            Apply &mdash; bake &amp; continue</button>
+          <p id="filtr-status" class="modal-status" style="margin:0"></p>
+        </div>
+      </div>
+      <div class="filtr-rail">
+        <div class="filtr-acc open" id="filtr-acc-effect">
+          <h4><span id="filtr-fx-name">Effect</span><span class="arr">&#9662;</span></h4>
+          <div class="filtr-accbody" id="filtr-fx-controls"></div>
+        </div>
+        <div class="filtr-acc open" id="filtr-acc-adjust">
+          <h4>Adjustments<span class="arr">&#9662;</span></h4>
+          <div class="filtr-accbody" id="filtr-adjust-controls"></div>
+        </div>
+        <div class="filtr-acc" id="filtr-acc-post">
+          <h4>Post FX<span class="arr">&#9662;</span></h4>
+          <div class="filtr-accbody" id="filtr-post-controls"></div>
+        </div>
+        <div class="filtr-acc" id="filtr-acc-annotate">
+          <h4>Annotate<span class="arr">&#9662;</span></h4>
+          <div class="filtr-accbody" id="filtr-annotate-controls"></div>
+        </div>
+        <div class="filtr-acc open" id="filtr-acc-save">
+          <h4>Save<span class="arr">&#9662;</span></h4>
+          <div class="filtr-accbody">
+            <button class="btn btn-gold filtr-savebtn" id="filtr-save-mint">Send to NFT mint &rarr;</button>
+            <button class="btn filtr-savebtn" id="filtr-save-photo">Send to Photo Cartoon &rarr;</button>
+            <button class="btn btn-ghost filtr-savebtn" id="filtr-save-png">Download PNG</button>
+            <button class="btn btn-ghost filtr-savebtn" id="filtr-save-jpg">Download JPG</button>
+            <p class="cert-note">Everything runs on this device. Send-to-mint
+              compresses the flattened image into the Single-NFT wizard
+              (&le;9000 b64); Photo Cartoon feeds it to the AI collection pack.</p>
+          </div>
+        </div>
+      </div>
+      <!-- ===== narrow-viewport bottom-sheet scaffold =====
+           Hidden on desktop (the 3-column layout above renders unchanged).
+           On <=900px, filtr-sheet.js MOVES the real controls above into these
+           slots (moving DOM nodes preserves every id + filtr.js binding), then
+           restores them if the viewport widens back. -->
+      <div class="filtr-topbar" id="filtr-topbar"></div>
+      <div class="filtr-scrim" id="filtr-scrim"></div>
+      <div class="filtr-sheet" id="filtr-sheet">
+        <div class="filtr-grip" id="filtr-grip"><i></i></div>
+        <div class="filtr-shead">
+          <h3 id="filtr-sheet-title">Adjust</h3>
+          <div class="filtr-shead-tools">
+            <button id="filtr-sheet-expand" title="expand">&#10530;</button>
+            <button id="filtr-sheet-close" title="close">&times;</button>
+          </div>
+        </div>
+        <div class="filtr-sbody" id="filtr-sbody">
+          <div class="filtr-slot" data-cat="import"></div>
+          <div class="filtr-slot" data-cat="transform"></div>
+          <div class="filtr-slot" data-cat="effects"></div>
+          <div class="filtr-slot" data-cat="presets"></div>
+          <div class="filtr-slot" data-cat="adjust"></div>
+          <div class="filtr-slot" data-cat="post"></div>
+          <div class="filtr-slot" data-cat="annotate"></div>
+          <div class="filtr-slot" data-cat="save"></div>
+        </div>
+      </div>
+      <div class="filtr-catbar" id="filtr-catbar">
+        <button class="filtr-cat" data-cat="import"><span class="ci">&#8681;</span><span class="cl">Import</span></button>
+        <button class="filtr-cat" data-cat="transform"><span class="ci">&#9634;</span><span class="cl">Transform</span></button>
+        <button class="filtr-cat" data-cat="effects"><span class="ci">&#10022;</span><span class="cl">Effects</span></button>
+        <button class="filtr-cat" data-cat="presets"><span class="ci">&#9638;</span><span class="cl">Presets</span></button>
+        <button class="filtr-cat" data-cat="adjust"><span class="ci">&#9788;</span><span class="cl">Adjust</span></button>
+        <button class="filtr-cat" data-cat="post"><span class="ci">&#9673;</span><span class="cl">Post FX</span></button>
+        <button class="filtr-cat" data-cat="annotate"><span class="ci">&#9998;</span><span class="cl">Annotate</span></button>
+        <button class="filtr-cat" data-cat="save"><span class="ci">&#9635;</span><span class="cl">Save</span></button>
+      </div>
+    </div>
+  </section>
+<dialog id="room-input"><label><span id="input-label"></span><input id="input-value"></label> <button id="input-ok">OK</button> <button id="input-cancel">Cancel</button></dialog>
+<script src="messages.js"></script><script src="room.js"></script><script src="art.js"></script><script src="photo.js"></script>
+<script src="ort.wasm.min.js"></script><script src="controls.js"></script>
+<script src="filtr-engine.js"></script><script src="filtr.js"></script><script src="filtr-sheet.js"></script></body></html>

@@ -624,7 +624,7 @@ test("the page is served from two pinned folders and nowhere else; its frame has
     assert.equal(roomFile("exchange", no), null, no);
   assert.equal(roomFile("rooms", "/index.html"), null, "one host only");
   assert.match(CSP, /default-src 'none'/); assert.match(CSP, /connect-src 'none'/); assert.ok(!/https:|wss:|http:/.test(CSP), "no network source at all");
-  assert.match(fs.readFileSync(path.join(__dirname, "../renderer/index.html"), "utf8"), /frame-src dxroom:;/);
+  assert.match(fs.readFileSync(path.join(__dirname, "../renderer/index.html"), "utf8"), /frame-src dxroom: atroom:;/);
   require("node:child_process").execFileSync(process.execPath, [path.join(__dirname, "dexicon-page-manifest.cjs"), "--verify"]);   // throws on a changed, missing or stray page file
 });
 

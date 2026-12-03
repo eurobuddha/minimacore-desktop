@@ -14,3 +14,15 @@ renderer/dexicon/index.html -text
 renderer/dexicon/ui/* -text
 renderer/dexicon/lib/*.js -text
 renderer/dexicon/resting/*.js -text
+
+# Atelier rendering and model files are verified byte-for-byte by scripts/atelier-art.test.cjs.
+renderer/atelier/art.js -text
+renderer/atelier/photo.js -text
+renderer/atelier/styles.css -text -whitespace
+renderer/atelier/filtr.js -text
+renderer/atelier/filtr-engine.js -text
+renderer/atelier/filtr-sheet.js -text
+renderer/atelier/ort.wasm.min.js -text
+renderer/atelier/ort-wasm-simd-threaded.mjs -text -whitespace
+renderer/atelier/ort-wasm-simd-threaded.wasm -text
+renderer/atelier/facepaint.onnx -text
