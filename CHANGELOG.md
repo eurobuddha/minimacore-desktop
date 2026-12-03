@@ -15,6 +15,8 @@ Atelier lets you create signed collections, single NFTs and custom tokens. Edit 
 
 The Salon lets artists publish a profile, share media, prove holdings and follow other artists. Send tips in MINIMA or MxUSD and exchange encrypted on-chain messages. Hosting destinations, profile backups and messaging-key recovery are available in Settings. Older relay-hosted profiles remain readable. Maxima-only media can be opened on a phone.
 
+NFTwallet and Atelier now check the confirmed self-payment coin or its signed receipt before rearming a cancelled collection creation. If another transaction spends the input, the confirmation wait starts after the wallet observes its absence.
+
 ## 0.20.46 · NFTwallet collection minting and recovery
 
 Pandamonium Desktop now uses the same StateNFT collection engine as Atelier on Android. It signs splits and stamps with the collection creator’s key, recognises unit coins reported as `1.000000`, and records each edition’s coin before posting its stamp. Restarting Desktop or receiving a stale coin list keeps that edition on the same coin.
