@@ -139,7 +139,8 @@ async function boot() {
   if (walletFlavor?.id === "pandamonium") {
     TRAY_APPS.splice(TRAY_APPS.findIndex(a => a.id === "parlons"), 0,
       { id: "minimawallet", name: "minimaWallet", icon: "icons/minimawallet.png" },
-      { id: "nftwallet", name: "NFTwallet", icon: "icons/nftwallet.png" });
+      { id: "nftwallet", name: "NFTwallet", icon: "icons/nftwallet.png" },
+      { id: "salon", name: "The Salon", icon: "icons/salon.svg" });
   }
   initShell();
   // RULE 1, app-wide: anything rendered with a shortened identifier carries the COMPLETE value in
@@ -243,6 +244,7 @@ function onStatus(s) {
     if (wasRunning && !running) renderActive();
     if (running) companionBlock(s.health?.block);
   }
+  if (wasRunning && !running && activeView === "salon") renderActive();
   if (wasRunning && !running) { resetWalletFigures(); keyUsesReset(); explorerReset(); futureCashReset(); if (activeView === "futurecash") renderActive(); if (activeView === "explorer") renderActive(); entropyErased(t("the node stopped.")); if (activeView === "balances" || activeView === "faucet" || activeView === "keyuses") renderActive(); }
   if (activeView === "explorer") explorerTip(s);   // a new block at the node: the list follows it, as the phone's NEWBLOCK
   if (activeView === "node") renderNode(s);
@@ -1148,7 +1150,7 @@ function shellMode(view) { const tab = TAB_OF[view] || ""; return { tab, mode: t
 function selectTab(view) {
   // Entropy holds a seed phrase: leaving it erases everything it holds, and a finished phrase is asked about first (then this runs again).
   if (activeView === "entropy" && view !== "entropy" && !entropyLeaving(() => selectTab(view))) return;
-  if (["minimawallet", "nftwallet"].includes(view) && !TRAY_APPS.some(a => a.id === view)) return;
+  if (["minimawallet", "nftwallet", "salon"].includes(view) && !TRAY_APPS.some(a => a.id === view)) return;
   if (["minimawallet", "nftwallet"].includes(activeView) && view !== activeView) leaveCompanionWallet();
   if (view === "chat" && el("chatTab").hidden) return;
   // Auto-lock the Web Wallet when navigating away — never leave the seed in renderer memory on another tab.
@@ -1156,6 +1158,7 @@ function selectTab(view) {
   if (activeView === "backup" && view !== "backup") el("backupBody").innerHTML = "";   // a shown seed phrase or a typed password never outlives the screen
   if (activeView === "keyuses" && view !== "keyuses") keyUsesReset();                 // an audit's result is not kept after the screen is left (as the phone's)
   if (activeView === "node" && view !== "node") peerPoll = null;
+  if (activeView === "salon" && view !== activeView) SalonView.leave();
   activeView = view;
   const { tab, mode } = shellMode(view);
   if (tab) { lastTabView = view; if (tab === "dexicon") dexView = view; else lastShellView = view; }
@@ -1663,6 +1666,7 @@ function renderActive() {
   else if (activeView === "send") renderSend();
   else if (activeView === "minimawallet") renderMinimaWallet();
   else if (activeView === "nftwallet") renderNftWallet();
+  else if (activeView === "salon") SalonView.render(el("salonBody"), api, running);
   else if (activeView === "webwallet") renderWebWallet();
   else if (activeView === "mail") renderMail();
   else if (activeView === "chat") renderChat();
@@ -4166,11 +4170,12 @@ async function renderMiniMall() {
   if (shopView === "studio") return renderShopStudio();
   if (shopView === "inbox") return renderShopInbox();
   // Pandamonium's launcher page (MallActivity): its own colours, not the three apps'
+  const mallApps = TRAY_APPS.some(a => a.id === "salon") ? [...SHOP_APPS, ["salon", t("The Salon"), t("Profiles, posts and collections")]] : SHOP_APPS;
   host.innerHTML = `<div class="mall"><h1 class="mall__t">miniMall</h1><div class="mall__d">${th("Shop, create storefronts and manage orders.")}</div>
-    ${SHOP_APPS.map(([id, name, d]) => `<div class="mall__card" role="button" tabindex="0" data-mall="${id}"><img class="mall__ic" src="icons/minimall.png" alt="" />
+    ${mallApps.map(([id, name, d]) => `<div class="mall__card" role="button" tabindex="0" data-mall="${id}"><img class="mall__ic" src="${id === "salon" ? "icons/salon.svg" : "icons/minimall.png"}" alt="" />
       <div class="mall__main"><div class="mall__n">${name}${id === "inbox" ? `<span class="tab-badge" id="mallNew" hidden></span>` : ""}</div><div class="mall__s">${d}</div></div><span class="mall__go" aria-hidden="true">›</span></div>`).join("")}</div>`;
   cardKeys(host);
-  host.querySelectorAll("[data-mall]").forEach(c => { c.onclick = () => { if (!running) { toast(t("Start the node first"), "warn"); return; } shopGo(c.dataset.mall); }; });
+  host.querySelectorAll("[data-mall]").forEach(c => { c.onclick = () => { if (!running) { toast(t("Start the node first"), "warn"); return; } if (c.dataset.mall === "salon") selectTab("salon"); else shopGo(c.dataset.mall); }; });
   api.shopNewCount().then(n => { const b = el("mallNew"); if (b && n > 0) { b.textContent = n; b.hidden = false; } }).catch(() => {});
 }
 

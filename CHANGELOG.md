@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.54 · The Salon in miniMall
+
+Claim or adopt a Salon identity, publish its profile, discover other Salons and follow their posts. Pending identity mints and announcements survive a restart.
+
 ## 0.20.44 · Dexicon Basic view in Pandamonium
 
 Dexicon now has the standalone app’s Basic and Advanced switch. Basic brings Home, AtomiX, Pools, Exchange and Activity together. The app remembers your choice and keeps existing traders in Advanced on upgrade.

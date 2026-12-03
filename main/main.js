@@ -1170,6 +1170,8 @@ node.on("status", (s) => { if (s.state === "running") { vestrStarted = true; fre
 // Atelier and Salon use the same saved destinations, but choose defaults independently.
 const hosting = require("./hosting").createHosting({
   file: path.join(app.getPath("userData"), "hosting-destinations.json"), safeStorage: require("electron").safeStorage,
+  readSalonOwner: () => salon.readSalonOwner(),
+  readSalonSeed: () => salon.readSalonSeed(),
   async confirmHostKey({host,port,fingerprint}) {
     const answer=await dialog.showMessageBox(win,{type:"warning",buttons:[lang.t("Cancel"),lang.t("Trust host key")],defaultId:0,cancelId:0,noLink:true,
       message:lang.t("Verify the SFTP server fingerprint"),detail:host+":"+port+"\n"+fingerprint});
@@ -1188,6 +1190,27 @@ for (const appId of ["atelier", "salon"]) {
 }
 
 // Classic Web Wallet. Only public reads and signed transactions reach the node.
+function salonGuard() {
+  requireRunning();
+  if (node.walletCheck?.held || node.replacingWallet || freeze.isFrozen("salon")) throw Error("The Salon is stopped.");
+}
+const salon = require("./salon").createSalon({
+  dir: path.join(app.getPath("userData"), "salon"), safeStorage: require("electron").safeStorage, hosting,
+  readWallet: () => require("./nftjobs").identity(), request: netfetch.request, guard: salonGuard, language: currentLang,
+  openPublic: async url => { if (await netfetch.isBlockedHost(new URL(url).hostname)) throw Error("This Salon link is unavailable."); await shell.openExternal(url); },
+  run: async command => {
+    const checkedRun = cmd => { salonGuard(); return rpc.rpcCall(node.rpcPort(), config.rpcSecret(), cmd); };
+    return checkedRun(await pinMinimaSend(checkedRun, command, { minCoinage: 3 }));
+  }
+});
+require("./salon/ipc").register({ipcMain, app, protocol: require("electron").protocol, ownerWindow: () => win, flavor, salon, guard: salonGuard,
+  confirm: async (message, detail) => (await dialog.showMessageBox(win, {type:"question", message:lang.t(message), detail,
+    buttons:[lang.t("Cancel"),lang.t("Continue")], defaultId:0, cancelId:0, noLink:true})).response === 1});
+if (flavor.id === "pandamonium") {
+  const timer = setInterval(() => { if (node.state === "running" && !node.walletCheck?.held && !freeze.isFrozen("salon")) salon.tick().catch(() => {}); }, 60000);
+  timer.unref();
+}
+
 const nftJobs = require("./nftjobs");
 if (flavor.id === "pandamonium") {
   const timer = setInterval(() => { if (node.state === "running" && !freeze.isFrozen("nftwallet") && !node.walletCheck?.held) nftJobs.tick().catch(e => console.warn("NFTwallet:", e.message)); }, 15000);

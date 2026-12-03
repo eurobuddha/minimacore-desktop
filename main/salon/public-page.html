@@ -1,0 +1,72 @@
+<!doctype html><html lang="en" data-salon-language="__SALON_LANGUAGE__"><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>The Salon</title><style>body{margin:0;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:#F2F1EC;color:#141310}.w{max-width:680px;margin:0 auto;padding:0 16px 64px}.ban{width:100%;height:180px;object-fit:cover;display:block}.av{width:88px;height:88px;border-radius:8px;object-fit:cover;border:2px solid #141310;margin-top:-30px;background:#ddd}h1{font-size:26px;margin:10px 0 2px}.h{color:#E63312;font-family:monospace}.bio{font-size:16px}.k{font:700 11px/1 monospace;letter-spacing:.15em;text-transform:uppercase;color:#6B6A64;margin:26px 0 8px;border-bottom:2px solid #141310;padding-bottom:6px}a.l{display:block;padding:11px 13px;border:1.5px solid #141310;background:#FCFBF7;margin:8px 0;color:#141310;text-decoration:none;box-shadow:3px 3px 0 #141310}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.g>*{aspect-ratio:1;width:100%;object-fit:cover;border:1.5px solid #141310;background:#000}.post{border:1.5px solid #141310;background:#FCFBF7;padding:12px 14px;margin:10px 0;box-shadow:3px 3px 0 #141310}.language{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:16px 0;font-size:13px}
+.language select{font:inherit;max-width:100%;padding:8px 10px;border:1.5px solid #141310;border-radius:4px;background:#FCFBF7;color:#141310}
+.language select:focus-visible{outline:3px solid #E63312;outline-offset:3px}
+.bio,.post,a.l,h1{overflow-wrap:anywhere}.bio,.post{white-space:pre-wrap}
+video,audio{width:100%}img.pm{width:100%;border:1.5px solid #141310;margin-top:8px}</style></head><body><div class=w><div class="language"><label for="salon-language" data-i18n="language.title">Language</label>
+<select id="salon-language"><option value="en" lang="en">English</option><option value="zh-Hans" lang="zh-Hans">简体中文</option><option value="ru" lang="ru">Русский</option><option value="uk" lang="uk">Українська</option></select></div>
+<div id=b><p role="status" data-i18n="salonPage.loading">Loading profile…</p></div></div><script>window.SalonMessages={"en":{"language.title":"Language","salonSocial.about":"About","creative.links":"Links","nftWallet.gallery":"Gallery","salonSocial.posts":"Posts","salonPage.loading":"Loading profile…","salonPage.unavailable":"This profile could not be loaded."},"zh-Hans":{"language.title":"语言","salonSocial.about":"关于","creative.links":"链接","nftWallet.gallery":"画廊","salonSocial.posts":"帖子","salonPage.loading":"正在加载个人主页…","salonPage.unavailable":"无法加载此个人主页。"},"ru":{"language.title":"Язык","salonSocial.about":"О себе","creative.links":"Ссылки","nftWallet.gallery":"Галерея","salonSocial.posts":"Публикации","salonPage.loading":"Загрузка профиля…","salonPage.unavailable":"Не удалось загрузить этот профиль."},"uk":{"language.title":"Мова","salonSocial.about":"Про себе","creative.links":"Посилання","nftWallet.gallery":"Галерея","salonSocial.posts":"Дописи","salonPage.loading":"Завантаження профілю…","salonPage.unavailable":"Не вдалося завантажити цей профіль."}};
+/* Reuse FILTR/Parlons retained label bindings. Publisher and visitor choose explicitly. */
+(function(root) {
+  'use strict';
+  const messages = root.SalonMessages;
+  const valid = code => ['en','zh-Hans','ru','uk'].includes(code);
+  let language = 'en';
+  const bindings = new WeakMap(), renderers = new WeakMap();
+  function t(key, vars = {}) {
+    let text = messages[language][key] || messages.en[key];
+    if (text == null) throw new Error('Unknown translation key: ' + key);
+    if (typeof text !== 'string') text = text[new Intl.PluralRules(language).select(Number(vars.count))] || text.other;
+    return text.replace(/\{(\w+)\}/g, (match, name) => Object.hasOwn(vars, name) ? String(vars[name]) : match);
+  }
+  function apply(node = document) {
+    const elements = [...node.querySelectorAll('[data-i18n], [data-i18n-render], [data-i18n-title], [data-i18n-placeholder], [data-i18n-aria-label], [data-i18n-alt]')];
+    if (node.nodeType === 1) elements.unshift(node);
+    for (const el of elements) {
+      if (renderers.has(el)) el.textContent = renderers.get(el)();
+      const vars = bindings.get(el) || JSON.parse(el.getAttribute('data-i18n-vars') || '{}');
+      for (const attribute of ['text', 'title', 'placeholder', 'aria-label', 'alt']) {
+        const key = el.getAttribute(attribute === 'text' ? 'data-i18n' : 'data-i18n-' + attribute);
+        if (!key) continue;
+        if (attribute === 'text') el.textContent = t(key, vars);
+        else el.setAttribute(attribute, t(key, vars));
+      }
+    }
+  }
+  function bind(el, key, vars = {}) {
+    el.removeAttribute('data-i18n-render'); renderers.delete(el);
+    el.setAttribute('data-i18n', key); bindings.set(el, vars); el.textContent = t(key, vars);
+  }
+  function render(el, formatter) {
+    el.removeAttribute('data-i18n'); bindings.delete(el);
+    el.setAttribute('data-i18n-render', ''); renderers.set(el, formatter); el.textContent = formatter();
+  }
+  function text(el, value) {
+    el.removeAttribute('data-i18n'); el.removeAttribute('data-i18n-render');
+    bindings.delete(el); renderers.delete(el); el.textContent = value;
+  }
+  function attribute(el, name, key, vars = {}) {
+    if (!['title', 'placeholder', 'aria-label', 'alt'].includes(name)) throw new Error('Unsupported translated attribute');
+    el.setAttribute('data-i18n-' + name, key); bindings.set(el, vars); el.setAttribute(name, t(key, vars));
+  }
+
+  function setLanguage(code) {
+    if (!valid(code)) throw new Error('Unsupported language');
+    language = code;
+    document.documentElement.lang = code;
+    apply();
+    document.getElementById('salon-language').value = code;
+  }
+  root.SalonI18n = Object.freeze({t,apply,bind,render,text,attribute,setLanguage,getLanguage:()=>language});
+  const storageKey = 'salon.language';
+  let code = document.documentElement.getAttribute('data-salon-language');
+  try { const saved = root.localStorage.getItem(storageKey); if (valid(saved)) code = saved; } catch (_) {}
+  setLanguage(valid(code) ? code : 'en');
+  document.getElementById('salon-language').addEventListener('change', event => {
+    const code = event.target.value;
+    if (!valid(code)) return;
+    setLanguage(code);
+    try { root.localStorage.setItem(storageKey, code); } catch (_) { /* choice still works without storage */ }
+  });
+})(window);
+
+var x=function(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/'/g,'&#39;').replace(/"/g,'&quot;')};var u=function(s){s=String(s==null?'':s);try{var parsed=new URL(s,location.href);return ['javascript:','data:','vbscript:'].includes(parsed.protocol)?'':x(s)}catch(_){return ''}};fetch('./profile.json').then(r=>{if(!r.ok)throw Error('Profile unavailable');return r.json()}).then(p=>{if(!p||typeof p!=='object'||Array.isArray(p))throw Error('Invalid profile');var b=document.getElementById('b');var h='';if(p.banner)h+="<img class=ban src='"+u(p.banner)+"'>";h+="<img class=av src='"+u(p.avatar||'')+"'>";h+='<h1>'+x(p.name||'')+'</h1>';h+="<div class=h>@"+x(p.handle||'')+'</div>';if(p.bio)h+='<div class=bio>'+x(p.bio)+'</div>';if(p.about){h+='<div class=k data-i18n=salonSocial.about>About</div><div>'+x(p.about)+'</div>'}if(p.links&&p.links.length){h+='<div class=k data-i18n=creative.links>Links</div>';p.links.forEach(function(l){h+="<a class=l href='"+u(l.url)+"'>"+x(l.label||l.url)+'</a>'})}if(p.gallery&&p.gallery.length){h+='<div class=k data-i18n=nftWallet.gallery>Gallery</div><div class=g>';p.gallery.forEach(function(m){if(m.type=='video')h+="<video src='"+u(m.url)+"' controls></video>";else if(m.type=='audio')h+="<div style='display:flex;align-items:center;justify-content:center'>&#9835;</div>";else h+="<img src='"+u(m.url)+"'>"});h+='</div>';p.gallery.forEach(function(m){if(m.type=='audio')h+="<audio src='"+u(m.url)+"' controls></audio>"})}if(p.posts&&p.posts.length){h+='<div class=k data-i18n=salonSocial.posts>Posts</div>';p.posts.slice().reverse().forEach(function(t){h+='<div class=post>'+x(t.text||'');if(t.media){if(t.type=='video')h+="<video src='"+u(t.media)+"' controls></video>";else if(t.type=='audio')h+="<audio src='"+u(t.media)+"' controls></audio>";else h+="<img class=pm src='"+u(t.media)+"'>"}h+='</div>'})}b.innerHTML=h;SalonI18n.apply(b)}).catch(function(){document.getElementById('b').innerHTML='<p role=status data-i18n=salonPage.unavailable></p>';SalonI18n.apply(document.getElementById('b'))})</script></body></html>
