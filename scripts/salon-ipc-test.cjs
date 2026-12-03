@@ -12,3 +12,13 @@ test("only the Pandamonium main frame can access declared Salon actions; private
   assert.deepEqual(await h(event,"status"),{});await assert.rejects(h(event,"claim","wallet",{handle:"test"}),/Cancelled/);assert.equal(approvals,1);assert.equal(claims,0);
   allowed=false;await assert.rejects(h(event,"status"),/Frozen/);allowed=true;flavor.id="minimacore";await assert.rejects(h(event,"status"),/requires/);
 });
+
+test("native notifications are suppressed in the focused wallet; the unfocused window still receives its badge update",()=>{
+  const fs=require("node:fs"),path=require("node:path"),src=fs.readFileSync(path.join(__dirname,"../main/main.js"),"utf8");
+  const start=src.indexOf("  inboxChanged: () =>"),end=src.indexOf("  chooseBackup:",start);assert.ok(start>=0 && end>start);
+  let focused=true;const sent=[],shown=[],win={isDestroyed:()=>false,isFocused:()=>focused,webContents:{send:x=>sent.push(x)}};
+  class Notification { static isSupported(){return true;} constructor(info){this.info=info;}show(){shown.push(this.info);} }
+  const handlers=Function("win","Notification","lang","return ({"+src.slice(start,end)+"});")(win,Notification,{t:x=>x});
+  handlers.inboxChanged();handlers.notify("Tip","Body");assert.deepEqual(sent,["mcd:salonInbox"]);assert.deepEqual(shown,[]);
+  focused=false;handlers.inboxChanged();handlers.notify("Tip","Body");assert.deepEqual(shown,[{title:"Tip",body:"Body"}]);assert.equal(sent.length,2);
+});

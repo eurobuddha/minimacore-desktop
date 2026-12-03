@@ -1,5 +1,5 @@
 "use strict";
-const READ = new Set(["previewImage","presence","status","choose","beaconStatus","discover","view","follow","feed","keepAlive","save","assetList","unprove","holding","upload","tipPreview","sendTip","checkTip","peerContact","dm","retryDm","inbox","scan","notifications","burn","exportBackup","importBackup","restoreHosted"]);
+const READ = new Set(["previewImage","readThread","unreadCount","quickHost","presence","status","choose","beaconStatus","discover","view","follow","feed","keepAlive","save","assetList","unprove","holding","upload","tipPreview","sendTip","checkTip","peerContact","dm","retryDm","inbox","scan","notifications","burn","exportBackup","importBackup","restoreHosted"]);
 const CONFIRM = {claim:"Claim this Salon identity?",publish:"Publish this Salon profile?",open:"Open this public link?",prove:"Sign a proof of this holding?"};
 function register({ipcMain,protocol,app,ownerWindow,flavor,salon,confirm,guard}) {
   const authorized = event => {
@@ -20,6 +20,7 @@ function register({ipcMain,protocol,app,ownerWindow,flavor,salon,confirm,guard})
       if(!await confirm(CONFIRM[op],detail))throw Error("Cancelled");
       authorized(event);
     }
+    if(op==="readThread" && ownerWindow().isFocused?.()===false)return null;
     return salon[op](...args);
   });
   app.whenReady().then(()=>protocol.handle("salonmedia",req=>{

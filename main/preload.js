@@ -41,6 +41,10 @@ function hostingBridge(appId) {
 contextBridge.exposeInMainWorld("mcd", {
   atlHosts: hostingBridge("atelier"),
   salonUploadDrop: uploadDroppedSalonFile,
+  onSalonInbox: fn => {
+    const handler=()=>fn();ipcRenderer.on("mcd:salonInbox",handler);
+    return ()=>ipcRenderer.removeListener("mcd:salonInbox",handler);
+  },
   salon: (op, ...args) => ipcRenderer.invoke("mcd:salon", op, ...args),
   slnHosts: hostingBridge("salon"),
   // node command over RPC → { status, response } (same shape the Android NodeApi consumes)

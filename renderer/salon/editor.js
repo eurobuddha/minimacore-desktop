@@ -28,7 +28,7 @@ window.SalonEditor = (() => {
         (postMedia?'<small>'+esc(postMedia.url)+'</small>':"")+["image","video","audio"].map(k=>button("attach",({image:"Attach photo",video:"Attach video",audio:"Attach music"})[k],k)).join("")+button("post","Add post")+
         collection("Showcase",me.profile.nfts,x=>'<strong>'+esc(x.name)+'</strong><div>'+esc(x.tokenid)+'</div>',"unprove")+
         button("assets","Prove a holding")+(assets?assets.map(a=>'<div>'+button("prove",a.name,a.tokenid)+'<small>'+esc(a.tokenid)+'</small></div>').join(""):"")+
-        '<div class="sl-actions">'+button("save","Save draft")+button("publish","Save and publish")+'</div></form><p class="sl-status" role="status">'+esc(error)+'</p></main><aside class="sl-edit-preview"><h2>'+esc(trText("Preview"))+'</h2><div data-salon-preview inert></div></aside></div>';
+        '<div class="sl-actions">'+button("save","Save draft")+(me.announcement && ["submitted","unknown"].includes(me.announcement.stage)?button("beacon","Check publication"):button("publish","Save and publish"))+'</div></form><p class="sl-status" role="status">'+esc(error)+'</p></main><aside class="sl-edit-preview"><h2>'+esc(trText("Preview"))+'</h2><div data-salon-preview inert></div></aside></div>';
       drawPreview();
       if(busy)host.querySelectorAll("button,input,textarea,select").forEach(x=>x.disabled=true);
     }
@@ -66,6 +66,7 @@ window.SalonEditor = (() => {
           const token=op==="prove"?k:me.profile.nfts[i]?.tokenid;await persist();
           me=await api.salon(op,me.wallet,me.revision,token);draft=structuredClone(me.profile);assets=null;
         }
+        if(op==="beacon"){me=await api.salon("beaconStatus",me.wallet);error=trText(me.announcement?.stage==="confirmed"?"Published":"No matching receipt yet");}
         if(op==="save" || op==="publish"){
           await persist();
           if(op==="publish"){await api.salon("publish",me.wallet,me.revision);onClose();return;}
@@ -101,7 +102,7 @@ window.SalonEditor = (() => {
     };
     function keyboard(e) {
       if(!active || busy || e.isComposing || e.repeat || !(e.ctrlKey || e.metaKey) || e.altKey)return;
-      if(["s","enter"].includes(e.key.toLowerCase())){e.preventDefault();act("publish");}
+      if(["s","enter"].includes(e.key.toLowerCase())){e.preventDefault();host.querySelector("[data-edit=beacon],[data-edit=publish]")?.click();}
       if(e.key.toLowerCase()==="n"){e.preventDefault();host.querySelector("[name=newPost]")?.focus();}
     }
     document.addEventListener("keydown",keyboard);

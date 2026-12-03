@@ -140,7 +140,7 @@ async function boot() {
     TRAY_APPS.splice(TRAY_APPS.findIndex(a => a.id === "parlons"), 0,
       { id: "minimawallet", name: "minimaWallet", icon: "icons/minimawallet.png" },
       { id: "nftwallet", name: "NFTwallet", icon: "icons/nftwallet.png" },
-      { id: "salon", name: "The Salon", icon: "icons/salon.svg" });
+      { id: "salon", name: "The Salon", icon: "icons/salon.svg", badge:"salonBadge" });
   }
   initShell();
   // RULE 1, app-wide: anything rendered with a shortened identifier carries the COMPLETE value in
@@ -181,6 +181,7 @@ async function boot() {
   api.onStatus(onStatus);
   api.onLog(appendLog);
   api.onMail(onMailUpdate);
+  if(guideEnabled)api.onSalonInbox?.(refreshSalonBadge);
   api.onChat(onChatUpdate);
   api.onChatFocus(focusChat);
   api.onPandapools(onPandapoolsUpdate);
@@ -231,6 +232,7 @@ function onStatus(s) {
   const wasRunning = running;
   running = s.state === "running";
   setChatAvailable(s.keetsEnabled === true);
+  if(guideEnabled && wasRunning!==running)refreshSalonBadge();
   if (running && (waitingForNode || !wasRunning)) {
     waitingForNode = false;
     entropyNode();   // the node is back: an open Entropy screen proves it again before a roll may use it
@@ -4163,6 +4165,19 @@ function shopFrame(title, back, icons, body, foot) {
 }
 const shopSay = (e) => toast((e && e.message) || String(e || "failed"), "warn");
 
+let salonBadgeRead=0;
+async function refreshSalonBadge() {
+  if(!guideEnabled)return;
+  const seq=++salonBadgeRead;
+  let count=0;
+  try { if(running)count=await api.salon("unreadCount"); } catch {}
+  if(seq!==salonBadgeRead)return;
+  count=Number.isSafeInteger(count) && count>0?count:0;
+  for(const id of ["salonBadge","mallSalonUnread"]){
+    const badge=el(id);if(badge){badge.hidden=count===0;badge.textContent=count?String(count):"";}
+  }
+  paintTrayDot();
+}
 async function renderMiniMall() {
   const host = el("shopBody"); if (!host) return;
   if (!shopIdentity && running) { try { shopIdentity = await api.shopInit(); } catch (e) {} }
@@ -4173,9 +4188,10 @@ async function renderMiniMall() {
   const mallApps = TRAY_APPS.some(a => a.id === "salon") ? [...SHOP_APPS, ["salon", t("The Salon"), t("Profiles, posts and collections")]] : SHOP_APPS;
   host.innerHTML = `<div class="mall"><h1 class="mall__t">miniMall</h1><div class="mall__d">${th("Shop, create storefronts and manage orders.")}</div>
     ${mallApps.map(([id, name, d]) => `<div class="mall__card" role="button" tabindex="0" data-mall="${id}"><img class="mall__ic" src="${id === "salon" ? "icons/salon.svg" : "icons/minimall.png"}" alt="" />
-      <div class="mall__main"><div class="mall__n">${name}${id === "inbox" ? `<span class="tab-badge" id="mallNew" hidden></span>` : ""}</div><div class="mall__s">${d}</div></div><span class="mall__go" aria-hidden="true">›</span></div>`).join("")}</div>`;
+      <div class="mall__main"><div class="mall__n">${name}${id === "inbox" ? `<span class="tab-badge" id="mallNew" hidden></span>` : id === "salon" ? `<span class="tab-badge" id="mallSalonUnread" hidden></span>` : ""}</div><div class="mall__s">${d}</div></div><span class="mall__go" aria-hidden="true">›</span></div>`).join("")}</div>`;
   cardKeys(host);
   host.querySelectorAll("[data-mall]").forEach(c => { c.onclick = () => { if (!running) { toast(t("Start the node first"), "warn"); return; } if (c.dataset.mall === "salon") selectTab("salon"); else shopGo(c.dataset.mall); }; });
+  refreshSalonBadge();
   api.shopNewCount().then(n => { const b = el("mallNew"); if (b && n > 0) { b.textContent = n; b.hidden = false; } }).catch(() => {});
 }
 

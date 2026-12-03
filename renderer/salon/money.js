@@ -14,7 +14,7 @@ window.SalonMoney=(()=>{
       if(screen==="tip"){
         body='<h2>'+esc(trText("Send a tip"))+'</h2>'+(!preview?esc(trText("Loading…")):'<p>@'+esc(preview.handle)+'</p><p class="sl-wrap">'+esc(preview.address)+'</p><div class="sl-actions">'+b("currency","MxUSD",MXUSD)+b("currency","MINIMA",MINIMA)+'</div><p>'+esc(trText("Available balance"))+' · '+esc(preview.sendable)+' '+esc(preview.label)+'</p><form>'+field("amount","Amount",amount)+(currency===MXUSD?[1,5,20].map(n=>b("amount","$"+n,n)).join(""):"")+field("note","Note",note,true)+b("sendTip","Review tip")+'</form>');
       }else if(screen==="messages"){
-        body='<h2>'+esc(trText("Messages"))+'</h2>'+b("scan","Check inbox")+ledger.contacts.map(c=>'<div class="sl-row">'+b("thread","@"+c.handle,c.peer)+'</div>').join("")+(ledger.contacts.length?"":'<p>'+esc(trText("Open a Salon profile to start a conversation."))+'</p>');
+        body='<h2>'+esc(trText("Messages"))+'</h2>'+b("scan","Check inbox")+ledger.contacts.map(c=>'<div class="sl-row">'+b("thread","@"+c.handle+(c.unread?" ("+c.unread+")":""),c.peer)+'</div>').join("")+(ledger.contacts.length?"":'<p>'+esc(trText("Open a Salon profile to start a conversation."))+'</p>');
       }else if(screen==="thread"){
         const c=ledger.contacts.find(x=>x.peer===peer);
         body='<h2>@'+esc(c?.handle)+'</h2><p>'+esc(trText("Encrypted on-chain messages"))+'</p>'+b("list","Conversations")+
@@ -37,6 +37,7 @@ window.SalonMoney=(()=>{
       const n=++seq;
       try{if(screen==="tip")preview=await api.salon("tipPreview",account.wallet,token,currency);
         else if(screen==="message"){const c=await api.salon("peerContact",account.wallet,token);peer=c.peer;screen="thread";}
+        if(screen==="thread" && !document.hidden && document.hasFocus())await api.salon("readThread",account.wallet,peer);
         if(screen!=="tip")ledger=await api.salon("inbox",account.wallet,screen==="thread"?peer:null,limit);
       }catch(e){notice=trText(typeof ipcError==="function"?ipcError(e):e.message);}if(active&&n===seq)draw();
     }
@@ -66,7 +67,14 @@ window.SalonMoney=(()=>{
     }
     host.onclick=e=>{const n=e.target.closest("[data-money]");if(n)action(n.dataset.money,n.dataset.key);};
     host.onchange=e=>{if(e.target.hasAttribute("data-notify"))action("notify",e.target.checked);};host.onsubmit=e=>e.preventDefault();
-    draw();refresh();return {close(){active=false;seq++;host.onclick=host.onchange=host.onsubmit=null;}};
+    const changed=()=>{if(active&&!working && ["thread","messages"].includes(screen)){fields();refresh();}};
+    const unsubscribe=api.onSalonInbox?.(changed);
+    window.addEventListener("focus",changed);
+    host.onkeydown=e=>{
+      if(working || e.repeat || e.isComposing || e.key!=="Enter" || !(e.ctrlKey||e.metaKey) || !e.target.closest("form") || !["tip","thread"].includes(screen))return;
+      e.preventDefault();action(screen==="tip"?"sendTip":"send");
+    };
+    draw();refresh();return {close(){active=false;seq++;unsubscribe?.();window.removeEventListener("focus",changed);host.onclick=host.onchange=host.onsubmit=host.onkeydown=null;}};
   }
   return {open};
 })();

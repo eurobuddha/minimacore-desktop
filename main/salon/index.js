@@ -7,10 +7,10 @@ const pageBytes=fs.readFileSync(path.join(__dirname,"public-page.html"));
 if(createHash("sha256").update(pageBytes).digest("hex")!==require("./page-manifest.json").sha256) throw Error("The pinned Salon public page failed verification.");
 const page=code=>Buffer.from(pageBytes.toString().replace("__SALON_LANGUAGE__",({en:"en",zh:"zh-Hans","zh-Hans":"zh-Hans",ru:"ru",uk:"uk"})[code] || "en"));
 const FRESH=1000,SCAN=1500;
-function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guard=()=>{},language=()=>"en",now=Date.now,readWallet,openPublic,pickFile,resizeJpeg,chooseBackup,confirm,notify}) {
+function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guard=()=>{},language=()=>"en",now=Date.now,readWallet,openPublic,pickFile,resizeJpeg,chooseBackup,confirm,notify,inboxChanged}) {
   const store=createStore(dir,safeStorage,platform);
   const profiles=createProfiles({request,now,fetchKeets:ref=>hosting.fetchSalonKeets(ref)});
-  let lock=false,lockWallet="",latestWallet="",entriesCache=null;
+  let publishingWallet="",lock=false,lockWallet="",latestWallet="",entriesCache=null;
   const known=new Map();
   const run=(command,beforeSubmit)=>dispatch(command,lockWallet,beforeSubmit);
   function remember(link) { if(known.size>=2048 && !known.has(link.tokenid.toLowerCase())) known.delete(known.keys().next().value);known.set(link.tokenid.toLowerCase(),link);return link; }
@@ -65,11 +65,27 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
     a.profile={...a.profile,handle:identity.handle,tokenid:identity.tokenid,name:a.profile.name || identity.name,bio:a.profile.bio || identity.bio};
     delete a.claim;store.save(w,a);
   }
+  function publicationHash(a) {
+    const profile=D.projectProfile(a.profile);
+    delete profile.updated;
+    return createHash("sha256").update(JSON.stringify([a.hostId||"",profile])).digest("hex");
+  }
+  function publicationState(w,a) {
+    if(publishingWallet===w)return "publishing";
+    const last=a.identity && a.announcements[a.identity.tokenid.toLowerCase()];
+    if(!last)return "draft";
+    if(last.stage==="confirmed")return a.publishedHash===publicationHash(a)?"published":"draft";
+    return last.stage;
+  }
+  async function unreadCount(){
+    if(!fs.existsSync(dir))return 0;
+    return require("./money").unread(store.load(await walletKey()));
+  }
   function summary(w,a,candidates=[]) {
     return {wallet:w,revision:a.revision,profile:profiles.display(D.projectProfile(a.profile)),url:a.url || "",hostId:a.hostId || "",
       identity:a.identity || null,claim:a.claim ? {stage:a.claim.stage,handle:a.claim.handle,url:a.claim.url || ""} : null,
       announcement:a.identity ? a.announcements[a.identity.tokenid.toLowerCase()] || null : null,
-      follows:a.follows,keepAlive:a.keepAlive,candidates};
+      follows:a.follows,unread:require("./money").unread(a),publication:publicationState(w,a),keepAlive:a.keepAlive,candidates};
   }
   async function status() {
     const w=await walletKey(),a=store.load(w);
@@ -159,7 +175,10 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
     const id=a.identity.tokenid.toLowerCase(), previous=a.announcements[id],entries=await square(FRESH);
     await same(w);
     if(entries.some(e=>e.tokenid.toLowerCase()===id && e.url===a.url)) {setStage(w,a,"confirmed");return;}
-    if(!allowPost || previous?.stage==="submitted" || previous?.stage==="unknown") return;
+    if(!allowPost || previous?.stage==="submitted" || previous?.stage==="unknown") {
+      if(previous?.stage==="submitted" && now()-previous.at>=5*60_000)setStage(w,a,"unknown");
+      return;
+    }
     const c=D.announceCommand({...a.identity,url:a.url});
     setStage(w,a,"submitted");
     let reply;try{reply=await run(c);}catch{}
@@ -175,8 +194,30 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
       const prev=a.announcements[a.identity.tokenid.toLowerCase()];
       if(prev && ["unknown","submitted"].includes(prev.stage)) {await announce(key,a,false);return summary(key,a);}
       const host=destination(a.hostId);
-      const url=await publishFiles(key,a,host);
-      a.url=url;await persist(key,a);await announce(key,a,true);return summary(key,a);
+      publishingWallet=key;
+      try{
+        const url=await publishFiles(key,a,host);
+        a.url=url;a.publishedHash=publicationHash(a);await persist(key,a);await announce(key,a,true);
+      }finally{publishingWallet="";}
+      return summary(key,a);
+    },w);
+  }
+  async function quickHost(w,type) {
+    if(!["keets","blossom"].includes(type))throw Error("Unsupported Salon hosting shortcut.");
+    return withWrite(async(key,a)=>{
+      const pending=a.identity && a.announcements[a.identity.tokenid.toLowerCase()];
+      if(a.claim || ["submitted","unknown"].includes(pending?.stage))throw Error("Check the current publication before changing its destination.");
+      if(type==="keets" && !await confirm("Host this Salon on this device?","Keets shares the profile and its media while this device is online. The total limit is 24 MB."))return {cancelled:true};
+      await same(key);
+      const current=hosting.list("salon").find(h=>h.type===type && (type==="keets" || h.blossom?.endpoint==="https://blossom.primal.net"));
+      const dest=current || await hosting.save("salon",type==="keets"?{type,name:"Keets",def:true,keets:{}}:{type,name:"Blossom",def:true,blossom:{endpoint:"https://blossom.primal.net"}});
+      if(current)await hosting.setDefault("salon",current.id);
+      a.hostId=dest.id;await persist(key,a);
+      if(type==="keets"){
+        const result=await hosting.test("salon",dest.id);
+        if(!result?.ready || !result.verified)throw Error("The Keets destination is saved. Check that the node and Keets are running.");
+      }
+      return {id:dest.id,type};
     },w);
   }
   async function beaconStatus(w) {return withWrite(async(key,a)=>{if(a.identity) await announce(key,a,false);return summary(key,a);},w);}
@@ -240,9 +281,9 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
   }
   const internal={store,withWrite,cmd,run,same,keys,profiles,persist,summary,linkFor,verified,now,hosting};
   const editor=require("./editor").createEditor(internal,{pickFile,resizeJpeg});
-  const money=require("./money").createMoney(internal,{confirm,notify});
+  const money=require("./money").createMoney({...internal,persist:async(w,a)=>{await same(w);store.checkpoint(w,a);}}, {confirm,notify,inboxChanged});
   const backups=require("./backup").createBackup(internal,{chooseBackup,confirm});
-  return {...editor,...backups,tipPreview:money.tipPreview,sendTip:money.sendTip,checkTip:money.checkTip,peerContact:money.peerContact,dm:money.dm,retryDm:money.retryDm,inbox:money.inbox,scan:money.scan,notifications:money.notifications,burn:money.burn,
+  return {...editor,...backups,tipPreview:money.tipPreview,sendTip:money.sendTip,checkTip:money.checkTip,peerContact:money.peerContact,dm:money.dm,retryDm:money.retryDm,inbox:money.inbox,readThread:money.readThread,unreadCount,quickHost,scan:money.scan,notifications:money.notifications,burn:money.burn,
     status,open,choose,claim,publish,beaconStatus,discover,view,follow,feed,keepAlive,presence,tick,readSalonOwner,readSalonSeed,
     serveMedia:profiles.serve, busy:()=>lock,
     internal};
