@@ -10,7 +10,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 function hostingBridge(appId) {
   const host = "mcd:" + appId + ":hosting:";
   return {
-    ...(appId==="atelier" ? {backupWallet:id=>ipcRenderer.invoke(host+"backupWallet",id)} : {}),
+    ...(appId==="atelier" ? {backupWallet:id=>ipcRenderer.invoke(host+"backupWallet",id)} : {nostrIdentity:()=>ipcRenderer.invoke(host+"nostrIdentity")}),
     list: () => ipcRenderer.invoke(host+"list"),
     save: profile => ipcRenderer.invoke(host+"save", profile),
     remove: (id,revision) => ipcRenderer.invoke(host+"remove", id, revision),
@@ -22,6 +22,7 @@ function hostingBridge(appId) {
 }
 
 contextBridge.exposeInMainWorld("mcd", {
+  atelierStudio: Object.fromEntries(["read","save","upload","uploadAsset","mint","recover"].map(op=>[op,(...args)=>ipcRenderer.invoke("mcd:atelierStudio:"+op,...args)])),
   atlHosts: hostingBridge("atelier"),
   salon: (op, ...args) => ipcRenderer.invoke("mcd:salon", op, ...args),
   slnHosts: hostingBridge("salon"),

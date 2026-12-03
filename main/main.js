@@ -1207,12 +1207,13 @@ const hosting = require("./hosting").createHosting({
 });
 for (const appId of ["atelier", "salon"]) {
   const operations=["list", "save", "remove", "setDefault", "test", "putFile", "putSequence"];
-  if(appId==="atelier") operations.push("backupWallet");
+  if(appId==="atelier") operations.push("backupWallet");else operations.push("nostrIdentity");
   for (const operation of operations) {
     ipcMain.handle("mcd:" + appId + ":hosting:" + operation, (event, ...args) => {
       if (flavor.id !== "pandamonium" || !win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame)
         throw new Error("Hosting requires the Pandamonium window.");
       requireRunning();
+      if(freeze.isFrozen(appId) || node.walletCheck?.held) throw Error("Hosting is paused while this app or wallet is unavailable.");
       return hosting[operation](appId, ...args);
     });
   }
@@ -1281,6 +1282,38 @@ for (const operation of ["status", "mint", "recover"]) {
     return nftJobs[operation](...args);
   });
 }
+function studioActive() {
+  requireRunning();
+  if(freeze.isFrozen("atelier") || freeze.isFrozen("nftwallet") || node.walletCheck?.held) throw Error("Atelier is paused while this wallet is unavailable.");
+}
+const atelierStudio=require("./atelier-studio").createStudio({jobs:require("./nftjobs"),hosting,active:studioActive,
+  async review(details) {
+    const recovery=details.kind==="recovery";
+    const lines=[details.name];
+    if(!recovery) {
+      lines.push(lang.t(details.kind==="NFT"?"Single NFT":details.kind==="Token"?"Custom token":"Collection"),lang.t("Quantity")+" "+details.amount);
+      lines.push(lang.t("Metadata size")+" "+details.metadataBytes+" B");
+      if(details.iconRemoved)lines.push(lang.t("Icon removed to fit"));
+      lines.push(lang.t("Wallet")+" "+details.walletId);
+      if(details.kind==="Token")lines.push(lang.t("Decimals")+" "+details.decimals,details.ticker);
+      if(details.foreign)lines.push(lang.t("These plates were uploaded elsewhere. Check the base URL before minting."));
+      lines.push(details.base,details.external,details.webvalidate);
+    }
+    const result=await dialog.showMessageBox(win,{type:"question",noLink:true,buttons:[lang.t("Cancel"),recovery?lang.t("Check status"):lang.t("Mint")],defaultId:0,cancelId:0,
+      message:recovery?lang.t("Review pending mint"):lang.t("Mint this signed record?"),detail:lines.filter(Boolean).join("\n")});
+    return result.response===1;
+  }
+});
+require("./nftjobs").setValidationUploader(atelierStudio.validationUpload);
+for(const op of ["read","save","upload","uploadAsset","mint","recover"]) {
+  ipcMain.handle("mcd:atelierStudio:"+op,(event,walletId,...args)=>{
+    if(flavor.id!=="pandamonium" || !win || event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame)
+      throw Error("Studio requires the Pandamonium window.");
+    if(typeof walletId!=="string" || !/^0x[0-9a-f]{64}$/i.test(walletId))throw Error("Select the active wallet.");
+    studioActive();return nftCaller.run("atelier",atelierStudio[op],walletId,...args);
+  });
+}
+
 const nftCoins = require("./nftcoins");
 for (const operation of ["coins", "pay", "distribute"]) {
   ipcMain.handle("mcd:nftCoins:" + operation, (_event, ...args) => {

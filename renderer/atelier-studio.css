@@ -1,0 +1,36 @@
+.atelier-studio{container-type:inline-size;--studio-paper:var(--paper,#f2f1ec);--studio-ink:var(--ink,#22231f);--studio-rule:var(--line,#aaa99f);background:var(--studio-paper);color:var(--studio-ink);min-width:0}
+[data-theme="dark"] .atelier-studio{--studio-paper:var(--paper,#242420);--studio-ink:var(--ink,#eeeae0);--studio-rule:var(--line,#696962)}
+.atelier-studio header{display:flex;align-items:center;justify-content:space-between;gap:1rem;border-bottom:2px solid var(--studio-ink);padding:10px 0}
+.atelier-studio h2,.atelier-studio h3{font-family:Georgia,"Times New Roman",serif;font-weight:500;line-height:1.05;margin:.25em 0}
+.atelier-studio h2{font-size:clamp(1.9rem,5cqi,3.4rem);letter-spacing:-.04em}
+.atelier-studio button,.atelier-studio input,.atelier-studio textarea,.atelier-studio select{font:inherit;color:inherit}
+.atelier-studio button{background:transparent;border:1px solid var(--studio-rule);padding:.45em .85em;border-radius:2px;cursor:pointer;overflow-wrap:anywhere}
+.atelier-studio button:hover,.atelier-studio button:focus-visible{border-color:var(--studio-ink)}
+.atelier-studio button:disabled{opacity:.55}
+.atelier-studio label,.atelier-studio fieldset{display:grid;gap:4px;min-width:0;font-size:.87rem}
+.atelier-studio fieldset{border:1px solid var(--studio-rule);margin:4px 0;padding:9px}
+.atelier-studio input:not([type=checkbox]),.atelier-studio textarea,.atelier-studio select{background:var(--studio-paper);box-sizing:border-box;width:100%;padding:7px 9px;border:1px solid var(--studio-rule);border-radius:2px}
+.atelier-studio input[type=checkbox]{justify-self:start}
+.atelier-studio textarea{min-height:4.5rem;resize:vertical}
+.atelier-studio output{display:block;overflow-wrap:anywhere;padding-block:.45em;min-width:0}
+.atelier-studio output:empty{display:none}
+.atelier-studio-shelf,.atelier-host-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;margin:1.3rem 0}
+.atelier-studio-shelf article,.atelier-host-card,.atelier-studio-shelf>button{border-block-start:1px solid var(--studio-ink);padding:.75rem 0}
+.atelier-host-card{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.atelier-studio-layout{display:grid;grid-template-columns:minmax(205px,.8fr) minmax(260px,1.5fr) minmax(160px,.65fr);gap:clamp(.9rem,2.4cqi,2.2rem);padding-block:1.4rem;align-items:start}
+.atelier-studio-fields,.atelier-studio-proof,.atelier-studio-record,.atelier-host-fields{min-width:0;display:grid;gap:.75rem;align-content:start}
+.atelier-studio-proof{border-inline:1px solid var(--studio-rule);padding-inline:clamp(.6rem,1.5cqi,1.3rem)}
+.atelier-proof-sheet{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(110px,100%),1fr));gap:8px}
+.atelier-proof-sheet article{display:grid;gap:5px;padding:6px;border:1px solid var(--studio-rule);min-width:0;align-content:start}
+.atelier-proof-sheet img,.atelier-studio-cover,.atelier-edit-preview>img{display:block;width:100%;max-height:420px;object-fit:contain}
+.atelier-proof-sheet img{aspect-ratio:1}.atelier-proof-sheet code,.atelier-host-fields code{overflow-wrap:anywhere}
+.atelier-file-pick input{max-width:100%;font-size:.74rem}
+.atelier-studio-record button:last-child{background:var(--studio-ink);color:var(--studio-paper)!important}
+.atelier-edit-preview{position:relative;overflow:hidden;width:min(420px,100%);aspect-ratio:1}
+.atelier-edit-preview>img{height:100%;object-fit:cover}
+@container (max-width:710px){.atelier-studio-layout{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr)}.atelier-studio-record{grid-column:1/-1;border-top:1px solid var(--studio-rule);padding-top:.8rem}.atelier-studio-proof{border-inline-end:0}}
+@container (max-width:440px){.atelier-studio-layout{grid-template-columns:1fr}.atelier-studio-proof{border:0;padding:0}.atelier-studio-record{grid-column:auto}}
+.atelier-file-pick{position:relative;display:inline-flex!important;align-items:center;justify-content:center;min-height:34px;padding:0 .6rem;border:1px dashed var(--studio-rule);border-radius:2px;cursor:pointer}
+.atelier-file-pick:focus-within{outline:2px solid currentColor}
+.atelier-file-pick input[type=file]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.atelier-proof-sheet article:has(.atelier-file-pick):not(:has(img)){min-height:125px;align-content:space-between}

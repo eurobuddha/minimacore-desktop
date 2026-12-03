@@ -356,7 +356,7 @@ async function checkPendingSingle(row, persist, tip, clear, id) {
   const metadata = encoded ? JSON.parse(encoded[1]) : null;
   for (const {name, token, tokenid} of holdings) {
     if (name !== row.name) continue;
-    if (metadata && typeof token === "object" && Object.entries(metadata).every(([k,v]) => token[k] === v)) {
+    if (metadata && typeof token === "object" && Object.entries(metadata).every(([k,v]) => isDeepStrictEqual(token[k],v))) {
       row.status = "confirmed"; row.tokenid = tokenid; persist();
     }
     throw Error("A matching token is in this wallet. Check its token ID before minting again: " + tokenid);
@@ -372,8 +372,17 @@ async function checkPendingSingle(row, persist, tip, clear, id) {
   persist();
 }
 
-async function mint(id, opts) {
-  assertNotFrozen();
+function studioTraits(value,limit) {
+  if (!Array.isArray(value) || value.length>limit) throw Error("Invalid artwork traits.");
+  return value.map(pair=>{
+    const trait_type=safeText(pair?.trait_type,100),text=safeText(pair?.value,100);
+    if(!trait_type || !text) throw Error("Enter both a trait and its value.");
+    return {trait_type,value:text};
+  });
+}
+async function mint(id, opts, studioGuard) {
+  const assertReady=()=>{assertNotFrozen();if(typeof studioGuard==="function")studioGuard();};
+  assertReady();
   await assertIdentity(id);
   return withWallet(id,async (state,persist) => {
     const {kind} = opts;
@@ -397,12 +406,26 @@ async function mint(id, opts) {
       });
       const job={id:nextJobId(state),name,description,mode,size,base,ext,icon,webvalidate,externalurl:external,
         creatoraddr:address.address,creatorpk:address.publickey,tokenid:"",phase:"CREATE",items,posted:0,postedat:0,error:""};
+      if (opts.itemtraits && typeof opts.itemtraits==="object") {
+        const traits={};
+        for(const [index,list] of Object.entries(opts.itemtraits)) {
+          if(!/^[1-9][0-9]?$/.test(index) || Number(index)>size) throw Error("Invalid collection trait index.");
+          traits[index]=studioTraits(list,20);
+        }
+        if(Object.keys(traits).length)job.itemtraits=traits;
+      }
+      if(opts.wvauto===true) {
+        if(!/^atelier\/[a-z0-9-]{1,40}-validate-[a-z0-9-]{1,50}\.txt$/.test(opts.wvrel) || !/^hp_[0-9]+$/.test(opts.wvhost) || !webvalidate)
+          throw Error("Invalid automatic web-validation destination.");
+        Object.assign(job,{wvauto:1,wvrel:opts.wvrel,wvhost:opts.wvhost,wvdone:0});
+      }
       const gate=plateGate(job, mode==="embed" ? Math.max(...items.map(i=>i.image.length)) : 0);
       if (gate!=="sign") throw Error(gate);   // nothing that cannot travel signed is ever queued (the engine refuses it again before tokencreate)
       // Two jobs creating the same token would each take the other's: the one already being created is the one to finish
       const same=pendingTwin(state,job);
       if (same) throw Error("The same collection is already being created (job " + same.id + "). Nothing was queued" + (same.phase==="STOPPED" ? ": it is paused, so resume it." : same.phase==="FAILED" ? ": its creation failed, so use Recover mint on it." : Number(same.notaccepted)>0 ? ": the network did not accept its creation, so use Mint again on it." : "."));
-      assertNotFrozen();
+      await assertIdentity(id);
+      assertReady();
       state.collections.push(job);persist();lastTick="";return {job:job.id};
     }
     const icon=image(opts.icon,SENDABLE_MAX), art=icon && !/^(https?|ipfs):/.test(icon) ? "<artimage>"+icon+"</artimage>" : icon;
@@ -411,11 +434,12 @@ async function mint(id, opts) {
     // NFTwallet's MintView key order, the phone this lane ports (apks/NFTwallet MintView.java)
     let metadata;
     if (kind==="NFT") {
-      metadata={name,url:art};
-      if (description) metadata.description=description;
+      metadata=opts.studio===true ? {name,description,url:art} : {name,url:art};
+      if (description && !opts.studio) metadata.description=description;
       if (opts.creator) metadata.owner=safeText(opts.creator,128);
       if (external) metadata.external_url=external;
       if (webvalidate) metadata.webvalidate=webvalidate;
+      if(opts.attributes?.length)metadata.attributes=studioTraits(opts.attributes,12);
       metadata.nft="true";
     } else {
       metadata={name};
@@ -448,7 +472,7 @@ async function mint(id, opts) {
     if (tooBig) throw Error(tooBig);
     const row={id:require("node:crypto").randomUUID(),name,kind,meta,block:tip,status:"submitting",time:Date.now()};
     await assertIdentity(id);
-    assertNotFrozen();
+    assertReady();
     state.payments.push(row);persist();
     let reply, error;
     try { reply=await nodeReply(command); } catch (e) { error=e; }
@@ -576,7 +600,7 @@ function validationDocs(state,id) {
     if (!validationUploader) { log(row.name + ": validation doc skipped — no hosting destination"); continue; }
     validationInflight.add(key);
     const tokenid=row.tokenid, rel=row.wvrel;
-    Promise.resolve().then(()=>validationUploader(Buffer.from(tokenid,"utf8"),rel,"text/plain"))
+    Promise.resolve().then(()=>validationUploader(Buffer.from(tokenid,"utf8"),rel,"text/plain",{walletId:id,hostId:row.wvhost,expectedUrl:row.webvalidate}))
       .then(()=>withWallet(id,(s,persist)=>{
         const r=s.collections.find(x=>x.id===row.id && x.tokenid===tokenid);
         if (r) { r.wvdone=1; persist(); log(r.name + ": validation doc written with tokenid → " + rel); }

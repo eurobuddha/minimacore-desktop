@@ -1495,3 +1495,16 @@ test("S8: node decimal notation for one edition survives signing and receipt che
   n.chain=[{...input,...output,tokenamount:"1.000"}];
   await tick(n);assert.equal(drops().entries[0].status,"DONE");
 });
+
+test("Atelier Studio persists web validation and edition traits, and a repeated single seal after timeout never sends twice",async()=>{
+  const n=makeNode();writeState([]);
+  const traits=[{trait_type:"Paper",value:"Linen"}];
+  await jobs.mint(PK,{...COLLECTION,itemtraits:{"1":traits},wvauto:true,wvhost:"hp_1",wvrel:"atelier/gallery-validate-abc.txt",webvalidate:"https://host.test/atelier/gallery-validate-abc.txt"});
+  const row=readState().collections[0];assert.deepEqual(row.itemtraits["1"],traits);assert.equal(row.wvauto,1);assert.equal(row.wvhost,"hp_1");assert.equal(row.wvdone,0);
+  n.create=()=>{throw Error("fixture timeout");};
+  const nft={kind:"NFT",studio:true,name:"Edition",description:"",amount:"1",decimals:0,icon:"aGVsbG8=",attributes:traits};
+  await assert.rejects(jobs.mint(PK,nft),/may have been minted/);
+  await assert.rejects(jobs.mint(PK,nft),/outcome is not known/);
+  const commands=n.sent.filter(v=>v.startsWith("tokencreate "));assert.equal(commands.length,1);
+  assert.match(commands[0],/"name":"Edition","description":"","url":/);assert.match(commands[0],/"attributes":\[{"trait_type":"Paper","value":"Linen"}\]/);assert.match(commands[0],/ signtoken:0xAB/);
+});
