@@ -17,8 +17,8 @@ function fixture(t){
   const hosting={list:()=>[{id:"host",type:"webdav",def:true,webdav:{urlPrefix:"https://salon.example"}}],verify:async()=>true,
     async putFile(app,id,x){assert.equal(app,"salon");assert.equal(id,"host");if(state.files.has(x.relPath))throw Error("Already exists");state.files.set(x.relPath,Buffer.from(x.bytes));},
     async putSalonDocument(id,name,b){state.files.set("art/"+name,Buffer.from(b));}};
-  const restart=()=>createSalon({dir,safeStorage:vault,platform:"linux",readWallet:async()=>state.wallet,hosting,run,
-    request:async(verb,uri)=>({status:200,body:state.files.get(new URL(uri).pathname.slice(1))||Buffer.from(JSON.stringify(state.profile))})});
+  const restart=(overrides={})=>createSalon({dir,safeStorage:vault,platform:"linux",readWallet:async()=>state.wallet,hosting,run,
+    request:async(verb,uri)=>({status:200,body:state.files.get(new URL(uri).pathname.slice(1))||Buffer.from(JSON.stringify(state.profile))}),...overrides});
   return {restart,state,dir,count:prefix=>state.calls.filter(c=>c.startsWith(prefix)).length};
 }
 test("unknown mint survives restart, unrelated holdings cannot adopt it, and matching identity announces once",async t=>{
@@ -71,4 +71,60 @@ test("a rejected announcement can be explicitly retried and a confirmed pointer 
 test("keep-alive attempts survive restarts and cannot submit another wallet’s pointer without a signed match",async t=>{
   const {restart,state,count}=fixture(t),api=restart();state.balance=[coin()];await api.status();await api.keepAlive(key,true);await api.tick();await restart().tick();
   assert.equal(count("send "),1);state.square=[sq()];await restart().tick();state.balance=[];state.square=[];await restart().tick();assert.equal(count("send "),1);
+});
+
+test("Discover ranks the complete square before showing unverified pointers, with bounded cooperative checks and stable continuation",async t=>{
+  const {restart,state,dir}=fixture(t), id=i=>"0x"+i.toString(16).padStart(64,"0");
+  const links=Array.from({length:130},(_,i)=>({tokenid:id(i+100),handle:"a"+i,url:"https://salon.example/p"+i}));
+  const own=links[15],store=createStore(dir,vault,"linux"),account=store.load(key);
+  Object.assign(account,{identity:own,url:own.url});store.save(key,account);
+  const signed=new Set([53,96,99,128]), signedIds=new Set([...signed].map(i=>links[i].tokenid));
+  const byToken=new Map(links.map((link,i)=>[link.tokenid,{link,i}]));
+  let definitions=0,active=0,maxActive=0,fetches=0,scans=0,clock=100000;
+  const ok=response=>({status:true,response});
+  const run=async command=>{
+    if(command.startsWith("coins ")){
+      scans++;return ok([...links,own].map(l=>({state:{0:l.tokenid,1:D.hex(l.url),2:D.hex(l.handle)}})));
+    }
+    if(command.startsWith("tokens ")){
+      const {link,i}=byToken.get(command.split(":")[1]);definitions++;maxActive=Math.max(maxActive,++active);
+      await new Promise(r=>setImmediate(r));active--;
+      if(!signedIds.has(link.tokenid) && ![7,8,9].includes(i))return ok({});
+      return ok({tokenid:i===7?key:link.tokenid,coinid:link.tokenid,name:{...link,salon:1,signedby:key,signature:"0x1234"}});
+    }
+    if(command.startsWith("verify ")){
+      if(command.includes("data:"+links[8].tokenid))return {status:true,pending:true,response:"Signature valid"};
+      if(command.includes("data:"+links[9].tokenid))return ok({});
+      return ok("Signature valid");
+    }
+    throw Error("Unexpected command "+command);
+  };
+  const api=restart({now:()=>clock,run,request:async()=>{fetches++;return {status:200,body:Buffer.from("{}")};}});
+  const first=await Promise.all([api.discover(key),api.discover(key)]);
+  assert.deepEqual(first[0],first[1]);assert.deepEqual(first[0].rows.map(r=>r.tokenid),[own.tokenid]);
+  assert.equal(scans,1);assert.equal(definitions,48);assert.ok(maxActive<=4);assert.equal(fetches,1);
+  // Reading the next page later must not append results from a different square snapshot.
+  clock+=200000;
+  const rows=[...first[0].rows];let next=first[0].next;
+  while(next){
+    const before=definitions;
+    const [page,replay]=await Promise.all([api.discover(key,next),api.discover(key,next)]);
+    assert.deepEqual(page,replay);assert.ok(definitions-before<=48);assert.ok(page.rows.length<=24);
+    rows.push(...page.rows);next=page.next;
+  }
+  assert.equal(scans,1);assert.equal(definitions,links.length);
+  assert.deepEqual(rows.map(r=>r.tokenid),[own,...links.filter(l=>signedIds.has(l.tokenid)),...links.filter(l=>l!==own&&!signedIds.has(l.tokenid))].map(l=>l.tokenid));
+  assert.deepEqual(rows.filter(r=>r.verified).map(r=>r.tokenid),[...signedIds]);
+  await api.discover(key,0,true);
+  await assert.rejects(api.discover(key,first[0].next),/Refresh Discover/);
+  state.wallet=addr;await assert.rejects(api.discover(key,first[0].next),/wallet changed/);
+});
+
+test("an all-unverified Discover window exposes a continuation until classification finishes",async t=>{
+  const {restart}=fixture(t);
+  const links=Array.from({length:52},(_,i)=>({state:{0:"0x"+i.toString(16).padStart(64,"0"),1:D.hex(url),2:D.hex("artist")}}));
+  const api=restart({run:async c=>({status:true,response:c.startsWith("coins ")?links:{}})});
+  const initial=await api.discover(key);assert.deepEqual(initial.rows,[]);assert.ok(initial.next);
+  const second=await api.discover(key,initial.next);assert.equal(second.rows.length,24);assert.ok(second.rows.every(r=>!r.verified));
+  assert.deepEqual(await api.discover(key,initial.next),second);
 });

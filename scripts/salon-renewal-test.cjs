@@ -24,7 +24,7 @@ function fixture(t) {
     if(c.startsWith("coins address:"))return ok((c.endsWith(":1000")?s.fresh:s.others).map(square));
     if(c.startsWith("txpow onchain:"))return ok(s.onchain);
     if(c.startsWith("coins relevant:true checkmempool:"))return ok(s.free?[{coinid:input,spent:false}]:[]);
-    if(c.startsWith("tokens tokenid:")){const l=s.others.find(x=>x.tokenid===c.split(":")[1]);return ok({name:{...l,salon:1,signedby:id(8),signature:"0xa1"},coinid:id(9)});}
+    if(c.startsWith("tokens tokenid:")){const l=s.others.find(x=>x.tokenid===c.split(":")[1]);return ok({tokenid:l?.tokenid,name:{...l,salon:1,signedby:id(8),signature:"0xa1"},coinid:id(9)});}
     if(c.startsWith("verify "))return ok("Signature valid");
     throw Error("Unexpected fixture read: "+c);
   }
