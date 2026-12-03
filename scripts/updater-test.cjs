@@ -163,7 +163,7 @@ test('an http:// feed url is refused outright (loopback excepted)', async () => 
 });
 
 test('0.20.38: an https chain can never be redirected to a loopback http URL (a local node RPC)', async () => {
-  const NODE = 'http://127.0.0.1:9005/send%20address:Mx00%20amount:1';
+  const NODE = 'http://127.0.0.1/fixture';
   const seen = stubGet({
     [FEED]: { body: feed({ file: ASSET, sha256: GOOD_SHA, size: PAYLOAD.length }) },
     [ASSET]: { status: 302, headers: { location: NODE }, body: '' },
@@ -177,7 +177,7 @@ test('0.20.38: an https chain can never be redirected to a loopback http URL (a 
 });
 
 test('0.20.38: a feed row whose file is loopback http is not offered when the feed is https', async () => {
-  stubGet({ [FEED]: { body: feed({ file: 'http://127.0.0.1:9005/minimaCore-9.9.9-arm64.dmg', sha256: GOOD_SHA, size: PAYLOAD.length }) } });
+  stubGet({ [FEED]: { body: feed({ file: 'http://127.0.0.1/minimaCore-9.9.9-arm64.dmg', sha256: GOOD_SHA, size: PAYLOAD.length }) } });
   try { const s = await updater.check(); assert.equal(s.available, false); } finally { restore(); }
 });
 
@@ -188,7 +188,7 @@ test('0.20.38: a body larger than the feed says is cut off, not buffered', async
 });
 
 test('0.20.38: the automatic FEED check can never be redirected to a loopback http URL', async () => {
-  const NODE = 'http://127.0.0.1:9005/send%20address:Mx00%20amount:1';
+  const NODE = 'http://127.0.0.1/fixture';
   const seen = stubGet({ [FEED]: { status: 302, headers: { location: NODE }, body: '' }, [NODE]: { body: '{}' } });
   try {
     const s = await updater.check();

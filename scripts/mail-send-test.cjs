@@ -36,7 +36,7 @@ const RUNNER = async (cmd) => {
   if (cmd.startsWith("send ")) {
     node.sends.push(cmd);
     if (node.send === "timeout") throw new Error("RPC timeout");
-    if (node.send === "refused-at-door") throw Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9005"), { code: "ECONNREFUSED" });
+    if (node.send === "refused-at-door") throw Object.assign(new Error("connect ECONNREFUSED (fixture)"), { code: "ECONNREFUSED" });
     if (node.send === "bad request") return { status: false, error: "bad request" };
     return { status: true, response: { txpowid: "0xAB" } };
   }

@@ -998,7 +998,7 @@ test("the trading identity never crosses IPC: the bridge refuses it, the main pr
   const ran = [], frame = (url, takes) => ({ url, executeJavaScript: async (code) => { ran.push([url, code]); return takes; } });
   const sender = (...frames) => ({ mainFrame: { framesInSubtree: frames } });
   const page = frame("dxroom://exchange/index.html", true);
-  const answer = await deliverIdentity(sender(frame("file:///app/renderer/index.html", true), frame("http://127.0.0.1:9005/panel", true), frame("dxroom://other/index.html", true), page), seed);
+  const answer = await deliverIdentity(sender(frame("file:///app/renderer/index.html", true), frame("http://127.0.0.1/panel", true), frame("dxroom://other/index.html", true), page), seed);
   assert.deepEqual(answer, { status: true }, "the IPC answer says delivered, and carries nothing else");
   assert.equal(ran.length, 1); assert.equal(ran[0][0], "dxroom://exchange/index.html", "only the page's own frame: not the window, not a webview, not another dxroom host");
   assert.ok(ran[0][1].includes(JSON.stringify(seed)) && /window\.__dxIdentity\(/.test(ran[0][1]));

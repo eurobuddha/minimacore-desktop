@@ -590,7 +590,9 @@ test("sends 'off': a send and a consolidate cost no read and say nothing; the ma
   // wiring: config -> registry, at start and at every save; the Wallet's figures only while sends are enforced
   const main = SRC("main/main.js"), cfg = SRC("main/config.js");
   assert.match(main, /const reserveMode = \(c\) => reserve\.setMode\(\{ on: c\.coinGuard !== false, sends: c\.coinGuardSends \}\);\s+reserveMode\(config\.load\(\)\);/);
-  assert.match(main, /const c = config\.save\(patch \|\| \{\}\);\s+reserveMode\(c\);/);
+  const saved = main.slice(main.indexOf("function saveConfigPatch(patch)"),main.indexOf("return c;",main.indexOf("function saveConfigPatch(patch)")));
+  const write = saved.indexOf("const c = config.save(patch || {});");
+  assert.ok(write >= 0 && saved.indexOf("reserveMode(c);") > write, "saving the edited settings applies the saved reserve mode before returning");
   assert.match(cfg, /coinGuard: true,/); assert.match(cfg, /coinGuardSends: "observe",/);
   assert.match(cfg, /if \(k === "coinGuardSends"\) \{ if \(v === "off" \|\| v === "observe" \|\| v === "enforce"\) out\[k\] = v; continue; \}/);
 });

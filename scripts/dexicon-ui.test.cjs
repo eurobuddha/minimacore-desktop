@@ -642,7 +642,7 @@ test("the page's relay traffic passes the host's allow-list: the engine's relays
   assert.equal(ok.status, true); assert.equal(typeof ok.response, "string", "text, as an XMLHttpRequest gives it");
   assert.equal((await host.command({ op: "net", method: "POST", url: relay + "/dex/msg", body: "{}" })).status, true);
   const before = net.calls.length;
-  for (const url of ["https://api.mexc.com/api/v3/depth?symbol=MINIMAUSDT", "https://evil.example/dex/book", relay.replace("https:", "http:") + "/dex/book", relay + "/../admin", relay + ".evil.example/dex/book", "file:///etc/passwd", "http://127.0.0.1:9005/status", ""])
+  for (const url of ["https://api.mexc.com/api/v3/depth?symbol=MINIMAUSDT", "https://evil.example/dex/book", relay.replace("https:", "http:") + "/dex/book", relay + "/../admin", relay + ".evil.example/dex/book", "file:///etc/passwd", "http://127.0.0.1/status", ""])
     assert.deepEqual(await host.command({ op: "net", method: "GET", url }), { status: false, error: "host not allowed" }, url);
   assert.equal(net.calls.length, before, "a refused URL never reaches the network");
   host.stop();
