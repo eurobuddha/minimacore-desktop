@@ -3,6 +3,7 @@ const { createHash }=require("node:crypto");
 const { remoteUrl,httpUrl,plain,projectProfile }=require("./domain");
 const MAX_PROFILE=1_000_000, TTL=90_000, MAX_CACHE=2*1024*1024;
 function createProfiles({request,fetchKeets,now=Date.now}) {
+  const relay=require("./relay").createReader(request);
   const cache=new Map(), reading=new Map(), media=new Map();
   let weight=0,epoch=0;
   async function get(url,force=false) {
@@ -13,6 +14,7 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
       if (!remoteUrl(url)) throw Error("The hosted profile is unavailable.");
       let bytes;
       if (url.startsWith("keets://")) bytes=await fetchKeets(url);
+      else if(url.startsWith("relay1:")) bytes=await relay.read(url,"profile");
       else {const r=await request("GET",httpUrl(url),{redirects:3,maxBytes:MAX_PROFILE,headers:{Accept:"application/json"}});if(r.status!==200) throw Error("The hosted profile is unavailable.");bytes=r.body;}
       if (!(bytes instanceof Uint8Array) || bytes.length>MAX_PROFILE) throw Error("The hosted profile exceeds the size limit.");
       const obj=JSON.parse(Buffer.from(bytes).toString("utf8"));
@@ -50,9 +52,10 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     const url=new URL(requested.url), entry=media.get(url.pathname.slice(1));
     if (requested.method!=="GET" || url.host!=="profile" || !entry) return new Response(null,{status:404});
     try {
-      if(entry.type!=="image" && !entry.url.startsWith("keets://")) return require("./stream").serve(httpUrl(entry.url),entry.type,requested);
+      if(entry.type!=="image" && !entry.url.startsWith("keets://") && !entry.url.startsWith("relay1:")) return require("./stream").serve(httpUrl(entry.url),entry.type,requested);
       let bytes,type;
       if (entry.url.startsWith("keets://")) bytes=await fetchKeets(entry.url);
+      else if(entry.url.startsWith("relay1:"))bytes=await relay.read(entry.url,entry.type);
       else {
         const r=await request("GET",httpUrl(entry.url),{maxBytes:8*1024*1024,redirects:3});
         if (r.status!==200) throw Error(); bytes=r.body;
@@ -60,6 +63,13 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
       const b=Buffer.from(bytes);
       type=require("./editor").mime(b,entry.type);
       if (!type || !type.startsWith(entry.type+"/")) throw Error();
+      if(entry.type!=="image"){
+        const range=require("./stream").rangeFor(requested.headers?.get("Range"),b.length);
+        if(!range)return new Response(null,{status:416,headers:{"Content-Range":"bytes */"+b.length}});
+        const [first,last,status]=range,headers={"Content-Type":type,"Accept-Ranges":"bytes","Content-Length":String(last-first+1),"X-Content-Type-Options":"nosniff"};
+        if(status===206)headers["Content-Range"]="bytes "+first+"-"+last+"/"+b.length;
+        return new Response(b.subarray(first,last+1),{status,headers});
+      }
       return new Response(b,{headers:{"Content-Type":type,"X-Content-Type-Options":"nosniff","Cache-Control":"private, max-age=90"}});
     } catch {return new Response(null,{status:404});}
   }
@@ -67,6 +77,6 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     for(const [key,entry] of cache) if(key===url || entry.profile.links.some(x=>x.url===url)) return true;
     return false;
   }
-  return {get,display,serve,hasLink,clear(){epoch++;reading.clear();cache.clear();media.clear();weight=0;}};
+  return {get,display,serve,hasLink,clear(){epoch++;relay.clear();reading.clear();cache.clear();media.clear();weight=0;}};
 }
 module.exports={createProfiles};

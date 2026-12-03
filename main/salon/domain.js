@@ -17,6 +17,7 @@ const unhex = v => {
   try { return new TextDecoder("utf-8", {fatal:true}).decode(Buffer.from(v.slice(2), "hex")); } catch { return ""; }
 };
 function remoteUrl(v) {
+  if(typeof v==="string" && v.startsWith("relay1:"))return require("./relay").isRef(v)?v:"";
   if (typeof v !== "string" || !v || v.length > 4096 || /[\s\\\x00-\x1f]/.test(v)) return "";
   try {
     const u = new URL(v);
