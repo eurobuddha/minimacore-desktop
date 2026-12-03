@@ -3,14 +3,14 @@
 const AtelierGallery = (() => {
   let sequence = 0, snapshot = null, coins = [], filter = "All", search = "", selected = null, plate = null;
   let survey = null, request = 0, page = 0, section = "gallery", child = null, mintState = null;
-  let logLines=[];
+  let logLines=[], draftFlush=Promise.resolve();
   const watchers = new Set();
   function leave() {
     sequence++; request++;
     for (const timer of watchers) clearTimeout(timer);
     watchers.clear(); mintState=null; logLines=[];
     child?.close?.();
-    if (section === "studio") Promise.resolve(window.AtelierStudio?.close?.()).catch(e=>toast(ipcError(e),"err"));
+    if (section === "studio") draftFlush=Promise.resolve(window.AtelierStudio?.close?.()).catch(e=>toast(ipcError(e),"err"));
     child = null; section = "gallery"; snapshot = null; selected = null; plate = null; survey = null;
   }
   const root = () => document.getElementById("atelierBody");
@@ -303,10 +303,7 @@ const AtelierGallery = (() => {
     title.append(element("h1","","Atelier"));
     const nav=element("nav","atelier-filters");
     nav.append(button(t("Gallery"),back));
-    if (window.AtelierStudio) nav.append(button(t("Studio"),()=>{
-      section="studio"; host.replaceChildren();
-      window.AtelierStudio.open(host,{walletId:snapshot.walletId,onClose:()=>{section="gallery";open();}});
-    }));
+    if (window.AtelierStudio) nav.append(button(t("Studio"),()=>openStudio()));
     nav.append(button(t("Manage"),()=>{section="manage";draw();}));
     title.append(nav);
     host.append(title);
@@ -332,6 +329,15 @@ const AtelierGallery = (() => {
     } catch(e) {
       if (current()) {section="manage";draw();toast(ipcError(e),"err");}
     }
+  }
+  async function openStudio(lane) {
+    section="studio";
+    const wallet=snapshot.walletId, ticket=++request;
+    await draftFlush;
+    if (activeView!=="atelier" || section!=="studio" || request!==ticket || snapshot?.walletId!==wallet) return;
+    root().replaceChildren();
+    try { await window.AtelierStudio.open(root(),{walletId:wallet,lane,onClose:()=>{section="gallery";open();}}); }
+    catch(e) { if (activeView==="atelier" && request===ticket) {section="gallery";draw();toast(ipcError(e),"err");} }
   }
   function manage(host) {
     const controls=element("section","atelier-settings");
@@ -371,8 +377,7 @@ const AtelierGallery = (() => {
   document.addEventListener("keydown",event=>{
     if (activeView!=="atelier" || section!=="gallery" || document.querySelector("dialog[open]")) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="n" && window.AtelierStudio && snapshot) {
-      event.preventDefault();section="studio";root().replaceChildren();
-      window.AtelierStudio.open(root(),{walletId:snapshot.walletId,lane:"Collection",onClose:()=>{section="gallery";open();}});return;
+      event.preventDefault();openStudio("Collection");return;
     }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="f") {
       event.preventDefault();back();root().querySelector(".atelier-search")?.focus();return;

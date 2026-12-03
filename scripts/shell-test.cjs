@@ -253,6 +253,7 @@ function rendererLoads(page, read = readRenderer, lang) {   // lang: the saved l
   const any = () => new Proxy(function () {}, { get: (_t, k) => (k === Symbol.toPrimitive ? () => "" : k === "then" ? () => any() : any()), apply: () => any(), construct: () => any() });   // a then() that never answers: boot() stops at its first await
   const order = [...page.matchAll(/<script src="([^"]+)"/g)].map(m => m[1]), box = {};
   for (const f of fs.readdirSync(R)) if (f.endsWith(".js") && !order.includes(f)) throw new Error(f + ": no script tag loads it");
+  for (const f of fs.readdirSync(path.join(R, "salon"))) if (f.endsWith(".js") && !order.includes("salon/"+f)) throw new Error("salon/"+f+": no script tag loads it");
   for (const f of fs.readdirSync(path.join(R, "i18n"))) if (f.endsWith(".js") && !order.includes("i18n/" + f)) throw new Error("i18n/" + f + ": no script tag loads it");   // a catalog defines no name: the folder rule is what catches a dropped one
   for (const k of ["document", "localStorage", "navigator", "location", "mcd", "crypto", "matchMedia", "addEventListener", "requestAnimationFrame", "setTimeout", "setInterval", "clearTimeout", "clearInterval"]) box[k] = any();   // the browser's, and the preload's bridge
   if (lang) { const m = any(); box.mcd = new Proxy(m, { get: (_t, k) => (k === "lang" ? lang : m[k]) }); }

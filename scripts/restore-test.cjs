@@ -209,7 +209,7 @@ test("P2P Chance removed (0.19.419): main's walletWork and inFlightWork run with
   const walk = (n) => { if (ts.isVariableStatement(n)) for (const d of n.declarationList.declarations) if (ts.isIdentifier(d.name) && /^(walletWork|inFlightWork|dexWork|fcWork)$/.test(d.name.text)) decl[d.name.text] = n.getText(sf); ts.forEachChild(n, walk); };
   walk(sf);
   const R = require("../main/restore.js"), I = require("../main/inflight.js");
-  const env = { restore: R, megafile: { holdsEngines: () => false }, loopsPaused: () => false, dexSkipUntil: 0, config: { load: () => ({ casinoEnabled: true }) },
+  const env = { flavor:{id:"core"}, restore: R, megafile: { holdsEngines: () => false }, loopsPaused: () => false, dexSkipUntil: 0, config: { load: () => ({ casinoEnabled: true }) },
     atomix: { activeWork: async () => ({ ready: true, swaps: [] }) }, pandapools: { activeWork: async () => [], status: () => ({}), ownPools: async () => [] },
     shop: { sendingCount: () => 0 }, futurecash: { activeWork: () => ({ ready: true, posted: 0 }) }, dexicon: { activeWork: async () => ({ ready: true, orders: [], pending: 0, takes: 0, unknown: 0 }) } };
   const m = new Function("env", "with (env) { " + decl.walletWork + "; " + decl.dexWork + "; " + decl.fcWork + "; " + decl.inFlightWork + "; return { walletWork, inFlightWork }; }")(env);
@@ -229,7 +229,7 @@ test("main's walletWork and inFlightWork read Dexicon held by an import, and Fut
   walk(sf);
   const R = require("../main/restore.js"), I = require("../main/inflight.js");
   const run = (byFlow, dxLast, fcLast) => new Function("env", "with (env) { " + [decl.walletWork, decl.dexWork, decl.fcWork, decl.inFlightWork].filter(Boolean).join(";\n") + "; return { walletWork, inFlightWork }; }")({
-    restore: R, megafile: { holdsEngines: () => byFlow }, loopsPaused: () => byFlow, dexSkipUntil: 0, config: { load: () => ({}) },
+    flavor:{id:"core"}, restore: R, megafile: { holdsEngines: () => byFlow }, loopsPaused: () => byFlow, dexSkipUntil: 0, config: { load: () => ({}) },
     atomix: { activeWork: async () => ({ ready: true, swaps: [] }) }, pandapools: { activeWork: async () => [], status: () => ({}), ownPools: async () => [] }, shop: { sendingCount: () => 0 },
     dexicon: { activeWork: async () => Object.assign({ ready: false, hasStore: true, waitedMs: 0 }, dxLast ? { last: dxLast } : {}) },
     futurecash: { activeWork: () => Object.assign({ ready: false, hasStore: true, error: "" }, fcLast ? { last: fcLast } : {}) } });

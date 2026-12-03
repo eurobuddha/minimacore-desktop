@@ -747,6 +747,6 @@ test("0.19.417 an engine that really has not started: wait at first, the skip af
 test("0.19.417 main reads an engine that its own flow stopped from what it had open (walletWork, the stop guard, Freeze)", () => {
   const main = fs.readFileSync(path.join(ROOT, "main", "main.js"), "utf8");
   assert.ok(main.includes("const dexWork = async () => restore.heldRead(await dexicon.activeWork(), megafile.holdsEngines());") && main.includes("const fcWork = () => restore.heldRead(futurecash.activeWork(), loopsPaused());"));
-  assert.ok(main.includes("dexicon: await dexWork().catch(() => null), skipDexicon });") && main.includes("one(() => dexWork()), one(() => fcWork())]);") && main.includes("futurecashBlockers(await Promise.resolve().then(fcWork).catch(() => null))"));
+  assert.ok(main.includes("dexicon: await dexWork().catch(() => null), skipDexicon });") && main.includes("one(() => dexWork()), one(() => fcWork()), flavor.id") && main.includes("futurecashBlockers(await Promise.resolve().then(fcWork).catch(() => null))"));
   assert.equal(restore.heldRead({ ready: false, hasStore: true, waitedMs: 0 }, true).ready, false, "never ran (or not read whole): as before");
 });

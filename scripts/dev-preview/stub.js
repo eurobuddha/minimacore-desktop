@@ -53,6 +53,8 @@
   const NFT_COINS = [{ coinid: FAKE_PK("C1"), tokenid: NFT_ZEBRA, amount: "1", age: 40, pending: false, collection: false, edition: null, state: [], token: { name: { name: "Zebra (fake)", description: "A preview NFT that does not exist", url: NFT_SVG }, total: "1", decimals: "0", script: "RETURN TRUE" } }]
     .concat([1, 2, 3].map(i => ({ coinid: FAKE_PK("D" + i), tokenid: NFT_COL, amount: "1", age: 40, pending: false, collection: true, edition: String(i), state: [{ port: 0, data: String(i) }],
       token: { name: { name: "Fake Collection", description: "Preview pieces", mode: "url", base: "https://example.invalid/fake/", ext: ".png", size: 10 }, total: "10", decimals: "0", script: "LET s=PREVSTATE(0) IF s EQ 0 AND SIGNEDBY(0xFA4E) THEN RETURN TRUE ENDIF RETURN SAMESTATE(0 0) AND VERIFYOUT(@INPUT GETOUTADDR(@INPUT) @AMOUNT @TOKENID TRUE)" } })));
+  const atelierDrafts = {};
+  let atelierRevision = 0;
   const NFT_SHOP = { schema: 3, shopType: "nft", shopName: "Fake NFT Gallery", shopId: "fake-nft-gallery", about: "Preview pieces, delivered on-chain", vendorPublicId: FAKE_PK("6B"), vendorAddress: "MxG0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE0FAKE2", currency: "Minima", tokenid: "0x00",
     shipping: [{ id: "digital", label: "Digital / on-chain delivery", fee: "0" }],
     products: [{ id: "p0", name: "Zebra (fake)", description: "A preview NFT that does not exist", mode: "units", price: "25", maxUnits: 1, image: "", nftTokenId: NFT_ZEBRA, nftSupply: 1 },
@@ -413,6 +415,15 @@
       })),holdings:[{tokenid:NFT_ZEBRA,name:"Zebra",icon:NFT_SVG,kind:"NFT",balance:"1"},
         {tokenid:FAKE_PK("02"),name:"Exhibition pass",kind:"Token",ticker:"PASS",balance:"45"}]}),
     atelierEngineLog: async (wallet,clear) => {if(wallet!==FAKE_PK("A1")) throw Error("Wrong preview wallet");if(clear)atelierLog.length=0;return [...atelierLog];},
+    atelierStudio: {
+      read:async()=>structuredClone({drafts:atelierDrafts,pending:[],receipts:{}}),
+      save:async(id,kind,revision,value)=>{
+        if(id!==FAKE_PK("A1") || revision!==(atelierDrafts[kind]?.revision||"")) throw Error("Stale preview draft");
+        atelierDrafts[kind]={revision:String(++atelierRevision),value:structuredClone(value)};return atelierDrafts[kind].revision;
+      },
+      mint:async()=>({cancelled:true})
+    },
+    atlHosts:{list:async()=>[]},
     atelierStatus: async () => ({id:FAKE_PK("A1"),collections:[],payments:[]}),
     atelierRecover: async () => ({}),
     atelierSurvey: async () => ({partial:false,coins:[{coinid:FAKE_PK("AA"),tokenid:NFT_COL,address:ADDR,

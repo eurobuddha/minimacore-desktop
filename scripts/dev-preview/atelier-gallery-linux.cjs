@@ -51,6 +51,19 @@ async function run() {
   await ready(win,'[data-mall=atelier]');
   await js('document.querySelector("[data-mall=atelier]").click()');
   await ready(win,"#atelierBody .atelier-card");
+  if (await js('Boolean(window.AtelierStudio)')) {
+    const press=text=>js('Array.from(document.querySelectorAll("#atelierBody button")).find(b=>b.textContent==='+JSON.stringify(text)+').click()');
+    await press("Studio");
+    await ready(win,".atelier-studio button");
+    await press("Collection");
+    await ready(win,'#atelierBody [name=name]');
+    await js('const n=document.querySelector("#atelierBody [name=name]"); n.value="Tidal notebook";n.dispatchEvent(new Event("input"));selectTab("minimall");');
+    await js('document.querySelector("[data-mall=atelier]").click()');await ready(win,".atelier-card");
+    await press("Studio");await ready(win,".atelier-studio button");
+    await js('const b=Array.from(document.querySelectorAll(".atelier-studio button")).find(b=>b.textContent.includes("Collection"));b.click()');
+    await ready(win,'#atelierBody [name=name]');
+    assert.equal(await js('document.querySelector("#atelierBody [name=name]").value'),"Tidal notebook");
+  }
   console.log("Gallery and detail via miniMall passed at five sizes in both themes.");
   win.destroy();
 }
