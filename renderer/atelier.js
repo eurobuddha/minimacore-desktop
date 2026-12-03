@@ -80,6 +80,11 @@ const AtelierGallery = (() => {
     }
     const caption = row.phase ? phaseLabel(row.phase) + " · " + String(row.size || 0) : [row.ticker,row.balance].filter(Boolean).join(" · ");
     cover.append(element("span", "atelier-caption", caption));
+    if (row.tokenid && row.webvalidate) {
+      const validation=element("span","atelier-verification");
+      validation.innerHTML=tokIconHtml(row.tokenid,{name:{webvalidate:row.webvalidate}},false);
+      cover.append(validation);
+    }
     cover.onclick = () => inspect(row);
     if (row.kind === "Token") {
       cover.classList.add("atelier-token-row");
@@ -232,7 +237,7 @@ const AtelierGallery = (() => {
     const lots = owned.concat(seen.map(c => ({...c,token:metadataToken})))
       .sort((a,b) => Number(a.edition || Infinity) - Number(b.edition || Infinity));
     const current = lots.find(c => c.coinid === plate?.coinid) || lots[0];
-    host.append(button(t("Gallery"), back, "atelier-back"));
+    host.append(button(t("Gallery"), back, "atelier-back"),button(t("Refresh"),()=>inspect(row),"atelier-back"));
     const split = element("div","atelier-split"), wall = element("section","atelier-wall"), inspector = element("section","atelier-inspector");
     const hero=button(t("View artwork"),()=>viewer(row,lots,Math.max(0,lots.indexOf(current))),"atelier-hero");
     hero.setAttribute("aria-label",t("View artwork")); hero.replaceChildren(artwork(row.icon,row.tokenid || String(row.id),current));
@@ -259,7 +264,11 @@ const AtelierGallery = (() => {
     }
     if (survey?.partial) wall.append(element("p","",t("Some editions could not be checked.")));
     inspector.append(element("h2","",row.name));
-    if (row.id) inspector.append(element("p","atelier-caption",t("Editions")+ " · "+row.size+" / "+t("Mine")+" · "+owned.length));
+    if (row.id) {
+      const summary=[t("Editions")+" · "+row.size,t("Mine")+" · "+owned.length,t(row.mode==="url"?"URL-hosted":"Embedded")];
+      if(current?.edition)summary.unshift(t("Lot")+" "+String(current.edition).padStart(3,"0"));
+      inspector.append(element("p","atelier-caption",summary.join(" / ")));
+    }
     if (row.description) inspector.append(element("p","",row.description));
     if (row.phase) {
       const rail = element("ol","atelier-rail");
@@ -387,17 +396,24 @@ const AtelierGallery = (() => {
   }
   function manage(host) {
     const controls=element("section","atelier-settings");
-    controls.append(element("h2","",t("Manage")));
+    controls.append(element("h2","",t("Wallet")));
     controls.append(button(t("Scan wallet"),scanWallet));
     if (window.AtelierHosts) controls.append(button(t("Manage destinations"),()=>{
       section="hosting"; host.replaceChildren();
       child=window.AtelierHosts.open(host,{app:"atelier",walletId:snapshot.walletId,onClose:()=>{section="manage";draw();}});
     }));
-    controls.append(button(t("Engine log"),()=>showLog(false)));
+    const engine=element("section","atelier-settings");engine.append(element("h2","",t("Mint engine")));
+    for (const row of mintState?.collections || []) {
+      if (!["DONE","BURIED"].includes(row.phase)) engine.append(button(row.name+" · "+phaseLabel(row.phase),()=>{
+        const found=snapshot.collections.find(c=>c.id===row.id);if(found){section="gallery";inspect(found);}
+      }));
+    }
+    engine.append(button(t("Engine log"),()=>showLog(false)));
+    const grid=element("div","atelier-manage-grid");grid.append(controls,engine);
     const version=element("p","atelier-caption");
     controls.append(version);
     api.appVersion().then(v=>{if(typeof v==="string" && version.isConnected)version.textContent="Pandamonium Desktop "+v;}).catch(()=>{});
-    host.append(controls);
+    host.append(grid);
   }
   async function open() {
     if (["dispatch","studio","hosting"].includes(section)) return;

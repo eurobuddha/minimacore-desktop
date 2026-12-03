@@ -402,8 +402,18 @@ const AtelierStudio=(()=>{
         await refresh();msg.textContent=r.job?I18N.t("Mint job {n} queued",{n:r.job}):I18N.t("Mint submitted");
         if(notes.length)msg.textContent+=" · "+I18N.t(notes.includes("drop")?"Icon removed to fit":"Icon resized to fit");
       }));
+      record.lastElementChild.dataset.reviewMint="true";
     }
-    c.keys=e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="s"){e.preventDefault();if(c.kind){changed();c.flush().catch(()=>{});}}};
+    c.keys=e=>{
+      if (!(e.metaKey||e.ctrlKey) || e.repeat || document.querySelector("dialog[open],#confirmOv")) return;
+      if (e.key.toLowerCase()==="s" && c.kind) {
+        e.preventDefault();changed();c.flush().catch(error=>{msg.textContent=error.message;});
+      }
+      if (e.key==="Enter") {
+        const review=view.querySelector("[data-review-mint]");
+        if(review && !review.disabled){e.preventDefault();review.click();}
+      }
+    };
     c.pagehide=()=>c.flush().catch(()=>{});view.addEventListener("keydown",c.keys);window.addEventListener("pagehide",c.pagehide);
     try{await refresh();if(!c.closed && model.lanes.includes(options.lane))editor(options.lane);}
     catch(e){view.replaceChildren(node("p",e.message),btn("Back",options.onClose));}

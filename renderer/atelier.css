@@ -51,3 +51,10 @@
 .atelier-viewer>.atelier-art{height:min(75vh,850px);aspect-ratio:auto}
 .atelier-viewer::backdrop{background:#000c}
 @media(max-width:700px){.atelier-viewer[open]{grid-template-columns:1fr}.atelier-viewer>.atelier-art{height:40vh}}
+
+.atelier-card{position:relative}
+.atelier-verification{position:absolute;top:8px;right:8px}.atelier-verification img{display:none}
+.atelier-verification .tok-wrap{width:20px;height:20px;background:transparent}
+.atelier-manage-grid{display:grid;align-items:start;gap:24px}
+@container(min-width:820px){.atelier-manage-grid{grid-template-columns:1fr 1fr}}
+.atelier-viewer .atelier-id{min-width:0}.atelier-viewer .atelier-inspector{overflow:auto;max-height:75vh}

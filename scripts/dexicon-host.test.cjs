@@ -1115,7 +1115,7 @@ test("the app wiring: started and stopped with the node, reset by the MAIN proce
   const hook = main.slice(main.indexOf("node.onWalletReplaced = async () => {"), main.indexOf("// Restore from a backup FILE"));
   for (const call of ["mail.invalidateIdentity()", "pandapools.invalidate()", "atomix.invalidate()", "dexicon.invalidate({ hold: true })"]) assert.ok(hook.includes(call), "the main-process reset: " + call);
   assert.ok(!/api\.\w*Invalidate\(/.test(app), "the renderer's chain only clears the screen");
-  assert.ok(main.includes("dexicon: await dexWork().catch(() => null), skipDexicon });"), "a failed read is null, which refuses");
+  assert.ok(/dexicon: await dexWork\(\)\.catch\(\(\) => null\),[^}]*\bskipDexicon \}\);/.test(main), "a failed read is null, which refuses");
   assert.ok(/try \{ dexicon\.flush\(\); \} catch \(err\) \{\}/.test(main));
   for (const f of ["dxStatus", "dxBook", "dxMine", "dxCommand", "inFlight", "onDexicon"]) assert.ok(pre.includes("  " + f + ": "), "preload: " + f);
   const host = fs.readFileSync(path.join(M.root, "main/dexicon.js"), "utf8");
