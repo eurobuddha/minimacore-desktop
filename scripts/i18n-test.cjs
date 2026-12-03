@@ -214,6 +214,8 @@ test("main/lang.js: a broken catalog is skipped and the app runs in English", ()
 test("no code decides by matching text that is translated (regex, ===, includes, startsWith…), except the listed cases", () => {
   for (const c of OTHERS) require("../renderer/i18n/" + c + ".js");
   const ALLOW = {
+    "main/nftjobs.js Not found": "the bundled node's txndelete protocol response, checked before releasing the wallet journal",
+    "main/nftjobs.js not found": "the legacy node's txndelete error response",
     "renderer/apps-act.js International": "a delivery label as stored and sent (a wire value), compared before it is translated for the screen",
     "renderer/app.js BAD_TOTAL": "a miniMall order state as stored (a wire value), compared before it is translated for the screen",
     "main/shop-store.js WRONG_TOKEN": "the order state as stored (a wire value), compared in main; never translated there",

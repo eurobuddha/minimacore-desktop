@@ -6885,3 +6885,103 @@
 });
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", { "EASIEST": "最简单" });
+
+// 0.20.43: NFTwallet freeze (the shared mint engine) and the mint screen's Recover / choose-a-token actions
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}": "NFTwallet 仍在铸造或发送 NFT。待其完成后即可冻结。\n\n{list}",
+  "NFTwallet could not be asked about its mints and transfers": "无法向 NFTwallet 查询其铸造和转移情况",
+  "{n} collection mints are under way": {
+    "other": "{n} 个收藏集正在铸造中"
+  },
+  "{n} NFT transfers sent in the last hour are not confirmed yet": {
+    "other": "过去一小时内发送的 {n} 笔 NFT 转移尚未确认"
+  },
+  "{n} distributions are under way": {
+    "other": "{n} 项分发正在进行中"
+  },
+  "Use this token": "使用此代币",
+  "Recover mint": "恢复铸造"
+}, { review: [
+  "NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}",
+  "NFTwallet could not be asked about its mints and transfers",
+  "{n} collection mints are under way",
+  "{n} NFT transfers sent in the last hour are not confirmed yet",
+  "{n} distributions are under way",
+  "Use this token",
+  "Recover mint"
+] });
+// 0.20.43 audit: StateNFT pieces held while a mint is under way or NFTwallet is frozen
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "A transfer of edition #{idx} is still being confirmed. Send again once it has settled.": "第 #{idx} 版的转移仍在确认中。待其完成后再发送。",
+  "A transfer of a piece of this collection is still being confirmed. Send again once it has settled.": "此收藏集中一件作品的转移仍在确认中。待其完成后再发送。",
+  "NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.": "NFTwallet 已冻结：在“应用”标签页解冻之前，StateNFT 收藏集的任何 NFT 都不会离开钱包。未发送任何内容。",
+  "This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent.": "此收藏集仍在铸造中：铸造完成之前，其任何版本都不能离开钱包。未发送任何内容。"
+}, { review: [
+  "A transfer of edition #{idx} is still being confirmed. Send again once it has settled.",
+  "A transfer of a piece of this collection is still being confirmed. Send again once it has settled.",
+  "NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.",
+  "This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent."
+] });
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "a transfer of edition #{idx} is still being confirmed: send again once it has settled": "第 #{idx} 版的转移仍在确认中：待其完成后再发送",
+  "a transfer of a piece of this collection is still being confirmed: send again once it has settled": "此收藏集中一件作品的转移仍在确认中：待其完成后再发送"
+}, { review: [
+  "a transfer of edition #{idx} is still being confirmed: send again once it has settled",
+  "a transfer of a piece of this collection is still being confirmed: send again once it has settled"
+] });
+// 0.20.43 re-audit: "Release edition #k" for a reservation whose coin left the wallet
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Release edition #{k}": "释放第 #{k} 版",
+  "Release": "释放",
+  "Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate.": "第 #{k} 版被预留在一枚已离开此钱包的币上。只有在你确定该币从未以 #{k} 封印时才释放它，例如它是作为未盖印的单位从钱包发出的。如果它已被封印，再次铸造 #{k} 会产生永久的重复。"
+}, { review: [
+  "Release edition #{k}",
+  "Release",
+  "Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate."
+] });
+// 0.20.43 live run (finding C) and its audit: a create the network did not accept; Mint again kills it by consensus first
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The network did not accept this collection's creation: nothing was minted. Its coins were never spent.": "网络没有接受此收藏系列的创建：没有铸造任何内容。它的币从未被花费。",
+  "Mint again": "再次铸造",
+  "The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted.": "第一次创建已无法再被挖出（它要花费的一枚币已在链上被花费）：没有铸造任何内容。",
+  "The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.": "正在使第一次创建无法被挖出：其交易获得 {n} 个确认后，请再按一次“再次铸造”。",
+  "The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.": "第一次创建已无法再被挖出：它要花费的一枚币已在链上被花费了 {n} 个区块。“再次铸造”会为此任务发送一次新的创建。如果钱包中有来自第一次创建的代币，“再次铸造”会被拒绝，由“恢复铸造”接管它。",
+  "Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.": "“再次铸造”会先让第一次创建无法被挖出：它在一笔单独的交易中把第一次创建的币 {coin} 发回你自己的地址 {address}。此步骤不会铸造任何内容。该交易获得 {n} 个确认、且没有出现来自第一次创建的代币之后，请再按一次“再次铸造”：它会为此任务发送一次新的创建。",
+  "A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.": "钱包中有一个可能来自第一次创建的代币，因此不会再次铸造。请在下方使用它，或使用“恢复铸造”。",
+  "NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.": "NFTwallet 已冻结：在“应用”标签页解冻之前，不会从它发送任何内容。未发送任何内容。",
+  "The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes).": "节点没有回应：花费币 {coin} 的交易可能已经发出。“再次铸造”会等待它确认或失效（30 分钟）。"
+}, { review: [
+  "The network did not accept this collection's creation: nothing was minted. Its coins were never spent.",
+  "Mint again",
+  "The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted.",
+  "The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.",
+  "The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.",
+  "Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.",
+  "A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.",
+  "NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.",
+  "The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes)."
+] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Outcome unknown": "结果未知",
+  "Review pending mint": "查看待确认的铸造",
+  "Clear record": "清除记录",
+  "Clear the pending record for {name}? The original mint could still confirm. Minting again could create a duplicate.": "清除 {name} 的待确认记录？原来的铸造仍有可能确认，再次铸造可能产生重复代币。",
+  "The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.": "铸造结果仍未确定。经过 20 个区块后，你可以在铸造记录中查看并清除这条记录。",
+  "A matching token is in this wallet. Check its token ID before minting again: {token}": "钱包中已有匹配的代币。再次铸造前请核对其代币 ID：{token}",
+  "This mint is no longer pending.": "这条铸造记录已不再等待确认。",
+  "Could not read the wallet's tokens. Nothing was minted again.": "无法读取钱包中的代币。未再次铸造。",
+  "Could not read the chain tip. Nothing was minted again.": "无法读取当前区块高度。未再次铸造。",
+  "Could not verify the reserved coin. The edition is still reserved.": "无法核实预留的币。该版次仍保持预留。"
+}, { review: [
+  "Outcome unknown",
+  "Review pending mint",
+  "Clear record",
+  "Clear the pending record for {name}? The original mint could still confirm. Minting again could create a duplicate.",
+  "The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.",
+  "A matching token is in this wallet. Check its token ID before minting again: {token}",
+  "This mint is no longer pending.",
+  "Could not read the wallet's tokens. Nothing was minted again.",
+  "Could not read the chain tip. Nothing was minted again.",
+  "Could not verify the reserved coin. The edition is still reserved."
+] });

@@ -8,6 +8,8 @@
  *                           chat      the message drain and the file transfers' loop
  *                           futurecash  its pass on every block (collect, sweep), refused while a collect or a sweep is under
  *                                     way or that cannot be read (main/futurecash.js activeWork): engines.futurecash.blockers
+ *                           nftwallet  the shared StateNFT mint engine's tick (NFTwallet, later Atelier), refused while a mint,
+ *                                     a transfer or a distribution is under way or cannot be read (main/nftjobs.js activeWork)
  *                           dexicon   the three trading engines (AtomiX, PandaPools, the Exchange), by the same hold
  *                                     a wallet replacement uses: nothing is published, answered, scanned or signed
  *                           ethwallet, explorer, entropy, keyuses, faucet, webwallet   nothing: they do no work while closed (the switch only
@@ -133,9 +135,9 @@ function create(o) {
           catch (err) { why = [err === LATE ? "what is in flight could not be read in time" : "what is in flight could not be read"]; }
           if (why.length) { if (gated) thaw(id); throw new Error("Dexicon is still watching funds in flight. It can be frozen once they settle.\n\n" + plural(why)); }
         }
-        if (e && e.blockers) {                      // an app that moves money by itself (Future Cash Next): refused while it has something to finish, or cannot say
+        if (e && e.blockers) {                      // an app that moves money by itself (Future Cash Next, NFTwallet's mint engine): refused while it has something to finish, or cannot say
           let why; try { why = await timed(e.blockers(), o.readMs || READ_MS); } catch (err) { why = [err === LATE ? "what is in flight could not be read in time" : "what is in flight could not be read"]; }
-          if (why.length) throw new Error("Future Cash Next is still moving funds. It can be frozen once they settle.\n\n" + plural(why));
+          if (why.length) throw new Error((INFLIGHT[id] || INFLIGHT.futurecash) + "\n\n" + plural(why));
         }
         frozen.add(id); o.save(list());             // recorded first: a crash while stopping leaves it frozen, never half running
         try { if (e && e.stop) await e.stop(); }
@@ -158,6 +160,23 @@ function create(o) {
   return { isFrozen, list, start, set, applyAtStartup, nodeStopped, settle };
 }
 
+/** What each app with blockers says when it is refused (renderer/mainsaid.js FREEZE_FC_INFLIGHT, FREEZE_NFT_INFLIGHT). */
+const INFLIGHT = {
+  futurecash: "Future Cash Next is still moving funds. It can be frozen once they settle.",
+  nftwallet: "NFTwallet is still minting or sending NFTs. It can be frozen once they settle."
+};
+
+/** Why NFTwallet may not be frozen now (main/nftjobs.js activeWork, decision 9 of docs/ATELIER-SALON-PORT.md): the shared
+ *  mint engine runs only while NFTwallet is not frozen, so a mint, a transfer or a distribution under way keeps it. Pure. */
+function nftwalletBlockers(w) {
+  if (w == null) return ["NFTwallet could not be asked about its mints and transfers"];
+  const out = [], n = (k, one, many) => (k === 1 ? "1 " + one : k + " " + many);
+  if (w.mints) out.push(n(w.mints, "collection mint is under way", "collection mints are under way"));
+  if (w.sends) out.push(n(w.sends, "NFT transfer sent in the last hour is not confirmed yet", "NFT transfers sent in the last hour are not confirmed yet"));
+  if (w.distributions) out.push(n(w.distributions, "distribution is under way", "distributions are under way"));
+  return out;
+}
+
 /** Why Future Cash Next may not be frozen now (main/futurecash.js activeWork): [] = nothing under way. Pure. */
 function futurecashBlockers(w) {
   if (w == null) return ["Future Cash Next could not be asked about its collects and sweeps"];
@@ -169,4 +188,4 @@ function futurecashBlockers(w) {
   return out;
 }
 
-module.exports = { create, dexiconBlockers, futurecashBlockers, clean, FREEZABLE, NEVER };
+module.exports = { create, dexiconBlockers, futurecashBlockers, nftwalletBlockers, clean, FREEZABLE, NEVER };

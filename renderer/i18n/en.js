@@ -55,6 +55,18 @@
     "one": "{n} sweep is under way",
     "other": "{n} sweeps are under way"
   },
+  "{n} collection mints are under way": {
+    "one": "{n} collection mint is under way",
+    "other": "{n} collection mints are under way"
+  },
+  "{n} NFT transfers sent in the last hour are not confirmed yet": {
+    "one": "{n} NFT transfer sent in the last hour is not confirmed yet",
+    "other": "{n} NFT transfers sent in the last hour are not confirmed yet"
+  },
+  "{n} distributions are under way": {
+    "one": "{n} distribution is under way",
+    "other": "{n} distributions are under way"
+  },
   "{n} Future Cash Next collects or sweeps are still under way, which only this wallet's keys can finish: {ids}": {
     "one": "{n} Future Cash Next collect or sweep is still under way, which only this wallet's keys can finish: {ids}",
     "other": "{n} Future Cash Next collects or sweeps are still under way, which only this wallet's keys can finish: {ids}"

@@ -6898,3 +6898,112 @@
 });
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", { "EASIEST": "ПРОЩЕ ВСЕГО" });
+
+// 0.20.43: NFTwallet freeze (the shared mint engine) and the mint screen's Recover / choose-a-token actions
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}": "NFTwallet ещё выпускает или отправляет NFT. Его можно заморозить, когда они будут завершены.\n\n{list}",
+  "NFTwallet could not be asked about its mints and transfers": "Не удалось запросить у NFTwallet его выпуски и переводы",
+  "{n} collection mints are under way": {
+    "one": "{n} выпуск коллекции ещё идёт",
+    "few": "{n} выпуска коллекций ещё идут",
+    "many": "{n} выпусков коллекций ещё идут",
+    "other": "{n} выпуска коллекций ещё идут"
+  },
+  "{n} NFT transfers sent in the last hour are not confirmed yet": {
+    "one": "{n} перевод NFT, отправленный за последний час, ещё не подтверждён",
+    "few": "{n} перевода NFT, отправленные за последний час, ещё не подтверждены",
+    "many": "{n} переводов NFT, отправленных за последний час, ещё не подтверждены",
+    "other": "{n} перевода NFT, отправленные за последний час, ещё не подтверждены"
+  },
+  "{n} distributions are under way": {
+    "one": "{n} рассылка ещё идёт",
+    "few": "{n} рассылки ещё идут",
+    "many": "{n} рассылок ещё идут",
+    "other": "{n} рассылки ещё идут"
+  },
+  "Use this token": "Использовать этот токен",
+  "Recover mint": "Восстановить выпуск"
+}, { review: [
+  "NFTwallet is still minting or sending NFTs. It can be frozen once they settle.\n\n{list}",
+  "NFTwallet could not be asked about its mints and transfers",
+  "{n} collection mints are under way",
+  "{n} NFT transfers sent in the last hour are not confirmed yet",
+  "{n} distributions are under way",
+  "Use this token",
+  "Recover mint"
+] });
+// 0.20.43 audit: StateNFT pieces held while a mint is under way or NFTwallet is frozen
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "A transfer of edition #{idx} is still being confirmed. Send again once it has settled.": "Перевод экземпляра #{idx} ещё подтверждается. Отправьте снова, когда он завершится.",
+  "A transfer of a piece of this collection is still being confirmed. Send again once it has settled.": "Перевод одного из экземпляров этой коллекции ещё подтверждается. Отправьте снова, когда он завершится.",
+  "NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.": "NFTwallet заморожен: ни один NFT коллекции StateNFT не покинет кошелёк, пока его не разморозят на вкладке «Приложения». Ничего не отправлено.",
+  "This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent.": "Эта коллекция ещё выпускается: ни один её экземпляр не может покинуть кошелёк до завершения выпуска. Ничего не отправлено."
+}, { review: [
+  "A transfer of edition #{idx} is still being confirmed. Send again once it has settled.",
+  "A transfer of a piece of this collection is still being confirmed. Send again once it has settled.",
+  "NFTwallet is frozen: no NFT of a StateNFT collection leaves the wallet until it is unfrozen on the Apps tab. Nothing was sent.",
+  "This collection is still being minted: none of its editions can leave the wallet until the mint is done. Nothing was sent."
+] });
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "a transfer of edition #{idx} is still being confirmed: send again once it has settled": "перевод экземпляра #{idx} ещё подтверждается: отправьте снова, когда он завершится",
+  "a transfer of a piece of this collection is still being confirmed: send again once it has settled": "перевод одного из экземпляров этой коллекции ещё подтверждается: отправьте снова, когда он завершится"
+}, { review: [
+  "a transfer of edition #{idx} is still being confirmed: send again once it has settled",
+  "a transfer of a piece of this collection is still being confirmed: send again once it has settled"
+] });
+// 0.20.43 re-audit: "Release edition #k" for a reservation whose coin left the wallet
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Release edition #{k}": "Освободить экземпляр #{k}",
+  "Release": "Освободить",
+  "Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate.": "Экземпляр #{k} был зарезервирован на монете, которая покинула этот кошелёк. Освобождайте его, только если уверены, что эта монета никогда не была запечатана номером #{k}, например потому что её отправили из кошелька как непромаркированную единицу. Если она была запечатана, повторный выпуск #{k} создаст постоянный дубликат."
+}, { review: [
+  "Release edition #{k}",
+  "Release",
+  "Edition #{k} was reserved on a coin that has left this wallet. Release it only if you are sure that coin was never sealed with #{k}, for example because it was sent from the wallet as an unstamped unit. If it was sealed, minting #{k} again makes a permanent duplicate."
+] });
+// 0.20.43 live run (finding C) and its audit: a create the network did not accept; Mint again kills it by consensus first
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "The network did not accept this collection's creation: nothing was minted. Its coins were never spent.": "Сеть не приняла создание этой коллекции: ничего не выпущено. Её монеты так и не были потрачены.",
+  "Mint again": "Выпустить снова",
+  "The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted.": "Первое создание больше не может быть добыто (монета, которую оно тратит, уже потрачена в цепочке): ничего не выпущено.",
+  "The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.": "Первое создание делается невозможным для добычи: нажмите «Выпустить снова», когда у его транзакции будет {n} подтверждения.",
+  "The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.": "Первое создание больше не может быть добыто: монета, которую оно тратит, потрачена в цепочке уже {n} блока. «Выпустить снова» отправляет одно новое создание для этого задания. Если токен от первого создания есть в этом кошельке, «Выпустить снова» будет отклонено, и его заберёт «Восстановить выпуск».",
+  "Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.": "«Выпустить снова» сначала делает первое создание невозможным для добычи: отдельной транзакцией монета первого создания {coin} отправляется обратно на ваш собственный адрес {address}. На этом шаге ничего не выпускается. Когда у этой транзакции будет {n} подтверждения и токен от первого создания так и не появится, нажмите «Выпустить снова» ещё раз: будет отправлено одно новое создание для этого задания.",
+  "A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.": "В этом кошельке есть токен, который может быть от первого создания, поэтому ничего не выпускается снова. Используйте его ниже или воспользуйтесь «Восстановить выпуск».",
+  "NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.": "NFTwallet заморожен: из него ничего не отправляется, пока его не разморозят на вкладке «Приложения». Ничего не отправлено.",
+  "The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes).": "Узел не ответил: трата монеты {coin} могла быть отправлена. «Выпустить снова» ждёт, пока она подтвердится или истечёт (30 минут)."
+}, { review: [
+  "The network did not accept this collection's creation: nothing was minted. Its coins were never spent.",
+  "Mint again",
+  "The first creation can no longer be mined (a coin it spends was spent on chain): nothing was minted.",
+  "The first creation is being made impossible to mine: press Mint again once its transaction has {n} confirmations.",
+  "The first creation can no longer be mined: a coin it spends has been spent on chain for {n} blocks. Mint again sends one new creation for this job. If a token from the first creation is in this wallet, Mint again is refused and Recover mint takes it.",
+  "Mint again first makes the first creation impossible to mine: it sends its coin {coin} back to your own address {address}, in a transaction of its own. Nothing is minted by this step. Once that transaction has {n} confirmations and no token from the first creation has appeared, press Mint again once more: it sends one new creation for this job.",
+  "A token that may be from the first creation is in this wallet, so nothing is minted again. Use it below, or use Recover mint.",
+  "NFTwallet is frozen: nothing is sent from it until it is unfrozen on the Apps tab. Nothing was sent.",
+  "The node did not answer: the spend of coin {coin} may have been sent. Mint again waits for it to confirm or lapse (30 minutes)."
+] });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Outcome unknown": "Результат неизвестен",
+  "Review pending mint": "Проверить выпуск",
+  "Clear record": "Снять блокировку",
+  "Clear the pending record for {name}? The original mint could still confirm. Minting again could create a duplicate.": "Снять блокировку выпуска «{name}»? Первый выпуск ещё может подтвердиться. Повторный выпуск может создать дубликат.",
+  "The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.": "Результат выпуска пока неизвестен. Через 20 блоков запись можно проверить и снять блокировку в истории выпуска.",
+  "A matching token is in this wallet. Check its token ID before minting again: {token}": "В кошельке есть соответствующий токен. Перед повторным выпуском проверьте его ID: {token}",
+  "This mint is no longer pending.": "Этот выпуск больше не ожидает подтверждения.",
+  "Could not read the wallet's tokens. Nothing was minted again.": "Не удалось прочитать список токенов кошелька. Повторный выпуск не выполнялся.",
+  "Could not read the chain tip. Nothing was minted again.": "Не удалось получить высоту цепочки. Повторный выпуск не выполнялся.",
+  "Could not verify the reserved coin. The edition is still reserved.": "Не удалось проверить зарезервированную монету. Экземпляр остаётся зарезервированным."
+}, { review: [
+  "Outcome unknown",
+  "Review pending mint",
+  "Clear record",
+  "Clear the pending record for {name}? The original mint could still confirm. Minting again could create a duplicate.",
+  "The mint outcome is not known yet. After 20 blocks you can review and clear it in Mint activity.",
+  "A matching token is in this wallet. Check its token ID before minting again: {token}",
+  "This mint is no longer pending.",
+  "Could not read the wallet's tokens. Nothing was minted again.",
+  "Could not read the chain tip. Nothing was minted again.",
+  "Could not verify the reserved coin. The edition is still reserved."
+] });

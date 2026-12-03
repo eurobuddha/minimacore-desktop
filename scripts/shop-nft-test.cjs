@@ -11,7 +11,16 @@ require("../renderer/i18n.js");
 const Act = require("../renderer/apps-act.js"), SHOP = Act.shop;
 const store = require("../main/shop-store");
 store.setLog(() => {});
-const standIn = (rel, exports) => { const p = require.resolve(path.join(__dirname, "..", rel)); require.cache[p] = { id: p, filename: p, loaded: true, children: [], paths: [], exports }; };
+const standIn = (rel, exports) => {
+  if (rel === "main/webwallet.js" && exports.checkedCommand && !exports.nodeReply) {
+    exports.nodeReply = async command => {
+      try { return { status: true, response: await exports.checkedCommand(command) }; }
+      catch (e) { if (e.answered) return { status: false, error: e.message }; throw e; }
+    };
+  }
+  const p = require.resolve(path.join(__dirname, "..", rel));
+  require.cache[p] = { id: p, filename: p, loaded: true, children: [], paths: [], exports };
+};
 const ME = "0x" + "11".repeat(32), BUYER = "0x" + "22".repeat(32), VID = "0x" + "5A".repeat(32), VENDOR = "MxG0VENDORADDRESS0000000000000000000000000000";
 const BUYER_ADDR = "MxG0BUYERADDRESS00000000000000000000000000000";
 const NFT = "0x" + "AB".repeat(32), COL = "0x" + "CD".repeat(32), MXUSD = "0x7D39745FBD29049BE29850B55A18BF550E4D442F930F86266E34193D89042A90";
@@ -265,6 +274,26 @@ test("Inbox: automatic delivery (when on) waits for an order without a secret, a
   await deliver.deliver(old, keyOf(old)); assert.equal(sends.length, 1, "which every rule allowed");
 });
 
+// ---- the 0.20.43 audit ----
+test("audit: an edition NFTwallet holds as being sent is never called \"not in this wallet\": the true reason is given", async () => {
+  reset(); coins = [Object.assign(piece("31", 3), { pending: true })];
+  const ref = order([{ product: "Herd #3", quantity: 1, nftTokenId: COL, nftStateIdx: 3 }]);
+  await assert.rejects(deliver.deliver(ref, keyOf(ref)), /a transfer of edition #3 is still being confirmed: send again once it has settled/);
+  assert.deepEqual(transfers, []);
+});
+test("audit: while NFTwallet is frozen automatic delivery holds StateNFT pieces (tried again after) and still sends plain NFTs", async () => {
+  reset(); coins = [plain(2), piece("31", 3)]; deliver.setAuto(true);
+  let frozen = true; deliver.setDeps({ nftFrozen: () => frozen });
+  try {
+    const a = order([{ product: "Zebra", quantity: 1, nftTokenId: NFT }]), b = order([{ product: "Herd #3", quantity: 1, nftTokenId: COL, nftStateIdx: 3 }]);
+    await deliver.sweep();
+    assert.equal(sends.length, 1, "the plain NFT went"); assert.deepEqual(transfers, [], "no piece while frozen");
+    frozen = false; await deliver.sweep();
+    assert.deepEqual(transfers.map(t => t[0]), ["0x" + "31".repeat(32)], "the piece goes once NFTwallet is unfrozen");
+    assert.ok(a && b);
+  } finally { deliver.setDeps({ nftFrozen: () => false }); }
+});
+
 // ---- the 0.20.42 review (C1, R1, O1-O6) ----
 test("review C1: an order with a secret whose newest payment coin is at the tip is not sent, by automatic delivery or by Send; 3 confirmations later it is", async () => {
   reset(); coins = [plain(2)]; deliver.setAuto(true);
@@ -360,7 +389,7 @@ test("live test 1: on a quiet chain (new tips, no other activity) automatic deli
 });
 test("live test 2: a txn a stopped transfer left in the node is deleted when the node runs after a start and after a recover, once", async () => {
   const W = "0x" + "AB".repeat(32), cmds = [];
-  standIn("main/webwallet.js", { checkedCommand: async (c) => { cmds.push(c); if (c === "keys action:list") return { keys: [{ modifier: "0x00", publickey: W }] }; if (c.startsWith("txndelete")) return { deleted: true }; return {}; } });
+  standIn("main/webwallet.js", { checkedCommand: async (c) => { cmds.push(c); if (c === "keys action:list") return { keys: [{ modifier: "0x00", publickey: W }] }; if (c.startsWith("txndelete")) return "Deleted"; return {}; } });
   delete require.cache[require.resolve("../main/nftjobs")];
   const jobs = require("../main/nftjobs");
   const a = "0b0c7f10-1111-4222-8333-444455556666", b = "0b0c7f10-1111-4222-8333-777788889999";
@@ -394,7 +423,7 @@ function journalNode(W, stopAt) {
     if (c === "getaddress") return { address: H("3C") };
     if (c.startsWith("coins ")) { const all = n.coins || (n.coin ? [n.coin] : []), one = (/coinid:(0x[0-9A-Fa-f]+)/.exec(c) || [])[1]; return one ? all.filter((x) => x.coinid === one) : all; }
     if (c.startsWith("txncreate")) { n.store.add(id); return {}; }
-    if (c.startsWith("txndelete")) { n.store.delete(id); return { deleted: true }; }
+    if (c.startsWith("txndelete")) { n.store.delete(id); return "Deleted"; }
     if (c.startsWith("txncheck")) return { validtransaction: true };
     if (c.startsWith("txnlist")) return { transaction: n.tx(id) };
     if (c.startsWith("txnpost")) { if (n.postFails) { const e = n.postFails; n.postFails = null; throw e; } n.posts++; n.store.delete(id); return { txpowid: H("99") }; }
@@ -650,7 +679,10 @@ test("screens: Pays in is on a shop's first Studio screen (and its last); the St
   for (const ch of ["shopAdded", "shopAddShop", "shopRemoveAdded", "shopEnquire", "shopNftState", "shopNftSend", "shopNftNotSent", "shopNftAuto", "shopCsv"]) {
     assert.ok(preload.includes(ch + ": "), "preload " + ch); assert.ok(mainJs.includes('"mcd:' + ch + '"'), "main " + ch);
   }
-  assert.match(mainJs, /mcd:shopNftSend", \(_e, ref, key\) => \{ requireRunning\(\); if \(freeze\.isFrozen\("minimall"\) \|\| freeze\.isFrozen\("nftwallet"\)/, "no delivery with the node down or the app frozen");
+  // 0.20.43 (audit): changed on purpose. miniMall frozen stops every delivery here; an NFTwallet freeze stops StateNFT pieces only,
+  // inside main/nftwallet.js move itself (a plain NFT is shop.sendPayment, never the mint engine)
+  assert.match(mainJs, /mcd:shopNftSend", \(_e, ref, key\) => \{ requireRunning\(\); if \(freeze\.isFrozen\("minimall"\) \|\| node\.walletCheck\?\.held\)/, "no delivery with the node down or miniMall frozen");
+  assert.match(mainJs, /require\("\.\/nftwallet"\)\.setFrozenCheck\(\(\) => freeze\.isFrozen\("nftwallet"\)\)/, "an NFTwallet freeze is a barrier inside move");
 });
 
 // ---- review of d7f6c1f (0.20.42): findings 1, 2 and 3 ----

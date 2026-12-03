@@ -42,7 +42,10 @@ function compareDraft(tx,inputs,outputs,token) {
       throw Error("Unexpected transaction output.");
   }
 }
-async function post(state,persist,opts,onIntent) {
+/** One journaled spend (every payment, distribution batch and the mint engine's invalidation spend, nftjobs.invalidateCreate).
+ *  `tag` is the caller's record kind and job (never from the renderer): a payment by default. */
+async function post(state,persist,opts,onIntent,tag={}) {
+  jobs.assertNotFrozen();   // INFO-9: before its journal row
   const token=opts.tokenid;
   if(token!==ZERO && !HEX.test(token))throw Error("Invalid token id");
   const rows=await command("coins relevant:true own:true checkmempool:true coinage:3 simplestate:false tokenid:"+token);
@@ -87,7 +90,7 @@ async function post(state,persist,opts,onIntent) {
   }
   const id=randomUUID();
   // Journal first (0.20.42): "building" until the line before txnpost, as nftwallet.move.
-  const record={id,kind:"payment",time:Date.now(),status:"building",burn:fromUnits(burn),token,inputs:inputs.map(c=>c.coinid),change};
+  const record={id,kind:"payment",...tag,time:Date.now(),status:"building",burn:fromUnits(burn),token,inputs:inputs.map(c=>c.coinid),change};
   state.payments.push(record);persist();
   let posting=false;
   try {
@@ -99,16 +102,21 @@ async function post(state,persist,opts,onIntent) {
     await command("txnsign id:"+id+" publickey:auto");await command("txnbasics id:"+id);
     if((await command("txncheck id:"+id)).validtransaction!==true) throw Error("The node could not validate the payment.");
     await jobs.assertIdentity(opts.wallet);
+    jobs.assertNotFrozen();   // the last moment before txnpost: still "building", so it ends notsent
     Object.assign(record,{transactionid:draft.transactionid,status:"submitting",postedAt:Date.now(),outputs:draft.outputs.map((c,i)=>({...outputs[i],coinid:c.coinid}))});
     if(onIntent)onIntent(record);persist();
     posting=true;   // only now can the payment have gone
-    let posted;
-    try{posted=await command("txnpost id:"+id+" mine:false"+(companionBurn?" burn:"+fromUnits(companionBurn):""));}
-    catch(e){record.status="unknown";persist();throw Error("Check History and your balance before trying this payment again.");}
-    record.txpowid=posted?.txpowid;
-    record.status=HEX.test(record.txpowid)?"submitted":"unknown";persist();return record;
+    let reply;
+    try { reply = await wallet.nodeReply("txnpost id:"+id+" mine:false"+(companionBurn?" burn:"+fromUnits(companionBurn):"")); }
+    catch { /* A lost response may follow a successful post. */ }
+    if (reply?.status !== true || reply.pending || !HEX.test(reply.response?.txpowid)) {
+      record.status="unknown";persist();
+      throw Error(tag.kind==="cancel" ? "The node did not answer: the spend of coin "+record.inputs[0]+" may have been sent. Mint again waits for it to confirm or lapse (30 minutes)."
+        : "Check History and your balance before trying this payment again.");
+    }
+    record.txpowid=reply.response.txpowid;record.status="submitted";persist();return record;
   } catch(e){if(!posting){record.status="notsent";persist();}throw e;}   // a throw before txnpost (a "submitting" that could not be saved too): nothing went
-  finally {await command("txndelete id:"+id).catch(()=>{});}
+  finally {await jobs.txnGone(record, persist);}
 }
 async function pay(id,opts,confirmBurn) {
   await jobs.assertIdentity(id);
@@ -141,6 +149,7 @@ async function pay(id,opts,confirmBurn) {
   });
 }
 async function distribute(id,opts) {
+  jobs.assertNotFrozen();
   await jobs.assertIdentity(id);
   return jobs.withWallet(id,async(state,persist)=>{
     if(!Array.isArray(opts.recipients)||!opts.recipients.length||opts.recipients.length>56) throw Error("Choose 1 to 56 recipients.");
@@ -163,7 +172,7 @@ async function advance(state,persist,id) {
       // resume refuses ("A selected coin is unavailable.") and stays paused.
       if(r.status==="notsent"){j.inputs=r.inputs;j.status="paused";j.error="The last batch was not sent. Resume to send it again.";persist();continue;}
       const output=r.outputs[r.change<0?0:r.change];
-      const observed=await command("coins coinid:"+output.coinid+" coinage:3");
+      const observed=await recoveryRead("coins coinid:"+output.coinid+" coinage:3");
       const landed=r.status==="confirmed" && j.next+j.batch>=j.recipients.length;
       if(!landed && !observed.some(c=>c.coinid===output.coinid && c.address===output.address && c.tokenid===r.token && units(c)===amount(output.amount))) continue;
       r.status="confirmed";j.next+=j.batch;
@@ -179,24 +188,54 @@ async function advance(state,persist,id) {
     return;
   }
 }
-module.exports={coins,pay,distribute,advance,splitUnits,compareDraft};
+module.exports={coins,pay,distribute,advance,splitUnits,compareDraft,post};
+// A pending reply sometimes carries a response, even though the node has not completed the
+// command. Monetary recovery needs a completed chain read before advancing or freeing coins.
+async function recoveryRead(cmd) {
+  const reply = await wallet.nodeReply(cmd);
+  if (reply?.status !== true || reply.pending || reply.response == null) {
+    throw Error(String(reply?.error || "Could not read the node reply"));
+  }
+  return reply.response;
+}
 async function confirmedReceipt(record, txpows) {
   if (!HEX.test(record.transactionid)) return false;
   const match=txpows.find(pow=>pow.istransaction && pow.body?.txn?.transactionid===record.transactionid);
   if (!match || !HEX.test(match.txpowid))return false;
-  const inclusion=await command("txpow onchain:"+match.txpowid);
+  const inclusion=await recoveryRead("txpow onchain:"+match.txpowid);
   if (!inclusion?.found || !HEX.test(inclusion.blockid) || /^0x0+$/i.test(inclusion.blockid)) return false;
   const height=Number(inclusion.block),tip=Number(inclusion.tip),depth=Number(inclusion.confirmations);
   if (!Number.isSafeInteger(height) || height<=0 || !Number.isSafeInteger(tip) || depth<3 || tip-height!==depth)return false;
   record.txpowid=match.txpowid;
   return true;
 }
+/** A transfer's own coins answer for it, with no history window (an "unknown" record otherwise held its coin forever once
+ *  it fell out of the last 8 transactions): its txpow on chain with 3 confirmations, or its first output coin, 3 blocks old,
+ *  at its address with its token and amount. */
+async function confirmedByCoin(r) {
+  if (HEX.test(r.txpowid) && await confirmedReceipt(r,[{istransaction:true,txpowid:r.txpowid,body:{txn:{transactionid:r.transactionid}}}])) return true;
+  const o=Array.isArray(r.outputs) ? r.outputs[0] : null;
+  if (!o || !HEX.test(o.coinid)) return false;
+  const seen=await recoveryRead("coins coinid:"+o.coinid+" coinage:3");
+  return Array.isArray(seen) && seen.some(c=>c.coinid===o.coinid && String(c.address).toLowerCase()===String(o.address).toLowerCase() && c.tokenid===r.token && units(c)===amount(o.amount));
+}
+/** A one-coin transfer or burial that never went: half an hour on, its input is still in this wallet, unspent and not being
+ *  spent. The hold on that coin is then let go (a new transfer spends the SAME coin, so both can never land). */
+async function lapsed(r) {
+  // An unanswered ordinary payment/transfer/burial follows releaseDead's block AND time
+  // thresholds. A create-cancel pins its input by design and retains its 30-minute timeout.
+  if (r.kind !== "cancel" && !(r.status === "submitted" && ["transfer","burial"].includes(r.kind))) return false;
+  if (!Array.isArray(r.inputs) || r.inputs.length !== 1 || !HEX.test(r.inputs[0]) || !(r.time > 0) || Date.now() - r.time < 1800000) return false;
+  const here=await recoveryRead("coins relevant:true checkmempool:true coinid:"+r.inputs[0]);
+  return Array.isArray(here) && here.some(c=>c.coinid===r.inputs[0] && c.spent !== true);
+}
 async function reconcile(state,persist) {
-  const pending=state.payments.filter(r=>HEX.test(r.transactionid) && !["confirmed","notsent"].includes(r.status));
+  const pending=state.payments.filter(r=>HEX.test(r.transactionid) && ["submitting","unknown","submitted"].includes(r.status));
   if (!pending.length)return;
-  const history=await command("history relevant:true max:8");
+  let history=null;
   for(const r of pending) {
-    if(await confirmedReceipt(r,history.txpows || [])){r.status="confirmed";persist();}
+    if(await confirmedByCoin(r) || await confirmedReceipt(r,(history ||= (await recoveryRead("history relevant:true max:8")).txpows || []))){r.status="confirmed";persist();continue;}
+    if(await lapsed(r) && (r.txnDeleted || await jobs.txnGone(r))){r.status="lapsed";persist();}
   }
   await releaseDead(state,persist);
   for(const row of state.collections) {
@@ -211,9 +250,9 @@ async function reconcile(state,persist) {
  *  and every input still unspent with nothing in the mempool spending it. Then it is "notsent" and its coins are free; a new send spends
  *  them again, so at most one of the two can land. Rows with no inputs (mints) are not judged. */
 async function releaseDead(state,persist) {
-  const open=state.payments.filter(r=>["submitting","unknown"].includes(r.status) && HEX.test(r.transactionid) && Array.isArray(r.inputs) && r.inputs.length);
+  const open=state.payments.filter(r=>["payment","transfer","burial"].includes(r.kind) && ["submitting","unknown"].includes(r.status) && HEX.test(r.transactionid) && Array.isArray(r.inputs) && r.inputs.length);
   if(!open.length)return;
-  const tip=Number((await command("block"))?.block);
+  const tip=Number((await recoveryRead("block"))?.block);
   if(!Number.isSafeInteger(tip) || tip<=0)return;   // no tip: nothing is decided
   const {DEAD_BLOCKS,DEAD_MS}=require("./reserve");
   for(const r of open) {
@@ -222,7 +261,7 @@ async function releaseDead(state,persist) {
     if(tip-r.postedBlock<DEAD_BLOCKS || Date.now()-r.postedAt<DEAD_MS)continue;
     let free=true;
     for(const id of r.inputs){
-      const rows=await command("coins relevant:true checkmempool:true coinid:"+id).catch(()=>null);
+      const rows=await recoveryRead("coins relevant:true checkmempool:true coinid:"+id).catch(()=>null);
       if(!Array.isArray(rows) || !rows.some(c=>String(c.coinid).toLowerCase()===id.toLowerCase() && c.spent!==true)){free=false;break;}   // spent, being spent, or not read: still held
     }
     if(free){r.status="notsent";r.deadAt=tip;persist();}

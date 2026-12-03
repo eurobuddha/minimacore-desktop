@@ -7,6 +7,16 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.46 · NFTwallet collection minting and recovery
+
+Pandamonium Desktop now uses the same StateNFT collection engine as Atelier on Android. It signs splits and stamps with the collection creator’s key, recognises unit coins reported as `1.000000`, and records each edition’s coin before posting its stamp. Restarting Desktop or receiving a stale coin list keeps that edition on the same coin.
+
+The wallet checks the network’s transaction size limit before submitting a mint. It tracks an unanswered creation across restarts and looks for the original token. If several tokens match, the wallet shows their full IDs for review. To replace a dropped collection creation, **Mint again** first spends an original input back to the wallet and waits for confirmation. Repeat clicks on the same collection keep a single job even if the wallet picks a different signing address.
+
+Single NFTs and tokens are signed with the creator’s key. When the node leaves their outcome uncertain, the mint remains visible in Mint activity. After 20 observed blocks you can review and clear the record if the wallet shows no matching token. Clearing the record submits nothing. A new mint requires a separate action.
+
+NFTwallet also checks receipts and input coins before releasing a transfer. After a restart it cleans up interrupted custom transactions recorded by this wallet. In-progress collections hold their editions until minting finishes.
+
 ## 0.20.44 · Dexicon Basic view in Pandamonium
 
 Dexicon now has the standalone app’s Basic and Advanced switch. Basic brings Home, AtomiX, Pools, Exchange and Activity together. The app remembers your choice and keeps existing traders in Advanced on upgrade.

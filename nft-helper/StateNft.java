@@ -1,5 +1,13 @@
 package com.eurobuddha.nftwallet;
 
+/*
+ * Vendored unchanged (but for this package line) from Pandamonium Android's integrated Atelier (apks/base @
+ * 1c60c2593325f70cba5089e2ba430925d6ccca3c, integrated/atelier/src/main/java/com/eurobuddha/statenft/StateNft.java, sha256
+ * 449c2ba9226d2c57bbaf3f1a0e41cf31cc5faba909a177c146b86c63aabc71ff). Its Util, IconResolver and BurialEvidence calls go
+ * to Util.java and AndroidShims.java. The JSON it builds is serialised by Android's own org.json (nft-helper/org/json),
+ * so the metadata string is the phones' byte for byte.
+ */
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -18,16 +26,6 @@ public final class StateNft {
             "^LET s=PREVSTATE\\(0\\) IF s EQ 0 AND SIGNEDBY\\((0x[0-9A-Fa-f]+)\\) THEN RETURN TRUE ENDIF RETURN SAMESTATE\\(0 [01]\\) AND VERIFYOUT\\(@INPUT GETOUTADDR\\(@INPUT\\) @AMOUNT @TOKENID TRUE\\)$");
 
     private StateNft() {}
-
-    /**
-     * True for a coin that has been buried — it sits at the graveyard address.
-     *
-     * The node keeps returning these from {@code coins relevant:true} after a burial, because it
-     * still tracks the coin. {@code balance} does not count them, so a buried collection vanished
-     * from the Balances tab (token-driven) while the Gallery (coin-driven) went on showing every
-     * buried item as though you still held it. Filtered at ingestion so no screen has to remember.
-     */
-
 
     public static class Meta {
         public String tokenid = "";
@@ -53,6 +51,9 @@ public final class StateNft {
         public int owned = 0;
         public int minted = 0;
         public int totalSeen = 0;
+        public int buriedAt = 0;               // block of confirmed burial (grave shows 50 blocks)
+        public JSONObject itemTraits = null;   // collection metadata: {"1":[{trait_type,value}], …}
+        public JSONArray attributes = null;    // single-NFT metadata attributes array
     }
 
     public static class Item {
@@ -65,30 +66,41 @@ public final class StateNft {
     public static Meta parseMeta(String tokenid, Object tokenNode) {
         Meta m = new Meta();
         m.tokenid = tokenid == null ? "" : tokenid;
-        JSONObject root = TokenMeta.asObject(tokenNode);
-        // `tokens tokenid:` returns an ENVELOPE — {token:{name:{…},totalamount},script} — while a
-        // balance row hands us the token record directly. Unwrap so either shape parses.
-        JSONObject envelope = null;
-        JSONObject nested = root == null ? null : TokenMeta.asObject(root.opt("token"));
-        if (nested != null) {
-            envelope = root;
-            root = nested;
+        JSONObject root = Util.asObject(tokenNode);
+        if (root != null) {
+            JSONObject wrapped = Util.asObject(root.opt("token"));
+            if (wrapped != null) {
+                try {
+                    JSONObject merged = new JSONObject(wrapped.toString());
+                    JSONArray names = root.names();
+                    if (names != null) {
+                        for (int i = 0; i < names.length(); i++) {
+                            String k = names.optString(i);
+                            if (!"token".equals(k) && !merged.has(k)) merged.put(k, root.opt(k));
+                        }
+                    }
+                    root = merged;
+                } catch (Exception ignored) {
+                    root = wrapped;
+                }
+            }
         }
-        JSONObject meta = root == null ? null : TokenMeta.asObject(root.opt("name"));
+        JSONObject meta = root == null ? null : Util.asObject(root.opt("name"));
         JSONObject src = meta != null ? meta : root;
         if (src != null) {
             m.name = first(src.optString("name", ""), "Collection");
             m.description = first(src.optString("description", ""), root.optString("description", ""));
             m.mode = first(src.optString("mode", ""), root.optString("mode", ""), src.optString("base", "").isEmpty() ? "embed" : "url");
-            m.size = firstInt(src.opt("size"), root.opt("size"), root.opt("total"),
-                    root.opt("totalamount"), root.opt("amount"),
-                    envelope == null ? null : envelope.opt("total"),
-                    envelope == null ? null : envelope.opt("totalamount"));
+            m.size = firstInt(src.opt("size"), root.opt("size"), root.opt("totalamount"), root.opt("total"));
             m.base = first(src.optString("base", ""), root.optString("base", ""));
             m.ext = first(src.optString("ext", ""), root.optString("ext", ""), ".png");
-            m.icon = first(src.optString("url", ""), root.optString("url", ""), src.optString("icon", ""), root.optString("icon", ""));
+            m.icon = first(src.optString("url", ""), root.optString("url", ""),
+                    src.optString("image", ""), root.optString("image", ""),
+                    src.optString("icon", ""), root.optString("icon", ""));
             m.externalUrl = first(src.optString("external_url", ""), root.optString("external_url", ""));
             m.webvalidate = first(src.optString("webvalidate", ""), root.optString("webvalidate", ""));
+            m.itemTraits = src.optJSONObject("traits") != null ? src.optJSONObject("traits") : root.optJSONObject("traits");
+            m.attributes = src.optJSONArray("attributes") != null ? src.optJSONArray("attributes") : root.optJSONArray("attributes");
         } else if (tokenNode instanceof String) {
             m.name = (String) tokenNode;
         }
@@ -119,58 +131,6 @@ public final class StateNft {
                 + "VERIFYOUT(@INPUT GETOUTADDR(@INPUT) @AMOUNT @TOKENID TRUE)";
     }
 
-    /** Estimated on-chain token-definition weight at mint time: icon + name +
-     *  description + external URL + ~900 chars of script/JSON scaffolding.
-     *  Definitions past ~10.5K (estimated) cannot split reliably under the
-     *  64KB TxPoW cap even at unit+change — the definition is IMMUTABLE after
-     *  tokencreate, so such a mint must be refused before it exists. Shared
-     *  calibration with Atelier (measured: an 18.4KB definition failed all
-     *  splits; estimate-to-actual runs ~1.55x). */
-    /* ---- the JOINT transfer budget (ported from Atelier 4.1.10) ----
-     * A sealed transfer carries the token record TWICE and the embedded
-     * image TWICE plus a multi-KB signature, all under the 64KB TxPoW cap.
-     * And the creator signature (signtype/signedby/signature, ~8.4KB) lands
-     * in the record AFTER tokencreate — invisible to any estimate of the
-     * metadata alone. Atelier's 'Math' passed every estimator at ~10K and
-     * sealed at 18.4K, past the split bound, untransferable forever. These
-     * are the exact bounds, measured on-chain. */
-    public static final int TRANSFER_PAIR_BUDGET = 19500;  // 20000 combined CONFIRMED on-chain 2026-08-10 (21000 failed) − 500 margin
-    public static final int DEF_WRAPPER = 533;             // fullDef - len(metaJSON)
-    public static final int DEF_SPLIT_MAX = 17300;         // 3 records + sig under 64KB
-    public static final int DEF_SIGN_WEIGHT = 8400;        // signtype+signedby+signature
-
-    /** Exact record length this Meta would seal (metadata JSON + wrapper). */
-    public static int defActualLen(Meta m) {
-        return tokenMetadata(m).toString().length() + DEF_WRAPPER + DEF_SIGN_WEIGHT;  // ALWAYS signed
-    }
-
-    /** metaLen ceiling with the signature ALWAYS aboard. */
-    public static final int META_MAX = DEF_SPLIT_MAX - DEF_WRAPPER - DEF_SIGN_WEIGHT;  // 8367
-
-    /** ALWAYS SIGNED: image room the signed record leaves, or -1 when the
-     *  record alone cannot split. */
-    public static int imageBudget(int metaLen) {
-        if (metaLen > META_MAX) return -1;
-        return TRANSFER_PAIR_BUDGET - DEF_WRAPPER - DEF_SIGN_WEIGHT - metaLen;
-    }
-
-    /** Sign-or-error. The nosign branch is DELETED project-wide — never
-     *  reintroduce it: unsigned mints silently trade the creator's
-     *  provenance away. */
-    public static String jointGate(int metaLen, int maxImg) {
-        int room = imageBudget(metaLen);
-        if (room < 0) {
-            return "record " + (metaLen + DEF_WRAPPER + DEF_SIGN_WEIGHT)
-                 + "B signed cannot split under the 64KB cap (metadata " + metaLen
-                 + "B > " + META_MAX + "B) — shorter text or a hosted icon";
-        }
-        if (maxImg > room) {
-            return "largest image " + maxImg + "B exceeds the " + room
-                 + "B image budget the signed record leaves — smaller images or a lighter record";
-        }
-        return "sign";
-    }
-
     public static JSONObject tokenMetadata(Meta m) {
         JSONObject meta = new JSONObject();
         put(meta, "name", m.name);
@@ -182,87 +142,34 @@ public final class StateNft {
             put(meta, "ext", m.ext == null || m.ext.isEmpty() ? ".png" : m.ext);
         }
         if (m.icon != null && !m.icon.isEmpty()) {
-            boolean http = m.icon.startsWith("http");
-            // Token metadata rides in EVERY transaction touching the token. An oversized embedded
-            // icon pushes those transactions past the 64KB TxPoW cap — and metadata is immutable,
-            // so the collection is bricked at creation. Drop the icon rather than seal that.
-            if (http || m.icon.length() <= ImageTools.ICON_BUDGET) {
-                // The closing tag matters: IconResolver's regex requires it, and without it every
-                // embedded icon we minted fell through to an identicon.
-                put(meta, "url", http ? m.icon : "<artimage>" + m.icon + "</artimage>");
-            }
+            put(meta, "url", m.icon.startsWith("http") ? m.icon : "<artimage>" + m.icon);
         }
         if (m.externalUrl != null && !m.externalUrl.isEmpty()) put(meta, "external_url", m.externalUrl);
         return meta;
     }
 
-    /**
-     * Read a state port for INTERPRETATION (index, embedded image).
-     *
-     * Deliberately lenient about shape, because what the node returns varies: ports arrive as ints
-     * or strings, the state as an array of {port,data} or as a plain {port:data} map, and string
-     * values are sometimes quoted. Anything that MUTATES chain state uses {@link #rawStateEntries}
-     * and stays byte-exact — this leniency must never leak into what we write back.
-     */
     public static String state(JSONObject coin, int port) {
-        for (String[] e : rawStateEntries(coin)) {
-            if (e[0].equals(String.valueOf(port))) return unquote(e[1]);
+        Object rawState = coin == null ? null : coin.opt("state");
+        JSONArray st = rawState instanceof JSONArray ? (JSONArray) rawState : null;
+        if (st == null && rawState instanceof JSONObject) {
+            Object direct = ((JSONObject) rawState).opt(String.valueOf(port));
+            if (direct != null) return cleanStateData(direct);
+        }
+        if (st == null) return null;
+        for (int i = 0; i < st.length(); i++) {
+            JSONObject s = st.optJSONObject(i);
+            if (s == null) continue;
+            String p = String.valueOf(s.opt("port"));
+            if ((p.matches("^[0-9]+$") && Integer.parseInt(p) == port) || String.valueOf(port).equals(p)) {
+                return cleanStateData(s.opt("data"));
+            }
         }
         return null;
-    }
-
-    /** Surrounding double quotes are a transport artefact, not part of the value. */
-    private static String unquote(String v) {
-        if (v != null && v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"")) {
-            return v.substring(1, v.length() - 1);
-        }
-        return v;
-    }
-
-    /**
-     * Every state entry as {port, data} VERBATIM — no unquoting, no coercion. The transfer/bury
-     * replay writes these back, so they must reproduce the chain exactly. Handles both the array
-     * form and the {port:data} object form.
-     */
-    public static List<String[]> rawStateEntries(JSONObject coin) {
-        List<String[]> out = new ArrayList<>();
-        if (coin == null) return out;
-        JSONArray arr = coin.optJSONArray("state");
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject s = arr.optJSONObject(i);
-                if (s == null) continue;
-                out.add(new String[]{ String.valueOf(s.opt("port")), String.valueOf(s.opt("data")) });
-            }
-            return out;
-        }
-        JSONObject obj = coin.optJSONObject("state");
-        if (obj != null) {
-            JSONArray names = obj.names();
-            if (names != null) {
-                for (int i = 0; i < names.length(); i++) {
-                    String k = names.optString(i);
-                    out.add(new String[]{ k, String.valueOf(obj.opt(k)) });
-                }
-            }
-        }
-        return out;
     }
 
     public static String stamped(JSONObject coin) {
         String s0 = state(coin, 0);
         return s0 != null && !"0".equals(s0) ? s0 : null;
-    }
-
-    /**
-     * The coin's token amount, or "" when it isn't a plain decimal. Amounts are interpolated into
-     * commands, so a synthetic coin carrying "1 burn:9999" must not build a transaction — callers
-     * pair this with {@link #replayableState} and the id gate; an empty amount makes txncheck fail
-     * before anything is signed.
-     */
-    public static String safeAmount(JSONObject coin) {
-        String a = coin == null ? "" : coin.optString("tokenamount", "1");
-        return a.matches("^[0-9]+(\\.[0-9]+)?$") ? a : "";
     }
 
     public static boolean safeStateValue(Object v) {
@@ -271,21 +178,17 @@ public final class StateNft {
     }
 
     public static boolean replayableState(JSONObject coin) {
-        for (String[] e : rawStateEntries(coin)) {
-            if (!e[0].matches("^[0-9]+$") || !safeStateValue(e[1])) return false;
-        }
-        return true;
+        try { BurialEvidence.stateHash(coin); return true; }
+        catch (RuntimeException e) { return false; }
     }
 
     public static String imageUrl(Meta meta, int idx, JSONObject coin) {
         String embedded = state(coin, 1);
         if (embedded != null && embedded.startsWith("[") && embedded.endsWith("]")) {
-            // Sniff the payload rather than assuming: plates are WebP now, were JPEG before, and
-            // may be SVG. A hardcoded label is wrong for two of those three.
             return ImageTools.dataUri(embedded.substring(1, embedded.length() - 1));
         }
         if (meta != null && !meta.base.isEmpty()) return meta.base + idx + (meta.ext == null ? "" : meta.ext);
-        return meta == null ? "" : meta.icon;
+        return IconResolver.resolve(meta == null ? "" : meta.icon);
     }
 
     public static List<Item> items(Meta meta, JSONArray ownedCoins, JSONArray allCoins) {
@@ -322,12 +225,40 @@ public final class StateNft {
         return out;
     }
 
+    /* Build+sign steps for MintEngine.postTxn, which wraps them in
+     * txncreate -> txncheck (balanced) -> signs -> txnbasics -> txnpost. */
+    public static List<String[]> rawStateEntries(JSONObject coin) {
+        List<String[]> out = new ArrayList<>();
+        if (coin == null) return out;
+        JSONArray arr = coin.optJSONArray("state");
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject s = arr.optJSONObject(i);
+                if (s == null) continue;
+                out.add(new String[]{ String.valueOf(s.opt("port")), String.valueOf(s.opt("data")) });
+            }
+            return out;
+        }
+        JSONObject obj = coin.optJSONObject("state");
+        if (obj != null) {
+            JSONArray names = obj.names();
+            if (names != null) {
+                for (int i = 0; i < names.length(); i++) {
+                    String k = names.optString(i);
+                    out.add(new String[]{ k, String.valueOf(obj.opt(k)) });
+                }
+            }
+        }
+        return out;
+    }
+
+    public static String safeAmount(JSONObject coin) {
+        String a = coin == null ? "" : coin.optString("tokenamount", "1");
+        return a.matches("^[0-9]+(\\.[0-9]+)?$") ? a : "";
+    }
+
     public static List<String> transferCommands(String txn, String tokenid, JSONObject coin, String to) {
         List<String> cmds = new ArrayList<>();
-        // Pre-delete: the txn id is deterministic per coin, so a previous abnormal exit would
-        // otherwise leave a stale txn and fail txncreate on the next attempt.
-        cmds.add("txndelete id:" + txn);
-        cmds.add("txncreate id:" + txn);
         cmds.add("txninput id:" + txn + " coinid:" + coin.optString("coinid"));
         // The unit's real amount — hardcoding 1 builds an unbalanced txn on any coin holding more,
         // which posts "fine" and is silently rejected on-chain.
@@ -336,18 +267,12 @@ public final class StateNft {
         for (String[] e : rawStateEntries(coin)) {
             cmds.add("txnstate id:" + txn + " port:" + e[0] + " value:" + e[1]);
         }
-        // Balance check BEFORE signing — an unbalanced txn posts "fine" and is rejected on-chain.
-        cmds.add("txncheck id:" + txn);
         cmds.add("txnsign id:" + txn + " publickey:auto");
-        cmds.add("txnbasics id:" + txn);
-        cmds.add("txnpost id:" + txn);
         return cmds;
     }
 
     public static List<String> buryCommands(String txn, String tokenid, String creatorPk, JSONObject coin, boolean preserve) {
         List<String> cmds = new ArrayList<>();
-        cmds.add("txndelete id:" + txn);
-        cmds.add("txncreate id:" + txn);
         cmds.add("txninput id:" + txn + " coinid:" + coin.optString("coinid"));
         cmds.add("txnoutput id:" + txn + " amount:" + safeAmount(coin)
                 + " address:" + GRAVEYARD + " tokenid:" + tokenid + " storestate:" + (preserve ? "true" : "false"));
@@ -356,14 +281,84 @@ public final class StateNft {
                 cmds.add("txnstate id:" + txn + " port:" + e[0] + " value:" + e[1]);
             }
         }
-        cmds.add("txncheck id:" + txn);
         cmds.add("txnsign id:" + txn + " publickey:auto");
         if (!creatorPk.isEmpty() && (!preserve || stamped(coin) == null)) {
             cmds.add("txnsign id:" + txn + " publickey:" + creatorPk);
         }
-        cmds.add("txnbasics id:" + txn);
-        cmds.add("txnpost id:" + txn);
         return cmds;
+    }
+
+    /** Wallet-standard single-NFT metadata (NFTwallet-compatible), with an
+     *  OpenSea-style attributes array when traits are supplied. */
+    public static JSONObject nftMetadata(String name, String desc, String url, String owner,
+                                         String externalUrl, String webvalidate, JSONArray attributes) {
+        JSONObject meta = new JSONObject();
+        put(meta, "name", name);
+        put(meta, "description", desc == null ? "" : desc);
+        put(meta, "url", url);
+        if (owner != null && !owner.isEmpty()) put(meta, "owner", owner);
+        if (externalUrl != null && !externalUrl.isEmpty()) put(meta, "external_url", externalUrl);
+        if (webvalidate != null && !webvalidate.isEmpty()) put(meta, "webvalidate", webvalidate);
+        if (attributes != null && attributes.length() > 0) put(meta, "attributes", attributes);
+        put(meta, "nft", "true");
+        return meta;
+    }
+
+    public static String nftCreateCommand(String name, String desc, String url, String owner,
+                                          String externalUrl, String webvalidate, JSONArray attributes,
+                                          int editions, String signPk) {
+        JSONObject meta = nftMetadata(name, desc, url, owner, externalUrl, webvalidate, attributes);
+        String cmd = "tokencreate name:" + meta + " amount:" + editions + " decimals:0";
+        if (webvalidate != null && !webvalidate.isEmpty()) cmd += " webvalidate:" + webvalidate;
+        if (signPk != null && !signPk.isEmpty()) cmd += " signtoken:" + signPk;
+        return cmd;
+    }
+
+    public static JSONArray traitsToAttributes(java.util.List<String[]> traits) {
+        JSONArray arr = new JSONArray();
+        if (traits == null) return arr;
+        for (String[] t : traits) {
+            if (t == null || t.length < 2 || t[0].trim().isEmpty() || t[1].trim().isEmpty()) continue;
+            JSONObject a = new JSONObject();
+            put(a, "trait_type", t[0].trim());
+            put(a, "value", t[1].trim());
+            arr.put(a);
+        }
+        return arr;
+    }
+
+    /** Keys a custom token pair must never overwrite (matches NFTwallet). */
+    public static final java.util.Set<String> RESERVED_KEYS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "name", "url", "description", "ticker", "webvalidate", "external_url", "owner", "nft", "icon", "attributes"));
+
+    public static JSONObject tokenMeta(String name, String desc, String ticker, String url,
+                                       java.util.List<String[]> pairs) {
+        JSONObject meta = new JSONObject();
+        put(meta, "name", name);
+        if (desc != null && !desc.isEmpty()) put(meta, "description", desc);
+        if (ticker != null && !ticker.isEmpty()) put(meta, "ticker", ticker);
+        if (url != null && !url.isEmpty()) put(meta, "url", url);
+        if (pairs != null) {
+            for (String[] p : pairs) {
+                if (p == null || p.length < 2) continue;
+                String k = p[0].trim(), v = p[1].trim();
+                if (k.isEmpty() || v.isEmpty() || RESERVED_KEYS.contains(k.toLowerCase())) continue;
+                put(meta, k, v);
+            }
+        }
+        return meta;
+    }
+
+    /** Fungible token mint. */
+    public static String tokenCreateCommand(String name, String desc, String ticker, String url,
+                                            long supply, int decimals) {
+        return tokenCreateCommand(name, desc, ticker, url, supply, decimals, null);
+    }
+
+    public static String tokenCreateCommand(String name, String desc, String ticker, String url,
+                                            long supply, int decimals, java.util.List<String[]> pairs) {
+        return "tokencreate name:" + tokenMeta(name, desc, ticker, url, pairs)
+                + " amount:" + supply + " decimals:" + decimals;
     }
 
     private static String first(String... vals) {
@@ -377,6 +372,7 @@ public final class StateNft {
             if (v instanceof Number) return ((Number) v).intValue();
             try {
                 String s = String.valueOf(v).trim();
+                if (s.endsWith(".0")) s = s.substring(0, s.length() - 2);
                 if (!s.isEmpty()) return Integer.parseInt(s);
             } catch (Exception ignored) {}
         }
@@ -385,5 +381,14 @@ public final class StateNft {
 
     private static void put(JSONObject o, String k, Object v) {
         try { o.put(k, v); } catch (Exception ignored) {}
+    }
+
+    private static String cleanStateData(Object v) {
+        if (v == null) return null;
+        String s = String.valueOf(v).trim();
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+            s = s.substring(1, s.length() - 1);
+        }
+        return s;
     }
 }
