@@ -72,11 +72,13 @@ function file(id) { if (!HEX.test(id)) throw Error("Invalid wallet identity"); r
 function parse(s) {
   const state = JSON.parse(s);
   if (!Array.isArray(state.collections) || !state.pending || !Array.isArray(state.payments) || !Array.isArray(state.distributions)) throw Error("Could not read NFTwallet jobs.");
+  if (state.airdrops === undefined) state.airdrops=[];
+  if (!Array.isArray(state.airdrops)) throw Error("Could not read Atelier airdrop jobs.");
   state.creates = state.creates || {};   // the collection create journal (the phone's "create:<id>"), since 0.20.43
   return state;
 }
 function read(id) {
-  let s; try { s = fs.readFileSync(file(id),"utf8"); } catch (e) { if(e.code === "ENOENT") return {collections:[],pending:{},payments:[],distributions:[],creates:{}}; throw e; }
+  let s; try { s = fs.readFileSync(file(id),"utf8"); } catch (e) { if(e.code === "ENOENT") return {collections:[],pending:{},payments:[],distributions:[],creates:{},airdrops:[]}; throw e; }
   return parse(s);
 }
 function save(id, state) {
@@ -581,6 +583,7 @@ async function tick() {
     await withWallet(null,async(state,persist,id)=>{
       await require("./nftcoins").reconcile(state,persist);
       await require("./nftcoins").advance(state,persist,id);
+      await require("./atelier-airdrop").advance(state,persist,id);
       if (supersedeSpends(state)) persist();
       if (state.collections.some(row=>!row.stuck && !PARKED.includes(row.phase))) {
         const block=await checkedCommand("block"), stamp=id+":"+block.block;
@@ -609,6 +612,7 @@ async function activeWork() {
       const dead=(r)=>r.phase==="CREATE" && !r.tokenid && Number(r.postedat)>0 && r.error && !(r.creatematches||[]).length && Number(s.tip)-Number(r.postedat)>=DEAD_CREATE;
       out.mints+=s.collections.filter(r=>r.phase==="BURY" || (!r.stuck && !PARKED.includes(r.phase) && r.phase!=="NEEDIMAGES" && !dead(r))).length;
       out.sends+=s.payments.filter(p=>["transfer","burial","payment","cancel"].includes(p.kind) && ["building","submitting","unknown","submitted"].includes(p.status) && now-Number(p.time||0)<3600000).length;
+      out.distributions+=s.airdrops.filter(j=>!require("./atelier-airdrop").valid(j,s) || j.entries.some(e=>(["PENDING","POSTING","POSTED"].includes(e.status) || (e.status==="UNKNOWN" && e.checks<20)))).length;
       out.distributions+=s.distributions.filter(j=>["ready","waiting"].includes(j.status)).length;
     }
     return out;
@@ -619,7 +623,7 @@ module.exports={status,mint,tick,withWallet,identity,assertIdentity,recover,clea
   _setWorkerTimeout:(ms)=>{ workerTimeout=ms; }};
 // Only custom spends made by NFTwallet have a node transaction to delete. Legacy Token/NFT mint
 // rows also have UUIDs, but tokencreate never made a custom transaction for them.
-const SPEND_KINDS = new Set(["transfer", "burial", "payment", "cancel"]);
+const SPEND_KINDS = new Set(["transfer", "burial", "payment", "cancel", "airdrop"]);
 const UNFINISHED = new Set(["building", "submitting", "unknown", "lapsed"]);
 const FINISHED = new Set(["submitted", "confirmed", "notsent", "superseded"]);
 const TXN_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

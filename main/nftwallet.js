@@ -84,7 +84,7 @@ async function list() {
     const collection = !!engineStateNftPk(c.token.script);
     return { wallet:id, coinid:c.coinid, tokenid:c.tokenid, address:c.miniaddress, token:c.token,
       age:Number(c.age), amount:c.tokenamount, state:c.state, collection, edition:collection ? engineStamped(c) : null,
-      pending:pending.has(c.coinid) || held.has(c.coinid) };
+      pending:pending.has(c.coinid) || held.has(c.coinid) || require("./atelier-airdrop").locked(state,c.coinid,undefined,c.tokenid) };
   });
   });
 }
@@ -93,40 +93,57 @@ async function transfer(coinid, to, walletId) {
   await jobs.assertIdentity(walletId);
   return jobs.withWallet(walletId, (state,persist) => move(coinid,to,walletId,state,persist));
 }
-async function move(coinid,to,walletId,state,persist) {
+const wholeTokens = value => typeof value === "string" && /^[1-9][0-9]{0,39}(?:\.0{1,44})?$/.test(value) ? value.split(".")[0] : null;
+async function move(coinid,to,walletId,state,persist,stripForBurial = false,dispatch) {
+  if (stripForBurial) throw Error("State stripping requires an explicitly reviewed burial.");
+  const airdrop=require("./atelier-airdrop");
+  const checked=dispatch ? airdrop.read : node.checkedCommand;
   if (!HEX.test(coinid) || !node._validators.looksLikeMinimaAddress(to)) throw new Error("Invalid coin or recipient address.");
+  if (airdrop.locked(state,coinid,dispatch?.job.id)) throw Error("This edition is queued in an airdrop.");
   if (held.has(coinid) || state.payments.some(r=>HOLDS.includes(r.status) && r.inputs?.includes(coinid))) throw new Error("This coin already has a pending transfer.");
   if (frozen()) throw new Error(FROZEN);
   held.add(coinid);
   const id = randomUUID();
   try {
-    const rows = await ownCoins(" checkmempool:true coinage:3 coinid:" + coinid);
+    const rows = await checked("coins relevant:true own:true simplestate:false checkmempool:true coinage:3 coinid:" + coinid);
     const c = rows?.[0];
-    if (rows?.length !== 1 || c.coinid !== coinid || !nft(c) || !/^[1-9]\d*$/.test(c.tokenamount))
+    if (rows?.length !== 1 || c.coinid !== coinid || !nft(c) || !wholeTokens(c.tokenamount))
       throw new Error("This node no longer owns a confirmed, transferable NFT at that coin ID.");
     if (to !== graveyard && engineStateNftPk(c.token.script) && !/^[1-9]\d*$/.test(engineStamped(c) || "")) throw new Error("Unstamped collection items cannot be transferred.");
     if (!canDepart(state, c.tokenid, to)) throw new Error(MINTING);
-    const checked = await node.checkedCommand("checkaddress address:" + to);
-    if (!HEX.test(checked?.["0x"])) throw new Error("Invalid recipient address");
-    const steps = sendPlanSteps(c, checked["0x"], c.tokenid, id);
+    if (airdrop.locked(state,coinid,dispatch?.job.id,c.tokenid)) throw Error("This edition is queued in an airdrop.");
+    if (dispatch && !airdrop.sameInput(c,dispatch.job,dispatch.e)) throw Error("The reviewed edition has changed.");
+    const destination = await checked("checkaddress address:" + to);
+    if (!HEX.test(destination?.["0x"]) || (dispatch && destination["0x"].toLowerCase()!==dispatch.e.address.toLowerCase())) throw new Error("Invalid recipient address");
+    const steps = sendPlanSteps(c, destination["0x"], c.tokenid, id);
     if (!steps) throw new Error("Could not safely preserve all NFT state.");
     // The journal names the txn before the node holds it (0.20.42): "building" until the line before txnpost, so a stop anywhere in
     // between leaves a row nftjobs.cleanBuilt can delete; a "building" row never reached txnpost, so cleanBuilt frees its coin.
     const record={id,kind:to===graveyard?"burial":"transfer",time:Date.now(),status:"building",inputs:[coinid],token:c.tokenid};
+    if (dispatch) {
+      const {job,e,old,tip}=dispatch;
+      Object.assign(record,{kind:"airdrop",job:job.id,edition:e.idx,recipient:e.address,statehash:e.statehash});
+      if (old) {old.status="superseded";old.supersededBy=id;}
+      Object.assign(e,{record:id,status:"POSTING",postedat:tip,checks:0,error:""});
+    }
     state.payments.push(record);persist();
     let posting=false;
     try {
-      await node.checkedCommand("txncreate id:" + id);
-      for (const step of steps) await node.checkedCommand(step);
-      if (to===graveyard && engineStateNftPk(c.token.script) && !engineStamped(c)) {
-        await node.checkedCommand("txnsign id:"+id+" publickey:"+engineStateNftPk(c.token.script));
+      await checked("txncreate id:" + id);
+      for (const step of steps) {
+        if (dispatch && step.startsWith("txnsign ")) {await jobs.assertIdentity(walletId);jobs.assertNotFrozen();}
+        await checked(step);
       }
-      await node.checkedCommand("txnbasics id:" + id);
-      if ((await node.checkedCommand("txncheck id:" + id))?.validtransaction !== true) throw new Error("The node could not validate the NFT transfer.");
-      const tx = (await node.checkedCommand("txnlist id:"+id)).transaction;
+      if (to===graveyard && engineStateNftPk(c.token.script) && !engineStamped(c)) {
+        await checked("txnsign id:"+id+" publickey:"+engineStateNftPk(c.token.script));
+      }
+      await checked("txnbasics id:" + id);
+      if ((await checked("txncheck id:" + id))?.validtransaction !== true) throw new Error("The node could not validate the NFT transfer.");
+      const tx = (await checked("txnlist id:"+id)).transaction;
       const output = tx?.outputs?.[0];
-      if (tx.inputs.length!==1 || tx.inputs[0].coinid!==coinid || tx.outputs.length!==1 || !HEX.test(output?.coinid) || output.address!==checked["0x"] || output.tokenid!==c.tokenid || output.tokenamount!==c.tokenamount)
+      if (tx.inputs.length!==1 || tx.inputs[0].coinid!==coinid || tx.outputs.length!==1 || !HEX.test(output?.coinid) || output.address!==destination["0x"] || output.tokenid!==c.tokenid || wholeTokens(output.tokenamount)!==wholeTokens(c.tokenamount))
         throw Error("The NFT transfer differs from the reviewed payment.");
+      if (dispatch) airdrop.verifyTransaction(tx,dispatch.job,dispatch.e);
       await jobs.assertIdentity(walletId);
       if (frozen()) throw new Error(FROZEN);   // the last moment before anything reaches the chain: still "building", so it ends notsent
       Object.assign(record,{transactionid:tx.transactionid,status:"submitting",postedAt:Date.now(),outputs:[{coinid:output.coinid,address:output.address,amount:output.tokenamount}],change:-1});
@@ -147,6 +164,7 @@ async function buryCollection(walletId,token,reviewed) {
   await jobs.assertIdentity(walletId);
   if (!HEX.test(token) || !Array.isArray(reviewed) || !reviewed.length || reviewed.some(c=>!HEX.test(c)) || new Set(reviewed).size!==reviewed.length) throw Error("Invalid collection selection.");
   return jobs.withWallet(walletId,async(state,persist)=>{
+    if (reviewed.some(coinid=>require("./atelier-airdrop").locked(state,coinid,undefined,token))) throw Error("A collection with an unsettled airdrop cannot be buried.");
     const owned=await ownCoins(" tokenid:"+token);
     if (owned.length!==reviewed.length || owned.some(c=>!reviewed.includes(c.coinid) || !engineStateNftPk(c.token.script)))
       throw Error("The collection changed. Review the current editions again.");
@@ -164,4 +182,4 @@ async function buryCollection(walletId,token,reviewed) {
     return {submitted:submitted.length,total:reviewed.length};
   });
 }
-module.exports = { list, transfer, buryCollection, setFrozenCheck };
+module.exports = { list, transfer, buryCollection, setFrozenCheck, move, wholeTokens, canDepart, collectionScript:engineStateNftPk };

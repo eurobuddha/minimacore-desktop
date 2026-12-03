@@ -1208,6 +1208,14 @@ for (const operation of ["list", "transfer", "buryCollection"]) {
     return nftWallet[operation](...args);
   });
 }
+const atelierAirdrop = require("./atelier-airdrop");
+for (const operation of ["status","start","action"]) {
+  ipcMain.handle("mcd:atelierAirdrop:"+operation, (event,...args) => {
+    if (flavor.id!=="pandamonium" || !win || event.sender!==win.webContents || event.senderFrame!==win.webContents.mainFrame) throw Error("Atelier requires the Desktop wallet.");
+    requireRunning();
+    return atelierAirdrop[operation](...args);
+  });
+}
 const minimaWallet = require("./minimawallet");
 node.on("status", s => { if (s.state !== "running") minimaWallet.nodeChanged(); });
 for (const operation of ["open", "replace", "audit", "send", "portfolio", "home", "review", "execute"]) {

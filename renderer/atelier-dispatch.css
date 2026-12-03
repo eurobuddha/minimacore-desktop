@@ -1,0 +1,8 @@
+.atelier-dispatch{color:var(--k-ink,inherit);max-width:76rem;margin:auto}
+.atelier-dispatch header,.atelier-dispatch li{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.atelier-dispatch header{justify-content:space-between;border-bottom:2px solid currentColor}
+.atelier-dispatch label{display:grid;gap:.55rem;margin:1.15rem 0 .55rem;font-weight:650}
+.atelier-dispatch input,.atelier-dispatch textarea{box-sizing:border-box;width:100%;padding:.6rem;font:inherit}
+.atelier-dispatch button{padding:.45rem .8rem;margin:.35rem .5rem .35rem 0}
+.atelier-dispatch-lots{padding:0;list-style:none}
+.atelier-dispatch-lots li{padding:.7rem 0;border-bottom:1px solid currentColor}.atelier-dispatch-lots code{overflow-wrap:anywhere;min-width:0;flex:1}

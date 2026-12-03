@@ -230,7 +230,7 @@ async function lapsed(r) {
   return Array.isArray(here) && here.some(c=>c.coinid===r.inputs[0] && c.spent !== true);
 }
 async function reconcile(state,persist) {
-  const pending=state.payments.filter(r=>HEX.test(r.transactionid) && ["submitting","unknown","submitted"].includes(r.status));
+  const pending=state.payments.filter(r=>r.kind!=="airdrop" && HEX.test(r.transactionid) && ["submitting","unknown","submitted"].includes(r.status));
   if (!pending.length)return;
   let history=null;
   for(const r of pending) {
