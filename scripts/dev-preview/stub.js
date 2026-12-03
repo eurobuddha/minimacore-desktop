@@ -213,7 +213,7 @@
   let mailTheme = Q.get("mm") === "dark" ? "dark" : "light";
   const chatThread = (pk, name, body, unread, mins) => ({ pubkey: pk, name, unread, last: { ts: now - mins * 60000, body, out: false, state: "delivered" } });
   const status = {
-    state: "running", rpcPort: 9005, contribute: false, portmap: {}, parlons: { ready: false, error: "" },
+    state: "running", rpcPort: 9005, contribute: false, portmap: {}, parlons: { ready: false, error: "" }, keetsEnabled: Q.get("keets") !== "0",
     health: { version: "1.0.45.14", block: 2428089, time: BLOCK_TIME, connections: 8, incoming: 6, locked: false, megammr: !!Q.get("ww"), acceptingInLinks: null, p2pAddress: "" }
   };
   const fixtures = {
@@ -259,8 +259,10 @@
     mailStatus: async () => ({ scannedTip: 2428089, lastScanMs: now - 20000, backfill: { done: true } }),
     chatInit: async () => ({ pubkey: PK("77"), name: "Preview" }),
     chatThreads: async () => [chatThread(PK("31"), "Mirela Okafor", "See you at the harbour at six.", 2, 5), chatThread(PK("32"), "Jonas Petrov", "Thanks, got it.", 0, 300)],
-    // Chat fixtures (invented): ?chat=thread|attach|file|failure|voice|new|menu
-    chatThread: async () => { const t = (mins, incoming, body, extra) => Object.assign({ msgid: "kc-" + mins, pubkey: PK("31"), incoming, body, name: "", ref: "", state: "", ts: now - mins * 60000, read: true, status: "delivered", via: "direct" }, extra || {}); return [
+    // Chat fixtures (invented): ?chat=thread|attach|file|failure|voice|new|menu  &chatn=<N> a long conversation
+    // &chatn=<N>: a long conversation of N invented text messages (window.__chatLong, so a test can add to it)
+    chatThread: async () => { if (Q.get("chatn")) { if (!window.__chatLong) window.__chatLong = Array.from({ length: parseInt(Q.get("chatn"), 10) }, (_, i) => ({ msgid: "kl-" + i, pubkey: PK("31"), incoming: i % 3 !== 0, body: "Message " + (i + 1) + (i % 4 === 0 ? ": the six o'clock boat leaves from the far end of the harbour, past the fish market." : ""), name: "", ref: "", state: "", ts: now - (200 - i) * 60000, read: true, status: "delivered", via: "direct" })); return window.__chatLong.slice(); }
+      const t = (mins, incoming, body, extra) => Object.assign({ msgid: "kc-" + mins, pubkey: PK("31"), incoming, body, name: "", ref: "", state: "", ts: now - mins * 60000, read: true, status: "delivered", via: "direct" }, extra || {}); return [
       t(120, true, "Are you still coming by boat?"), t(118, false, "Yes, the six o'clock one.", { peerread: true }),
       t(60, true, "0:07|48c9e6a47b3d5f8e9c6a4b7d8f6e4c3a", { state: "audio", ref: "keets://" + "fa4e".repeat(16) + "/chat/vn-1760000000000.m4a?hash=" + "fa4e".repeat(16) }),
       t(40, false, "harbour-timetable.pdf", { state: "file", ref: "pf1:FAKE", msgid: "kf-" + "fa4e".repeat(8) }),
@@ -440,6 +442,7 @@
   // resolves to null, and the view shows whatever it shows for "nothing came back".
   fixtures.lang = Q.get("lang") || "en"; fixtures.langSet = async (code) => code;   // &lang=zh|ru|uk: the language the preload would hand over
   try { if (Q.get("fctheme")) localStorage.setItem("fcnTheme", Q.get("fctheme")); else localStorage.removeItem("fcnTheme"); } catch (e) {}
+  window.mcdPreview = true;   // renderer/dexicon-ui.js makes no dxroom:// frame in the preview
   window.mcd = new Proxy(fixtures, { get: (t, k) => t[k] || (String(k).startsWith("on") ? () => () => {} : async () => null) });
 
   // Drive the shell to the requested state once app.js has booted.

@@ -20,6 +20,9 @@
   const mediaCache = {};     // ref -> data url (session only)
   let player = null, playingRef = "";
   let generation = 0;
+  let messageRender = 0;
+  const sending = new Set();
+  const scrollStates = new WeakMap();
   const dismissChat = new Set();
   const available = () => !D.el("chatTab").hidden;
 
@@ -98,6 +101,67 @@
   }
   async function refreshThreads() {
     try { threads = await D.api.chatThreads(); } catch (e) { threads = []; }
+  }
+
+  // ---- drafts (0.20.43): what was typed and not sent, per conversation. Kept in localStorage on every keystroke and caret
+  // move, so it outlives the panel being redrawn (another tab, another app), another conversation and a restart; given back
+  // with its caret when the conversation is opened; cleared only once the node took the message. Bounded: 32 768 characters
+  // per draft, the 30 most recently edited drafts. Deleting text in the box also deletes its saved draft.
+  const DRAFTS_KEY = "chatDrafts", DRAFT_MAX_CHARS = 32768, DRAFTS_MAX = 30;
+  function draftText(text) {
+    let t = text.slice(0, DRAFT_MAX_CHARS);
+    if (t.length < text.length && /[\uD800-\uDBFF]$/.test(t)) t = t.slice(0, -1);
+    return t;
+  }
+  const draftCaret = (pos, text) => Math.max(0, Math.min(pos | 0, text.length));
+  function boundDrafts(o) {
+    if (!o || typeof o !== "object" || Array.isArray(o)) return {};
+    return Object.fromEntries(Object.entries(o).filter(([, d]) => d && typeof d.text === "string" && d.text)
+      .map(([pk, d]) => {
+        const text = draftText(d.text);
+        return [pk, { text, start: draftCaret(d.start, text), end: draftCaret(d.end, text), ts: Number(d.ts) || 0 }];
+      }).sort((a, b) => b[1].ts - a[1].ts).slice(0, DRAFTS_MAX));
+  }
+  function updateDrafts(drafts, pk, text, start, end, ts) {
+    const o = boundDrafts(drafts);
+    if (!text) delete o[pk];
+    else {
+      const t = draftText(text);
+      o[pk] = { text: t, start: draftCaret(start, t), end: draftCaret(end, t), ts };
+      for (const k of Object.keys(o).sort((a, b) => a === pk ? -1 : b === pk ? 1 : o[b].ts - o[a].ts).slice(DRAFTS_MAX)) delete o[k];
+    }
+    return o;
+  }
+  function createDraftStore(storage, now = Date.now) {
+    function read() {
+      try { return boundDrafts(JSON.parse(storage.getItem(DRAFTS_KEY) || "{}")); }
+      catch (e) { return {}; }
+    }
+    function write(o) {
+      try { if (Object.keys(o).length) storage.setItem(DRAFTS_KEY, JSON.stringify(o)); else storage.removeItem(DRAFTS_KEY); }
+      catch (e) { /* storage full or unavailable: the draft lives only in the box */ }
+    }
+    function save(pk, text, start, end) { write(updateDrafts(read(), pk, text, start, end, now())); }
+    function load(pk) { const d = read()[pk]; return d && typeof d.text === "string" && d.text ? d : null; }
+    function clear(pk) { save(pk, ""); }
+    return { save, load, clear };
+  }
+  const draftStore = createDraftStore({
+    getItem: (key) => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: (key) => localStorage.removeItem(key)
+  });
+  const saveDraft = draftStore.save, loadDraft = draftStore.load;
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { boundDrafts, updateDrafts, createDraftStore, shouldAutoScroll };
+    if (typeof window === "undefined") return;
+  }
+  /** Put this conversation's draft (or nothing) in the box, caret where it was. */
+  function showDraft(ta, pk) {
+    const d = loadDraft(pk);
+    ta.value = d ? d.text : "";
+    autosize(ta);
+    if (d) ta.setSelectionRange(d.start, d.end);
   }
 
   // ---- dialogs: Android AlertDialog shapes on the app's overlay --------------------
@@ -359,8 +423,13 @@
       const slot = b.firstChild;
       const load = (force) => (mediaCache[m.ref] ? Promise.resolve(mediaCache[m.ref]) : D.api.chatMedia(m.ref, force === true)).then((u) => {
         mediaCache[m.ref] = u;
-        const img = document.createElement("img"); img.className = "chat-img"; img.src = u; img.alt = I18N.t("Photo");
+        const img = document.createElement("img"); img.className = "chat-img"; img.alt = I18N.t("Photo");
         img.onclick = () => lightbox(u, m.body);
+        const box = D.el("chatMsgs");
+        img.onload = () => {
+          if (box && box === D.el("chatMsgs") && box.contains(img) && scrollStates.get(box)?.follow) box.scrollTop = box.scrollHeight;
+        };
+        img.src = u;
         slot.replaceWith(img);
       }).catch(() => { slot.textContent = I18N.t("Photo — not available yet (click to retry)"); slot.onclick = () => { slot.textContent = I18N.t("Loading photo…"); load(true); }; });   // 0.19.444: the click really asks again
       load();
@@ -395,12 +464,25 @@
     return row;
   }
 
+  function shouldAutoScroll({ scrollTop, scrollHeight, clientHeight }, force = false) {
+    return force || scrollHeight - scrollTop - clientHeight < 80;
+  }
+  /** Redraw the conversation. scroll: go to the newest message (opening it, sending). Otherwise a reader at the end stays at
+   *  the end and one who scrolled up stays exactly where they are (0.20.43: an incoming message never pulls them down). */
   async function renderMsgs(scroll) {
-    const box = D.el("chatMsgs");
+    const box = D.el("chatMsgs"), peer = sel, mine = generation, request = ++messageRender;
     if (!box || !sel) return;
     let msgs = [];
-    try { msgs = await D.api.chatThread(sel); } catch (e) { return; }
-    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    try { msgs = await D.api.chatThread(peer); } catch (e) { return; }
+    if (request !== messageRender || mine !== generation || sel !== peer || box !== D.el("chatMsgs")) return;
+    const follow = shouldAutoScroll(box, scroll), top = box.scrollTop;
+    let state = scrollStates.get(box);
+    if (!state) {
+      state = { follow };
+      scrollStates.set(box, state);
+      box.addEventListener("scroll", () => { state.follow = shouldAutoScroll(box); });
+    }
+    state.follow = follow;
     const inner = document.createElement("div"); inner.className = "chat-msgs__inner";
     if (!msgs.length) inner.innerHTML = `<div class="chat-empty">${th("Say hello 👋")}</div>`;
     let lastDay = "";
@@ -413,13 +495,15 @@
       }
       inner.appendChild(bubbleFor(m));
     }
-    box.innerHTML = ""; box.appendChild(inner);
-    if (scroll || atBottom) box.scrollTop = box.scrollHeight;
+    box.replaceChildren(inner);
+    box.scrollTop = follow ? box.scrollHeight : top;
   }
 
   async function select(pubkey) {
     if (!available()) return;
     sel = pubkey;
+    const ta = D.el("chatText");
+    if (ta) showDraft(ta, pubkey);   // at once, before anything awaits: a keystroke now is saved under THIS conversation
     const t = threads.find(x => x.pubkey === pubkey);
     const name = t ? displayName(t) : I18N.t("New contact");
     const head = D.el("chatHead");
@@ -434,25 +518,33 @@
     await refreshThreads();        // thread() marked read in main — refresh badges
     renderContacts();
     ChatPanel.badgeChanged && ChatPanel.badgeChanged();
-    const inp = D.el("chatText"); if (inp) inp.focus();
+    const inp = D.el("chatText");
+    if (inp && sel === pubkey) { const d = loadDraft(pubkey); inp.focus(); if (d) inp.setSelectionRange(d.start, d.end); }
   }
 
   function autosize(ta) { ta.style.height = "auto"; ta.style.height = Math.min(118, ta.scrollHeight) + "px"; }
 
   async function doSend() {
     const inp = D.el("chatText");
-    const text = (inp.value || "").trim();
-    if (!text || !sel) return;
-    inp.value = ""; autosize(inp);
-    try { await D.api.chatSend(sel, text); }
+    if (!inp) return;
+    const typed = inp.value || "", text = typed.trim(), peer = sel, mine = generation;
+    if (!text || !peer || sending.has(peer)) return;
+    saveDraft(peer, typed, inp.selectionStart, inp.selectionEnd);
+    sending.add(peer);
+    let sent = false;
+    try { await D.api.chatSend(peer, text); sent = true; }
     catch (e) {
-      // refused before it was kept (too long for one node request, 0.20.19): the text goes back in the box, nothing is lost
-      const raw = ("" + ((e && e.message) || e || "")).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
-      if (typeof MainSaid !== "undefined" && MainSaid.has(raw, "CHAT_TOO_LONG") && !inp.value) { inp.value = text; autosize(inp); }
-      showFailure(I18N.t("Send failed: {e}", { e: errText(e) }));
+      if (mine === generation) showFailure(I18N.t("Send failed: {e}", { e: errText(e) }));
+    } finally { sending.delete(peer); }
+    if (mine !== generation) return;
+    const current = D.el("chatText");
+    if (sent) {
+      const d = loadDraft(peer);
+      if (d && d.text === draftText(typed) && (sel !== peer || !current || current.value === typed)) draftStore.clear(peer);
+      if (sel === peer && current && current.value === typed) { current.value = ""; autosize(current); }
     }
-    await refreshThreads(); renderContacts(); await renderMsgs(true);
-    inp.focus();
+    await refreshThreads(); renderContacts();
+    if (sel === peer && current && current === D.el("chatText")) { await renderMsgs(false); current.focus(); }
   }
 
   function errText(e) { const m = ("" + ((e && e.message) || e || "")).replace(/^Error invoking remote method '[^']+': (Error: )?/, ""); return typeof MainSaid !== "undefined" ? MainSaid.say(m) : m; }   // main's listed sentences in the app's language (0.19.196)
@@ -721,7 +813,9 @@
     D.el("chatAttachBtn").onclick = attachMenu;
     D.el("chatMoreBtn").onclick = (e) => { e.stopPropagation(); openMenu(); };
     const ta = D.el("chatText");
-    ta.oninput = () => autosize(ta);
+    const keep = () => { if (sel) saveDraft(sel, ta.value, ta.selectionStart, ta.selectionEnd); };
+    ta.oninput = () => { autosize(ta); keep(); };
+    ta.onkeyup = ta.onmouseup = keep;   // the caret moved
     ta.onkeydown = (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); doSend(); } };
   }
 

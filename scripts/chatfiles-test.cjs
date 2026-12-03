@@ -876,7 +876,11 @@ test("0.20.19: a chat text too long for one node request is refused before it is
   assert.ok(r && r.status === "mailboxed"); assert.equal(sent.length, 1);
   assert.ok(Buffer.byteLength(sent[0]) <= 65536, "the command is " + Buffer.byteLength(sent[0]) + " bytes");
   const ui = fs.readFileSync(path.join(__dirname, "..", "renderer", "chat.js"), "utf8");
-  assert.ok(ui.includes('MainSaid.has(raw, "CHAT_TOO_LONG") && !inp.value) { inp.value = text; autosize(inp); }'), "the text goes back in the box");
+  const send = ui.slice(ui.indexOf("  async function doSend()"), ui.indexOf("  function errText"));
+  const beforeSend = send.slice(0, send.indexOf("await D.api.chatSend("));
+  assert.doesNotMatch(beforeSend, /inp\.value\s*=/, "the typed text stays in the box while sending");
+  assert.match(send, /if \(sent\) \{[\s\S]*current\.value === typed\) \{ current\.value = ""/,
+    "only a successful send clears the unchanged text; a refusal keeps it");
 });
 
 // 0.20.27: every keets send is held to one node request, not only a typed one (sendTyped: photos, voice notes, payment messages)

@@ -111,7 +111,7 @@ const DexUI = (() => {
   const Page = { frame: null, state: {}, seq: 0, waiting: {}, epoch: null, madeAt: 0, heard: false, failed: false };
   /** The frame lives in #shell, outside every tab's own view, so changing tabs never touches it (C.pageStep). */
   function pageEnsure() {
-    if (Page.stub) return;   // the dev preview has no engine and no page
+    if (Page.stub || !window.mcd || (typeof window.mcdPreview !== "undefined" && window.mcdPreview)) return;   // no engine page without the real app: only main.js registers dxroom://, and an unregistered scheme goes to macOS as a Finder "no application" dialog on every retry
     const step = C.pageStep(node.state, st, Page.frame ? Page : null, Date.now());
     if (step === "retry") Page.failed = true;   // said in the status strip and on the screens until the page speaks
     if (step === "drop" || step === "remake" || step === "retry") {
