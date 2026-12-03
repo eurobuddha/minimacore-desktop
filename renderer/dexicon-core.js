@@ -74,9 +74,12 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   const NUM = /^[0-9]{1,40}(\.[0-9]{1,40})?$/;
   const p10 = (n) => 10n ** BigInt(n);
   /** A plain non-negative decimal string, or null. */
-  function dec(x) {
+  const dec = x => parseDecimal(x, NUM);
+  // Pool ratios have up to 40 significant digits in addition to any leading fractional zeros.
+  const poolRate = x => parseDecimal(x, /^[0-9]{1,80}(\.[0-9]{1,120})?$/);
+  function parseDecimal(x, pattern) {
     const t = String(x == null ? "" : x).trim();
-    if (!NUM.test(t)) return null;
+    if (!pattern.test(t)) return null;
     const [w, f = ""] = t.split(".");
     return { v: BigInt(w + f), s: f.length };
   }
@@ -464,7 +467,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   /** A drive message for the page, or an Error for an action that is not on the list. */
   function driveCall(id, act, args) { if (!ACTS.includes(act)) throw new Error("not an action of the Exchange screens: " + act); return { dxRoom: 1, drive: { id, act, args: args || {} } }; }
 
-  return { dec, zero, add, sub, cmp, mul, min, down, up, div, str, fmt, fmtBal, fmtPrice, fmtDown, MIN_REM, floorTake, GROUPS, GROUP_LABELS, ladder, rows, amountText,
+  return { dec, poolRate, zero, add, sub, cmp, mul, min, down, up, div, str, fmt, fmtBal, fmtPrice, fmtDown, MIN_REM, floorTake, GROUPS, GROUP_LABELS, ladder, rows, amountText,
     funds, freeFor, crossing, chainCrosses, chainWhy, chainLimit, sweepSplit, sweepAvg, decideBoth, plan, percent, review, expectOf, tradeBook, levelTotal, entryProblem, pageSays, refusal, feedbackKind, priceName, pageStep, PAGE_LOAD_MS, PAGE_FAILED, fillUsd, fillState, netSettled, CSV_HEADER, csv, dayLabel, activityMix, ago, relayProblem, ACTS, OPS, bridgeCall, driveCall,
     ROOMS, SHARED, TAB_LABEL, gate, storeError, SET_ASIDE, PUT_BACK, money, roomOfView, load, save, pickRoom, pickTab, tabOf, toggleTheme, followApp, strip };
 });

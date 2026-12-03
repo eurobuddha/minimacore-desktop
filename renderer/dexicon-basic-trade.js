@@ -28,6 +28,17 @@
       "This quote expired — re-enter the amount to get a fresh quote."].includes(message);
   }
 
+  function poolPrice(value) {
+    const rate = C.poolRate(value);
+    if (!rate || rate.v === 0n) return "";
+    const unit = 10n ** BigInt(Math.max(0, rate.v.toString().length - 4));
+    return C.str({ v: rate.v / unit * unit, s: rate.s });
+  }
+
+  function quotedPrice(q) {
+    return I18N.t("Quoted pool price · 1 MINIMA ≈ {price} MxUSD", { price: poolPrice(q.effPrice) });
+  }
+
   // The confirmed input and direction never change. The signed quote id is used exactly once.
   async function poolSwap(ctx, buy, amount, ui, clock = Date.now, delay = ms => new Promise(r => setTimeout(r, ms))) {
     const api = ctx.api, asset = payCoin(buy), direction = !buy;
@@ -43,7 +54,7 @@
     if (!ui.active() || !await ctx.dialog(buy ? I18N.t("Buy MINIMA") : I18N.t("Sell MINIMA"),
       I18N.t("You pay {pay}. You get about {get}. Price impact {impact}%. Settlement takes about a minute.", {
         pay: fixed + " " + asset, get: q.totalOut + " " + receiveCoin(buy), impact: q.priceImpact
-      }) + "\n\n" + I18N.t("If the pool moves, Dexicon will re-price this amount at the best available pool price for up to five minutes. The amount you receive may change."), I18N.t("Swap"))) return;
+      }) + "\n" + quotedPrice(q) + "\n\n" + I18N.t("If the pool moves, Dexicon will re-price this amount at the best available pool price for up to five minutes. The amount you receive may change."), I18N.t("Swap"))) return;
     const deadline = clock() + 300000;
     let lastFailure;
     while (ui.active() && clock() < deadline) {
@@ -181,7 +192,8 @@
       const q = v.quote;
       field(v, "available").disabled = busy || !available;
       field(v, "receive").textContent = receiveCoin(buy);
-      field(v, "rate").textContent = v.market ? I18N.t("1 MINIMA ≈ {price} MxUSD", { price: priceChip(v.market, 0) }) : "";
+      field(v, "rate").textContent = q && q.ok ? quotedPrice(q)
+        : !form.amount && v.market ? I18N.t("Pool price · 1 MINIMA ≈ {price} MxUSD", { price: poolPrice(v.market) }) : "";
       field(v, "out").textContent = q && q.ok ? q.totalOut : form.amount ? "—" : "0";
       label = buy ? I18N.t("Buy MINIMA") : I18N.t("Sell MINIMA");
       if (!s.running || !v.up) note = I18N.t("Waiting for the node and pools.");
@@ -275,7 +287,7 @@
       const rows = v.up && await ctx.api.ppAggregate();
       if (!isHere(v)) return;
       v.pair = canonicalPair(rows);
-      v.market = v.pair && positive(v.pair.price) ? v.pair.price : "";
+      v.market = v.pair && (v.pool ? poolPrice(v.pair.price) : positive(v.pair.price)) ? v.pair.price : "";
       if (!v.pool && v.market && !v.form.seeded) {
         v.form.seeded = true;
         if (!v.form.price) v.form.price = priceChip(v.market, 0);

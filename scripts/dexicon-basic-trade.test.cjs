@@ -8,7 +8,7 @@ const Basic = require("../renderer/dexicon-basic-trade.js");
 const live = () => ({ running: true, status: { ready: true, epoch: 7 }, page: { ready: true, view: { ready: true } },
   funds: C.funds("100", "100", [], []), book: { fast: [] }, orders: [] });
 const yes = () => true, ui = { active: yes, retry() {} };
-const quote = (quoteId, totalIn = "8", totalOut = "200") => ({ ok: true, quoteId, totalIn, totalOut, priceImpact: "0.17" });
+const quote = (quoteId, totalIn = "8", totalOut = "200", effPrice = "0.04") => ({ ok: true, quoteId, totalIn, totalOut, effPrice, priceImpact: "0.17" });
 
 test("Pools and price chips select MxUSD by ID and keep four significant figures without float rounding", () => {
   const fake = { tok: "0xDEADBEEF", name: "MxUSD", price: "1" }, actual = { tok: PP.MXUSD.toLowerCase(), name: "USDT", price: "0.012345" };
@@ -27,7 +27,7 @@ test("a known moved pool reroutes after a fresh scan and preserves the confirmed
     async ppScan() { calls.push(["scan"]); },
     async ppSwap(id) { calls.push(["swap", id]); if (id === 1) throw Error("Error invoking remote method 'mcd:ppSwap': Error: an input coin was already spent (the pool moved) — nothing was posted"); return { txpowid: "0xAB" }; }
   };
-  const ctx = { api, state: () => state, dialog: async (_, body) => { assert.match(body, /You pay 8 MxUSD/); assert.match(body, /amount you receive may change/); return true; } };
+  const ctx = { api, state: () => state, dialog: async (_, body) => { assert.match(body, /You pay 8 MxUSD/); assert.match(body, /Quoted pool price · 1 MINIMA ≈ 0\.04 MxUSD/); assert.match(body, /amount you receive may change/); return true; } };
   const result = await Basic.poolSwap(ctx, true, "8.01", ui, () => 0, async ms => { assert.equal(ms, 4000); });
   assert.equal(result.txpowid, "0xAB");
   assert.deepEqual(calls, [["quote", PP.MXUSD, false, "8.01"], ["swap", 1], ["scan"], ["quote", PP.MXUSD, false, "8"], ["swap", 4]]);
@@ -144,22 +144,30 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test("Pools form ignores late quotes for an older input, uses canonical id, and a direction switch resets the ticket", async () => {
   const host = hostForVenue(), quotes = [];
-  const ctx = { state: live, api: { ppStatus: async () => ({ready:true}), ppAggregate: async () => [{tok: PP.MXUSD,price:"1"}], ppScan: async () => {},
+  const ctx = { state: live, api: { ppStatus: async () => ({ready:true}), ppAggregate: async () => [{tok: PP.MXUSD,price:"0.003129876789012345678901234567890123456789"}], ppScan: async () => {},
     ppQuote: (...args) => new Promise(resolve => quotes.push({args,resolve})) } };
   await Basic.render("pools",host,ctx,{buy:true});
+  assert.equal(host.field("rate").textContent,"Pool price · 1 MINIMA ≈ 0.003129 MxUSD");
   host.type("amount","23"); host.type("amount","8");
+  assert.equal(host.field("rate").textContent,"");
   assert.deepEqual(quotes.map(x=>x.args), [[PP.MXUSD,false,"23"],[PP.MXUSD,false,"8"]]);
-  quotes[1].resolve(quote(2)); await tick();
+  quotes[1].resolve(quote(2,"8","200","0.03999999999999999999999999999999999999999")); await tick();
   assert.equal(host.field("out").textContent,"200");
+  assert.equal(host.field("rate").textContent,"Quoted pool price · 1 MINIMA ≈ 0.03999 MxUSD");
   quotes[0].resolve(quote(1,"23","599")); await tick();
   assert.equal(host.field("out").textContent,"200");
+  assert.equal(host.field("rate").textContent,"Quoted pool price · 1 MINIMA ≈ 0.03999 MxUSD");
   assert.equal(host.field("submit").disabled,false);
   host.click("sell");
   assert.equal(host.field("amount").value,"");
   assert.equal(host.field("submit").disabled,true);
   host.click("max");
   assert.deepEqual(quotes[2].args,[PP.MXUSD,true,"100"]);
-  Basic.leave(); quotes[2].resolve(quote(3)); await tick();
+  quotes[2].resolve(quote(3,"100","0.00987654","0.0000987654")); await tick();
+  assert.equal(host.field("rate").textContent,"Quoted pool price · 1 MINIMA ≈ 0.00009876 MxUSD");
+  host.type("amount","22"); quotes[3].resolve({ok:false}); await tick();
+  assert.equal(host.field("rate").textContent,"");
+  Basic.leave();
 });
 
 test("Exchange open orders list and cancel button use the same live order id after review", async () => {

@@ -17,6 +17,7 @@
 .bt-leg { display:flex; align-items:center; gap:10px; }
 .bt-card input,.bt-card output { min-width:0; width:100%; display:block; border:0; background:transparent; padding:6px 0; color:var(--dx-text); font:650 28px/1.35 var(--dx-mono); }
 .bt-card output { color:var(--dx-in); overflow-wrap:anywhere; }
+.bt-card [data-bt=rate] { color:var(--dx-text); font-weight:600; }
 .bt-card input[data-bt=price] { font-size:23px; }
 .bt-leg b { border-radius:20px; padding:6px 10px; background:var(--dx-surface2); font-size:14px; }
 .bt-card hr { border:0; border-top:1px solid var(--dx-border); margin:12px 0; }
