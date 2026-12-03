@@ -5,7 +5,7 @@ async function run(){
   session.defaultSession.webRequest.onBeforeRequest({urls:["https://*/*","http://*/*"]},(_r,done)=>done({cancel:true}));
   const base="file:///proof/renderer/";
   const fixtures=fs.existsSync('/proof/atelier-plates.js')?'<script src="file:///proof/atelier-plates.js"></script>':'';
-  const scripts=["i18n.js","i18n/en.js","i18n/zh.js","i18n/ru.js","i18n/uk.js","atelier-studio-model.js","atelier-hosts.js","atelier-studio.js"];
+  const scripts=["i18n.js","i18n/en.js","i18n/zh.js","i18n/ru.js","i18n/uk.js","atelier-plate.js","atelier-studio-model.js","atelier-hosts.js","atelier-studio.js"];
   fs.writeFileSync("/tmp/studio.html",'<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="'+base+'atelier-studio.css"><main id="app"></main>'+fixtures+scripts.map(s=>'<script src="'+base+s+'"></script>').join(""));
   const w=new BrowserWindow({width:1280,height:800,show:true,useContentSize:true,webPreferences:{backgroundThrottling:false,sandbox:true,contextIsolation:true,nodeIntegration:false}});
   await w.loadFile("/tmp/studio.html");const js=code=>w.webContents.executeJavaScript(code);
@@ -31,6 +31,24 @@ async function run(){
   }
   await task('await click("Back");await click("Single NFT");await click("Add trait");');
   assert.equal(await js('document.querySelectorAll("fieldset input").length'),2);
+  await task(`const c=document.createElement("canvas");c.width=240;c.height=140;const g=c.getContext("2d");
+    g.fillStyle="#ff5522";g.fillRect(0,0,120,140);g.fillStyle="#228855";g.fillRect(120,0,120,140);
+    const f=new File([await new Promise(r=>c.toBlob(r,"image/jpeg"))],"source.jpg",{type:"image/jpeg"}), dt=new DataTransfer();dt.items.add(f);
+    const picker=[...document.querySelectorAll("label")].find(l=>l.textContent==="Choose artwork").querySelector("input");
+    picker.files=dt.files;await picker.onchange();await click("Plate room");`);
+  await task(`const sels=document.querySelectorAll(".atelier-plate-controls select");sels[0].value=".8";if(!sels[0].value)sels[0].value="0.8";sels[0].onchange();
+    sels[1].value="Noir";sels[1].onchange();await click("Flip H");await click("Rotate 90 degrees");
+    const zoom=document.querySelector(".atelier-plate-controls input");zoom.value="2";zoom.oninput();
+    const plate=document.querySelector(".atelier-edit-preview canvas");plate.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight"}));
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));`);
+  const preview=await js(`(()=>{const plate=document.querySelector(".atelier-edit-preview canvas"),px=plate.getContext("2d").getImageData(2,2,1,1).data;
+    return {ratio:plate.width/plate.height,gray:px[0]===px[1]&&px[1]===px[2]};})()`);
+  assert.ok(Math.abs(preview.ratio-.8)<.025 && preview.gray,"cropped and toned preview");
+  if(process.env.ATELIER_SHOTS)fs.writeFileSync(process.env.ATELIER_SHOTS+"/studio-plate-room.png",(await w.webContents.capturePage()).toPNG());
+  await task('await click("Apply");await click("Save draft");');
+  const baked=await task(`const img=new Image();img.src="data:image/jpeg;base64,"+fixture.drafts.NFT.value.icon;await img.decode();
+    return {ratio:img.naturalWidth/img.naturalHeight,bytes:fixture.drafts.NFT.value.icon.length};`);
+  assert.ok(Math.abs(baked.ratio-.8)<.025 && baked.bytes<=16000,"saved edited NFT image");
   await task('await click("Back");await click("Custom token");await click("Add field");await click("Back");await click("Hosting destinations");');
   for(let i=0;i<50;i++){if(await js('document.querySelector("h2")?.textContent==="Hosting destinations"'))break;await new Promise(r=>setTimeout(r,40));}
   await task('await click("Add destination");');

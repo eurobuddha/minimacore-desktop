@@ -23,7 +23,7 @@ function validateDraft(kind,data) {
   const image=v=>!v || (typeof v==="string" && v.length<=20000 && /^[A-Za-z0-9+/]+={0,2}$/.test(v));
   if (!image(out.icon) || !out.images.every(image) || !["url","embed"].includes(out.mode))throw Error("Invalid Studio artwork draft.");
   const pair=(v,left)=>v && typeof v[left]==="string" && typeof v.value==="string" && v[left].length<=100 && v.value.length<=512;
-  if(out.traits.length>12 || out.fields.length>12 || !out.traits.every(v=>pair(v,"trait_type")) || !out.fields.every(v=>pair(v,"key")))
+  if(out.traits.length>12 || out.fields.length>10 || !out.traits.every(v=>pair(v,"trait_type")) || !out.fields.every(v=>pair(v,"key")))
     throw Error("Invalid Studio draft attributes.");
   if(Array.isArray(out.itemtraits) || Object.entries(out.itemtraits).some(([index,traits])=>!/^([1-9]|1[0-9]|20)$/.test(index) || !Array.isArray(traits) || traits.length>20 || !traits.every(v=>pair(v,"trait_type"))))
     throw Error("Invalid Studio edition traits.");
