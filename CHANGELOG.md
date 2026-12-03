@@ -7,6 +7,10 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.44 · Dexicon Basic view in Pandamonium
+
+Dexicon now has the standalone app’s Basic and Advanced switch. Basic brings Home, AtomiX, Pools, Exchange and Activity together. The app remembers your choice and keeps existing traders in Advanced on upgrade.
+
 ## 0.20.43 · Keets chat: scrolling and sticky drafts
 
 Long Keets conversations can scroll all the way to their first message again. Incoming messages keep readers who have scrolled up in place; readers at the bottom continue following the conversation. Message drafts and their caret positions are saved locally per conversation across panel changes, conversation changes and restarts, bounded to 30 drafts of 32,768 characters each. A failed send keeps the draft, and a successful send clears the sent text while preserving edits made during the send. The desktop preview no longer opens a dxroom:// frame without the real app's protocol handler, avoiding repeated system “no application” dialogs.

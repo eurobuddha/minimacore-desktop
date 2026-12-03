@@ -1053,16 +1053,17 @@ node.on("status", (s) => {
 // AtomiX (atomic swaps) — the reused MDS engine (main/atomix/*) in a vm; read model + actions.
 ipcMain.handle("mcd:axStatus", () => atomix.status());
 ipcMain.handle("mcd:axBook", () => atomix.book());
-ipcMain.handle("mcd:axQuote", (_e, sell, amount, slip) => atomix.quote(sell, amount, slip));
-ipcMain.handle("mcd:axSwapPreview", (_e, sell, amount, slip) => atomix.swapPreview(sell, amount, slip));
+ipcMain.handle("mcd:axQuote", (_e, sell, amount, slip, basic) => atomix.quote(sell, amount, slip, basic === true));
+ipcMain.handle("mcd:axSwapPreview", (_e, sell, amount, slip, basic) => atomix.swapPreview(sell, amount, slip, basic === true));
 ipcMain.handle("mcd:axSwap", (_e, quoteId) => atomix.swapExecute(quoteId));
 ipcMain.handle("mcd:axSwaps", () => atomix.swaps());
+ipcMain.handle("mcd:axBasicActivity", (_e,hidden) => atomix.basicActivity(hidden));
 ipcMain.handle("mcd:axDeclines", () => atomix.declines());   // 0.20.06: takers' locks this maker did not answer
 ipcMain.handle("mcd:axRefundNow", (_e, hash) => atomix.refundNow(hash));
 ipcMain.handle("mcd:axExportSwaps", () => atomix.exportSwaps());
 ipcMain.handle("mcd:axInspect", (_e, hash) => atomix.inspect(hash));
 ipcMain.handle("mcd:axMarketHistory", () => atomix.marketHistory());
-ipcMain.handle("mcd:axWallet", () => atomix.wallet());
+ipcMain.handle("mcd:axWallet", (_e, fees) => atomix.wallet(fees === true));
 ipcMain.handle("mcd:axCoins", () => atomix.coins());
 ipcMain.handle("mcd:axSendMax", (_e, asset) => atomix.sendMax(asset));
 ipcMain.handle("mcd:axSendReview", (_e, asset, to, amt) => atomix.sendReview(asset, to, amt));
@@ -1073,7 +1074,7 @@ ipcMain.handle("mcd:axMakerPreview", (_e, cfg, manual) => atomix.makerPreview(cf
 ipcMain.handle("mcd:axMakerSave", (_e, cfg, manual) => atomix.makerSave(cfg, manual));
 ipcMain.handle("mcd:axMakerPublish", () => atomix.makerPublish());
 ipcMain.handle("mcd:axMakerWithdraw", () => atomix.makerWithdraw());
-ipcMain.handle("mcd:axSwitchCurrency", (_e, key) => atomix.switchCurrency(key));
+ipcMain.handle("mcd:axSwitchCurrency", (_e, key, idleOnly) => atomix.switchCurrency(key, idleOnly === true));
 ipcMain.handle("mcd:axOtc", () => atomix.otc());
 ipcMain.handle("mcd:axOtcGoLive", (_e, sell, buy) => atomix.otcGoLive(sell, buy));
 ipcMain.handle("mcd:axOtcWithdraw", () => atomix.otcWithdraw());
@@ -1096,6 +1097,7 @@ node.on("status", (s) => { if (s.state === "running" && !axStarted) { axStarted 
 // bridge the Dexicon screens use (main/dexicon.js command(): an allow-list of node verbs, the engine's own SQL, and
 // packets to the service). It runs only while the node is "running" (so: after the wallet exists and the key-mode
 // gate has passed) and stops with it.
+ipcMain.handle("mcd:dxBasicHistory", () => ({ exchange: dexicon.basicHistory(), ax: { used: atomix.basicUsed() } }));
 ipcMain.handle("mcd:dxStatus", () => dexicon.status());
 ipcMain.handle("mcd:dxBook", () => dexicon.book());
 ipcMain.handle("mcd:dxMine", () => dexicon.mine());

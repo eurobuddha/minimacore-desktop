@@ -555,6 +555,14 @@ function makeHost(opts = {}) {
   const DX = () => { if (!ctx || !ctx.DX) throw new Error("Dexicon is still starting"); return ctx.DX; };
   const plain = (v) => JSON.parse(JSON.stringify(v));   // out of the engine's vm realm
 
+  // No store yet is a fresh installation. An existing unopened or unreadable store could hold trades.
+  function basicHistory() {
+    if (sqlShim) return sqlShim.sql("SELECT k, v FROM ax_kv WHERE k IN ('myorders','activity')");
+    try {
+      const exists = fs.readdirSync(dir()).some(f => /^dexicon(-0x[0-9a-f]{128})?\.sqlite$/.test(f));
+      return { status: !exists, opening: exists && !problem, rows: [] };
+    } catch (e) { return { status: e.code === "ENOENT", rows: [] }; }
+  }
   function status() {
     // epoch: which engine this is. The screens' hidden page frame belongs to one engine and is remade when it changes.
     const s = { version: ENGINE_VERSION, started: !!timer, problem, epoch, ready: false, restingReady: false, restingWhy: "", publicId: null, block: 0, relays: [],
@@ -847,7 +855,7 @@ function makeHost(opts = {}) {
   }
 
   let confirmFn = null;   // main.js: a main-process question (dialog.showMessageBox) for a page action with no recorded intent
-  return { setConfirm: (fn) => { confirmFn = fn; }, emitter, init, start, stop, hold, gate, release, setHeldReason: (fn) => { heldReason = fn; }, flush, invalidate, status, activeWork, book, mine, command, storePath, coinHolds,
+  return { setConfirm: (fn) => { confirmFn = fn; }, emitter, init, start, stop, hold, gate, release, setHeldReason: (fn) => { heldReason = fn; }, flush, invalidate, status, basicHistory, activeWork, book, mine, command, storePath, coinHolds,
     identitySeed, checkEpoch, fastCoins, fastCoinsSave,
     _sql: (q) => { const r = sqlShim.sql(String(q)); try { sqlShim.flush(); } catch (e) {} return r; },   // tests only: any statement, on the open store
     _lanes: () => ({ work: work.active(), workWaiting: work.waiting(), polls: polls.active(), pollsWaiting: polls.waiting(), dropped }),

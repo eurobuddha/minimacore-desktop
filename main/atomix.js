@@ -560,8 +560,14 @@ async function book() {
 // Shared quote computation (donor onReview): single within the best level, else best-price-first sweep. Returns
 // {err} or {model, meta}. meta carries the fields the swap card shows live (donor parity): best price, sweep
 // depth, per-side available balance. NOTHING is stashed here — quote() stashes for execution, swapPreview() doesn't.
-function computeQuote(A, SP, sell, amountStr, slipPct, b, bals) {
+function computeQuote(A, SP, sell, amountStr, slipPct, b, bals, basic) {
   const q = A.book.bestMakers(b, myId());
+  const budget = basic && !sell ? String(amountStr) : null;
+  if (basic) {
+    if (A.trading.active().key !== "mxusdt") return { err: "Open the MxUSD market to swap." };
+    if (!/^\d{1,30}(?:\.\d{1,6})?$/.test(String(amountStr))) return { err: "Enter a positive amount with up to six decimal places." };
+    if (budget && q.bestAsk > 0) amountStr = SP.computeMinima(budget, q.bestAsk);
+  }
   const want = Number(amountStr);
   const ccy = A.trading.active().coinLabel;
   const depth = SP.sweepDepthMinima(b, sell, myId(), (Number(slipPct) || 0) / 100);
@@ -587,7 +593,18 @@ function computeQuote(A, SP, sell, amountStr, slipPct, b, bals) {
     }
   } else {
     const slip = (Number(slipPct) || 0) / 100;
-    const plan = SP.buildSweepPlan(b, false, amountStr, slip, myId());
+    let plan = SP.buildSweepPlan(b, false, amountStr, slip, myId());
+    if (budget && plan.legs.length) {
+      // The planner rounds each USDT lock up. Size the coin target down, then verify the actual sum of locks.
+      const spent = () => plan.legs.reduce((sum, leg) => sum + A.dec.parseUnits(leg.usdt, 6), 0n);
+      const limit = A.dec.parseUnits(budget, 6), excess = spent() - limit;
+      if (excess > 0n) {
+        const shave = A.dec.divFloor(A.dec.formatUnits(excess, 6), String(q.bestAsk), 6);
+        const smaller = A.dec.sub(A.dec.sub(amountStr, shave), "0.000001");
+        plan = SP.buildSweepPlan(b, false, smaller, slip, myId());
+        if (spent() > limit) return { err: "The current quote exceeds your USDT amount.", meta };
+      }
+    }
     if (!plan.legs.length) return { err: sweepEmptyMsg(A, plan), meta };
     // FAIL CLOSED on an unreadable balance: a failed ERC20 read gives '—', and Number('—') is NaN — every
     // comparison against NaN is false, so a bare `>` would wave the spend through exactly when we cannot see
@@ -617,24 +634,24 @@ function shapeQuote(model, ccy, sell, meta, quoteId) {
 
 /** Non-consuming preview for the swap card's live reciprocal + best-price + depth + available balance (donor
  *  shows all of these as you type). Returns {err, meta} OR {mode, single|plan, meta} — never a quoteId. */
-async function swapPreview(sell, amountStr, slipPct) {
+async function swapPreview(sell, amountStr, slipPct, basic) {
   const A = AX(), SP = A.swapplan;
   const bals = await balances();
   const b = await withTimeout(bookScan(), 30000, "book scan");
-  const r = computeQuote(A, SP, sell, amountStr, slipPct, b, bals);
+  const r = computeQuote(A, SP, sell, amountStr, slipPct, b, bals, basic);
   if (r.err) return jclone({ err: r.err, meta: r.meta });
   return shapeQuote(r.model, A.trading.active().coinLabel, sell, r.meta, null);
 }
 
-async function quote(sell, amountStr, slipPct) {
+async function quote(sell, amountStr, slipPct, basic) {
   const A = AX(), SP = A.swapplan;
   const bals = await balances();
   const b = await withTimeout(bookScan(), 30000, "book scan");
-  const r = computeQuote(A, SP, sell, amountStr, slipPct, b, bals);
+  const r = computeQuote(A, SP, sell, amountStr, slipPct, b, bals, basic);
   if (r.err) return jclone({ err: r.err, meta: r.meta });
   // FREEZE the quote (752264c rule): execution replays exactly this, against a fresh makerLive check.
   const qid = "q" + (++quoteSeq);
-  lastQuotes[qid] = { model: r.model, book: b, at: Date.now() };
+  lastQuotes[qid] = { model: r.model, book: b, at: Date.now(), currency: A.trading.active().key };
   const keys = Object.keys(lastQuotes); if (keys.length > 30) delete lastQuotes[keys[0]];
   return shapeQuote(r.model, A.trading.active().coinLabel, sell, r.meta, qid);
 }
@@ -688,6 +705,7 @@ async function swapExecute(quoteId) {
   const stash = lastQuotes[quoteId];
   if (!stash || Date.now() - stash.at > 120000) { if (stash) delete lastQuotes[quoteId]; throw new Error("That quote has expired — review the swap again."); }
   delete lastQuotes[quoteId];                       // single-use (consumed even on failure, donor pattern)
+  if (stash.currency && stash.currency !== A.trading.active().key) throw new Error("That quote has expired — the market changed.");
   const m = stash.model, me = A.boot.activeIdentity(vmCtx());
   // NO timeout on a leg lock (donor has none): withTimeout only REJECTS — the engine's startLeg keeps going and
   // can still lock the coin / broadcast, so a "timed out" retry would DOUBLE-lock. Let the leg run to its real
@@ -721,6 +739,52 @@ async function swaps() {
   // The newest *_FAILED event's reason rides on the row (`lastFail`) so statusDetail can say "Claim FAILING — …"
   // instead of "claiming now" while attempts are being refused. Engine 0.1.31 writes one such event per distinct
   // reason; before it, a claim could fail ~45 times over two hours with the row still reading "claiming".
+  return projectSwaps(A, shown, tip);
+}
+/** All markets for Basic Home and Activity. Reading the store does not scan chat, change markets or settle a deal. */
+function basicUsed() {
+  if (!sqlShim) {
+    try { fs.statSync(path.join(dir(), "atomix.sqlite")); }
+    catch (e) { return e.code !== "ENOENT"; }
+    return initError ? true : null;   // Known to exist and still opening. Retry after the engine starts.
+  }
+  const r = sqlShim.sql("SELECT hash FROM swaps LIMIT 1");
+  if (!r || !r.status) return !/no such table/i.test(String(r && r.error));
+  return !Array.isArray(r.rows) || r.rows.length > 0;
+}
+async function basicActivity(hidden) {
+  const A = AX(), skip = new Set(Array.isArray(hidden) ? hidden : []);
+  // The UI shows every live card and only twelve earlier ones. Page through hidden terminal swaps
+  // using fixed-size batches so even years of history never produce years of per-swap event queries.
+  function ids(sql, column) {
+    const result = sqlShim.sql(sql);
+    if (!result || !result.status) throw new Error("Trading activity could not be read.");
+    return result.rows.map(r => r[column] || r[column.toLowerCase()]);
+  }
+  const live = "status NOT IN ('ERROR','COMPLETE','REFUNDED')";
+  const swapQuery = "SELECT hash FROM swaps WHERE role='INITIATOR' AND ";
+  const selected = ids(swapQuery + live, "HASH").filter(h => !skip.has(h));
+  let ended = 0;
+  for (let offset=0; ended<12; offset+=32) {
+    const page = ids(swapQuery + "NOT (" + live + ") ORDER BY created DESC LIMIT 32 OFFSET " + offset, "HASH");
+    for (const h of page) if (!skip.has(h) && ended<12) { selected.push(h); ended++; }
+    if (page.length<32) break;
+  }
+  const swaps = [], now = Math.floor(Date.now()/1000), tip = Number(lastTip)||0;
+  for (const h of selected) {
+    const s = await p(cb => A.swapdb.getSwap(h,cb));
+    if (!s) continue;
+    const events = ["COMPLETE","REFUNDED"].includes(s.status) ? [] : await p(cb=>A.swapdb.getEvents(h,cb));
+    swaps.push(projectRow(A,s,events,now,tip));
+  }
+  const dealsQuery = "SELECT ref FROM otc_deals WHERE side IN ('SELL','BUY') AND ";
+  const closed = "status IN ('REJECTED','EXPIRED','COMPLETE')";
+  const refs = ids(dealsQuery + "NOT (" + closed + ")", "REF").concat(ids(dealsQuery + closed + " ORDER BY updated DESC LIMIT 12", "REF"));
+  const deals = [];
+  for (const ref of refs) { const d = await p(cb=>A.otc.getDeal(ref,cb)); if (d) deals.push(d); }
+  return jclone({ swaps, deals });
+}
+async function projectSwaps(A, shown, tip) {
   const rows = [], nowSecs = Math.floor(Date.now() / 1000);
   for (const s of shown) rows.push(projectRow(A, s, await p(cb => A.swapdb.getEvents(s.hash, cb)).catch(() => []), nowSecs, tip));
   return jclone(rows);
@@ -867,9 +931,19 @@ async function marketHistory() {
   const recent = await p(cb => A.swapdb.recentTrades(50, tok, cb)).catch(() => []);
   return jclone({ chart, recent });
 }
-async function wallet() {
+async function wallet(withSwapFees) {
   const A = AX();
   const b = await balances();
+  if (withSwapFees) {
+    // The same price and per-part gas limits that engine.startLeg uses immediately before a lock.
+    const gp = await p(cb => ctx.RPC.gasPrice(cb)).catch(() => null);
+    const bf = await p(cb => ctx.RPC.baseFeePerGasOrZero(cb)).catch(() => 0n);
+    const price = gp != null && gp > 0n ? A.ethtx.priced(gp, bf) : null;
+    if (price != null && price <= A.ethtx.MAX_GAS_PRICE_WEI) {
+      b.buyFeeWei = String(price * A.engine.startGasLimit(true));
+      b.sellFeeWei = String(price * A.engine.startGasLimit(false));
+    }
+  }
   return jclone({ addr: vmCtx().eth.address, bals: b,
     currency: A.trading.active().key, label: A.trading.active().coinLabel });
 }
@@ -981,12 +1055,26 @@ function jvm(obj) { return toVm(obj); }
 
 // ---- currency switch (donor switchCurrency: tombstone under the OLD identity, flip the kv, then apply the
 // switch IMMEDIATELY via the service's own reloadShared — see the comment inside for why not the poll nudge) ----
-async function switchCurrency(key) {
+async function switchCurrency(key, idleOnly) {
   const A = AX();
   if (key !== "minima" && key !== "mxusdt") throw new Error("bad currency");
   if (A.trading.active().key === key) return { ok: true };
-  const avail = await makerAvail();
-  await makerStep(() => p(cb => A.maker.onCurrencySwitch(jvm(avail), () => cb(null))), "switch");
+  if (idleOnly) {
+    // Basic opens another book only on demand. An idle wallet has nothing to withdraw or post.
+    const from = A.trading.active().key;
+    const [mc, book, deals] = await Promise.all([makerCfg(), withTimeout(bookScan(), 30000, "book scan"), p(cb => A.otc.allDeals(cb))]);
+    const mine = myId(), cfg = mc.cfg || {}, manual = mc.manual || {};
+    const live = (o) => { const pair = o && o.pairs && o.pairs.USDT; return pair && pair.en && (pair.buy > 0 || pair.sell > 0 || pair.bids.length || pair.asks.length); };
+    const configured = !mc.userOff && (cfg.pegEnable || (manual.bids || []).length || (manual.asks || []).length);
+    const onBook = Object.values(book).some(o => A.book.isMine(o, mine) && live(o));
+    const openDeal = deals.some(d => (!d.currency || d.currency === from) && !["COMPLETE", "EXPIRED", "REJECTED"].includes(d.status));
+    if (A.trading.active().key !== from || haltedNow() || makerOp || configured || onBook || live(A.maker.currentOrder()) ||
+        (A.otc.myOffer() || {}).enable || openDeal || sweepLines.some(s => !s.done))
+      throw new Error("A market or private deal is active. Finish it or switch markets in Advanced.");
+  } else {
+    const avail = await makerAvail();
+    await makerStep(() => p(cb => A.maker.onCurrencySwitch(jvm(avail), cb)), "switch");
+  }
   // OTC quiesces WITH the order side (native 0.1.16 / atomix-mds 0.1.16): the OTC board sentinel is
   // per-currency, so an offer armed by otcGoLive would re-advertise the LEAVING currency's sizes on the
   // ARRIVING currency's board. Disarm only — the old board's coin ages out, as it does in both peers.
@@ -1468,7 +1556,7 @@ async function ethSetRpc(url) {
 
 module.exports = {
   emitter, init, startLoop, stopLoop, flush, invalidate, hold, release, setHeldReason: (fn) => { heldReason = fn; }, quiet, status, activeWork, setAsideStore, _activeWorkFrom: activeWorkFrom,
-  book, quote, swapPreview, swapExecute: whileHeld(whileHalted(swapExecute)), swaps, declines, refundNow: whileHeld(refundNow), exportSwaps, inspect, marketHistory, wallet, exportKey, coins,
+  book, quote, swapPreview, swapExecute: whileHeld(whileHalted(swapExecute)), swaps, basicActivity, basicUsed, declines, refundNow: whileHeld(refundNow), exportSwaps, inspect, marketHistory, wallet, exportKey, coins,
   sendMax, sendReview, sendExecute: whileHeld(sendExecute),
   makerCfg, makerPreview, makerSave: whileHeld(whileHalted(makerSave)), makerPublish: whileHeld(whileHalted(makerPublish)), makerWithdraw: whileHeld(makerWithdraw), switchCurrency: whileHeld(switchCurrency),
   otc, otcGoLive: whileHeld(whileHalted(otcGoLive)), otcWithdraw: whileHeld(otcWithdraw), otcPropose: whileHeld(whileHalted(otcPropose)), otcDealAction: whileHeld(otcDealAction),

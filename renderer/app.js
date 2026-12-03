@@ -1184,7 +1184,7 @@ function initShell() {
     const next = shown[(i + (e.key === "ArrowRight" ? 1 : shown.length - 1)) % shown.length];
     e.preventDefault(); next.focus(); next.click();
   });
-  DexUI.init({ go: selectTab, leave: () => selectTab(lastShellView), setAppTheme, start: () => { toast(t("Starting the node…")); api.nodeStart(); } });
+  DexUI.init({ go: selectTab, leave: () => selectTab(lastShellView), setAppTheme, basicEnabled: guideEnabled, pick: appPick, receive: basicReceive, start: () => { toast(t("Starting the node…")); api.nodeStart(); } });
   el("backBtn").onclick = () => (activeView === "backup" && BK_PAGE ? bkOpen("") : selectTab(lastTabView));   // a Backup & Recovery screen goes back to its hub
   el("walSend").onclick = () => selectTab("send");
   el("walReceive").onclick = () => selectTab("receive");
@@ -3906,10 +3906,16 @@ async function renderEthWallet() {
   host.querySelectorAll("[data-ewmenu]").forEach(m => { m.onclick = (e) => { e.stopPropagation(); ewTokenMenu(b, m.dataset.ewmenu); }; });
 }
 
-function ewReceive(addr) {
+async function basicReceive(ethereum) {
+  const result = ethereum ? await api.axWallet().catch(() => null) : await tryCmd("getaddress");
+  const addr = result && (ethereum ? result.addr : result.miniaddress || result.address);
+  if (!addr) { toast(t("The address could not be read. Press Get Address to try again."), "err"); return; }
+  ewReceive(addr, ethereum);
+}
+function ewReceive(addr, ethereum = true) {
   let qr = "";
   if (typeof qrcode !== "undefined") { const q = qrcode(0, "M"); q.addData(addr); q.make(); qr = `<div class="ew-qr">${q.createImgTag(5, 0)}</div>`; }
-  appDlg({ title: t("Receive"), body: `${qr}<div class="ew-mono ew-sel">${esc(addr)}</div><div class="ew-fine">${th("Same address on all EVM networks. Send only Ethereum-mainnet assets here.")}</div>`,
+  appDlg({ title: t("Receive"), body: `${qr}<div class="ew-mono ew-sel">${esc(addr)}</div><div class="ew-fine">${ethereum ? th("Same address on all EVM networks. Send only Ethereum-mainnet assets here.") : th("Send MINIMA or MxUSD on Minima to this address.")}</div>`,
     buttons: [{ label: t("Close"), v: null }, { label: t("Copy"), on: () => { api.clip(addr); toast(t("Address copied"), "ok"); } }] });
 }
 

@@ -11,6 +11,7 @@ const DexUI = (() => {
   const KEY = "dexicon";
   // Android's tab icons, path data unchanged (apks/dexicon res/drawable/ic_tab_*.xml; 24 grid, stroke 2, round)
   const ICON = {
+    home: "M4,11 L12,4 L20,11 M6,9.5 V20 H18 V9.5 M10,20 V14 H14 V20",
     swap: "M7,4 L7,16 M7,16 L4,13 M7,16 L10,13 M17,20 L17,8 M17,8 L14,11 M17,8 L20,11",
     pools: "M3,9 Q6,6 9,9 T15,9 T21,9 M3,15 Q6,12 9,15 T15,15 T21,15",
     mylp: "M12,4 L20,8 L12,12 L4,8 Z M4,12 L12,16 L20,12 M4,16 L12,20 L20,16",
@@ -34,9 +35,17 @@ const DexUI = (() => {
 
   function init(o) {
     opts = o;
+    if (opts.basicEnabled) {
+      const modes = $("dxModes");
+      modes.hidden = false;
+      modes.onclick = e => { const b=e.target.closest("[data-design]"); if (b) chooseDesign(b.dataset.design); };
+      design = DexBasic.preference();
+      resolveDesign();
+      paintDesign();
+    }
     $("dxRail").innerHTML = C.ROOMS.map((r, i) => `<button class="dx-room" data-room="${i}" aria-pressed="false">${r.n} ${th(r.label)}</button>`).join("");
     $("dxRail").onclick = (e) => { const b = e.target.closest("[data-room]"); if (b) opts.go(C.ROOMS[Number(b.dataset.room)].view); };
-    $("dxNav").onclick = (e) => { const b = e.target.closest("[data-dxtab]"); if (b) { C.pickTab(mem, b.dataset.dxtab); write(); paintNav(); render(); } };
+    $("dxNav").onclick = (e) => { const b = e.target.closest("[data-dxtab]"); if (b) { if (basic()) return basicGo(b.dataset.dxtab); C.pickTab(mem, b.dataset.dxtab); write(); paintNav(); render(); } };
     $("dxNav").addEventListener("keydown", (e) => {   // one tab stop, the arrow keys move along the bar
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
       const all = [...$("dxNav").querySelectorAll(".dx-tab")], i = all.indexOf(document.activeElement); if (i < 0) return;
@@ -45,29 +54,115 @@ const DexUI = (() => {
     // 0.19.403: Dexicon's sun is one of the app's three theme switches (the bar's, Settings › Appearance): it saves the app's setting
     $("dxTheme").onclick = () => { if (opts && opts.setAppTheme) return void opts.setAppTheme(mem.theme === "ONYX" ? "light" : "dark"); C.toggleTheme(mem); write(); paintTheme(); draw(); };   // draw(): an open chart takes the new theme's colours at once (the old AtomiX panel did; 0.18.141)
     $("dxClose").onclick = () => opts.leave();
+    window.addEventListener("keydown", e => {
+      if (e.key === "Escape" && shown() && basic() && !document.querySelector("dialog[open], [data-modal]")) {
+        if (DexBasic.back()) e.preventDefault(); else opts.leave();
+      }
+    });
     $("dxPair").onclick = () => { if (node.state === "stopped") opts.start(); };
     $("dxCcy").onclick = () => DexAx.switchCurrency();
     api.onDexicon((message) => { if (typeof message === "string") onService(message); if (Page.frame && typeof message === "string") Page.frame.contentWindow.postMessage({ dxRoom: 1, update: { dex: message } }, "*"); if (shown()) refresh(); else watch(); });
     window.addEventListener("message", onFrameMessage);
     // the FAST book moves between blocks; and on every other tab the engine is still watched, so its page exists (watch)
-    setInterval(() => { if (mine()) refresh(); else watch(); DexAx.tick(); DexPools.tick(); }, 5000);
+    setInterval(() => { if (opts.basicEnabled && !design && node.state === "running") resolveDesign(); if (mine() || (shown() && basic())) refresh(); else watch(); DexAx.tick(); DexPools.tick(); }, 5000);
     paintTheme();
   }
   const shown = () => $("shell").dataset.mode === "dex";
   const axRoom = () => C.ROOMS[mem.room].view === "atomix", ppRoom = () => C.ROOMS[mem.room].view === "pandapools";
   /** the screen is one this file draws: any tab of room 3, and the shared tabs of room 1 (room 2's five are PandaPools' own) */
   const ours = () => C.ROOMS[mem.room].view === "dexicon" || (axRoom() && C.SHARED.includes(C.tabOf(mem)));
-  const mine = () => shown() && ours();
+  const mine = () => shown() && !basic() && ours();
   const host = () => $(axRoom() ? "dxAxBody" : ppRoom() ? "dxPpBody" : "dxBody");
 
   /** Called for every screen change (app.js selectTab). */
   function paint(view) {
     const room = C.roomOfView(view);
-    if (room < 0) return;
+    if (room < 0) { if (opts && opts.basicEnabled) { DexBasic.leave(); $("dxBasicBody").hidden=true; } return; }
+    if (opts && opts.basicEnabled) paintDesign();
     C.pickRoom(mem, room);
     paintTheme(); paintNav(); paintStrip();
     document.querySelectorAll(".dx-room").forEach(b => b.setAttribute("aria-pressed", Number(b.dataset.room) === mem.room ? "true" : "false"));
     refresh();
+  }
+  let design = "", basicEpoch, reads, balanceTime=0, balancePending=false;
+  let basicData = {}, readAfter=0, activityAfter=0;
+  const basic = () => !!(opts && opts.basicEnabled && design === "basic");
+  function paintDesign() {
+    $("shell").dataset.dxDesign = basic() ? "basic" : "advanced";
+    $("dxBasicBody").hidden = !basic() || !shown();
+    $("dxModes").querySelectorAll("[data-design]").forEach(b => {
+      b.textContent = I18N.t(b.dataset.design === "basic" ? "Basic" : "Advanced");
+      b.setAttribute("aria-pressed", String(b.dataset.design === ($("shell").dataset.dxDesign)));
+    });
+  }
+  let designRead=false;
+  function resolveDesign() {
+    if (design || designRead) return;
+    designRead=true;
+    api.dxBasicHistory().then(history => {
+      // An upgrade can have an empty store that the host has not opened yet. Keep the familiar
+      // rooms available while it starts; a manual choice in the meantime always wins.
+      if (history && (history.exchange?.opening || history.ax?.used === null)) return;
+      setDefault(history);
+    }, () => setDefault(null)).finally(() => { designRead=false; });
+  }
+  function setDefault(history) {
+    if (design) return;   // A manual choice made while IPC was pending wins.
+    design = DexBasic.firstMode(history && history.exchange, history && history.ax);
+    DexBasic.save(design); paintDesign();
+    if (shown()) { paintNav(); render(); refresh(); }
+  }
+  function chooseDesign(next) {
+    if (!["basic","advanced"].includes(next) || !opts.basicEnabled) return;
+    DexBasic.leave(); design=next; DexBasic.save(next);
+    if (basic()) DexBasic.select("home");
+    paintDesign(); paintNav(); $("main").scrollTop=0; render(); refresh();
+  }
+  function basicGo(tab, options) {
+    if (!basic() || !shown()) return;
+    DexBasic.select(tab, options); readAfter=0; activityAfter=0; paintNav(); $("main").scrollTop=0;
+    render(); refresh();
+  }
+  function advanced(room, tab) {
+    const i = C.ROOMS.findIndex(r => r.id===room || r.view===room || (room==="atomix" && r.id==="mxusd"));
+    if (i<0) return;
+    DexBasic.leave(); design="advanced"; DexBasic.save(design); C.pickRoom(mem,i); C.pickTab(mem,tab); write(); opts.go(C.ROOMS[i].view);
+  }
+  function basicState() {
+    const running = node.state==="running", current = running && st && st.ready && st.epoch===basicEpoch, machine=A();
+    let hidden = new Set(); try { hidden=new Set((localStorage.getItem("dexicon_ax_hidden") || "").split(",")); } catch(e) {}
+    const exchangeReady=current && X.loaded && X.epoch===basicEpoch;
+    const balances=exchangeReady ? X.bal : null;
+    return { running, status:st, page:Page.state, blocker:blocker(), book:exchangeReady ? book() : null, funds:C.funds(balances && balances.minima,balances && balances.mxusd,exchangeReady?X.orders:[],exchangeReady?X.fills:[]),
+      balances, orders:exchangeReady ? X.orders : [], activities:exchangeReady && machine ? machine.merge(X.acts,X.fills) : [], machine, hidden, tip:current?st.block:0,
+      axActivity:current?basicData.axActivity:null, poolRows:current?basicData.poolRows:null, wallet:current?basicData.wallet:null,
+      activityLoaded:!!(exchangeReady && X.basicRowsRead && basicData.axActivity && basicData.poolRows && !basicData.poolRows.some(row=>row.type==="STATUS")) };
+  }
+  const basicContext = { api, state:basicState, go:basicGo, advanced, activity:key=>basicGo("activity",{key}), addFunds:()=>DexBasic.addFunds(),
+    pick:(...args)=>opts.pick(...args), receive:(...args)=>opts.receive(...args), dialog, money:fn=>money(fn), drive };
+  async function refreshBasic() {
+    if (!st || !st.ready || node.state!=="running") { basicData={}; basicEpoch=undefined; balanceTime=0; DexBasic.refresh(); return; }
+    const epoch=st.epoch;
+    if (basicEpoch!==epoch) { basicEpoch=epoch; basicData={}; X.loaded=false; balanceTime=0; readAfter=0; activityAfter=0; }
+    if ((reads && reads.epoch===epoch) || Date.now()<readAfter) return;
+    readAfter=Date.now()+4000;
+    const read={epoch}; reads=read;
+    const current=()=>basicEpoch===epoch && st && st.epoch===epoch && node.state==="running";
+    if (DexBasic.tab()==="home" && !balancePending && Date.now()-balanceTime>30000) {
+      balancePending=true; balanceTime=Date.now();
+      api.axWallet().then(w=>{ if(current()) basicData.wallet=w; },()=>{ if(current()) basicData.wallet=null; })
+        .finally(()=>{balancePending=false; if(current() && shown() && basic() && DexBasic.tab()==="home") DexBasic.refresh();});
+    }
+    try {
+      const wantActivity=["home","activity"].includes(DexBasic.tab()) && Date.now()>=activityAfter;
+      if (wantActivity) activityAfter=Date.now()+10000;
+      const [ax,pp] = await Promise.all([wantActivity ? api.axBasicActivity([...basicState().hidden]).catch(()=>null) : null,
+        wantActivity ? api.ppActivity().catch(()=>null) : null,load().catch(()=>{})]);
+      if (current()) {
+        if (wantActivity) { basicData.axActivity=ax; basicData.poolRows=pp; }
+        if (shown() && basic()) DexBasic.refresh();
+      }
+    } finally { if (reads===read) reads=null; }
   }
   function paintTheme() {
     $("shell").dataset.dx = mem.theme;
@@ -76,9 +171,9 @@ const DexUI = (() => {
     $("dxTheme").setAttribute("aria-label", dark ? I18N.t("Switch to the light theme") : I18N.t("Switch to the dark theme"));
   }
   function paintNav() {
-    const tabs = C.ROOMS[mem.room].tabs, on = C.tabOf(mem);
+    const tabs = basic() ? DexBasic.tabs : C.ROOMS[mem.room].tabs, on = basic() ? DexBasic.tab() : C.tabOf(mem);
     $("dxNav").hidden = !tabs.length;
-    $("dxNav").innerHTML = tabs.map(t => `<button class="dx-tab" role="tab" data-dxtab="${t}" aria-selected="${t === on}" tabindex="${t === on ? 0 : -1}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[t]}"/></svg><span>${I18N.th(C.TAB_LABEL[t])}</span></button>`).join("");
+    $("dxNav").innerHTML = tabs.map(t => `<button class="dx-tab" role="tab" data-dxtab="${t}" aria-selected="${t === on}" tabindex="${t === on ? 0 : -1}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[basic() ? DexBasic.icons[t] : t]}"/></svg><span>${I18N.th(basic() ? DexBasic.labels[t] : C.TAB_LABEL[t])}</span></button>`).join("");
   }
   function paintStrip() {
     const s = C.strip(node.state, st, Page.failed), p = $("dxPair");
@@ -91,7 +186,7 @@ const DexUI = (() => {
     const pill = DexAx.pill(), c = $("dxCcy");
     c.hidden = !axRoom(); c.textContent = pill.text; c.dataset.axccy = pill.currency; c.disabled = pill.busy; c.setAttribute("aria-label", pill.label);
   }
-  function node_(s) { node = s || { state: "" }; if (!opts) return; paintStrip(); if (node.state === "running") watch(); else pageEnsure(); }
+  function node_(s) { node = s || { state: "" }; if (!opts) return; paintStrip(); if (node.state === "running") watch(); else { pageEnsure(); if (shown() && basic()) refreshBasic(); } }
   /** The engine's state, read on EVERY tab: the page frame is made as soon as the engine is ready and remade when the
    *  engine changes, without waiting for a visit to Dexicon. Nothing is drawn. */
   let watching = false;
@@ -104,6 +199,7 @@ const DexUI = (() => {
   async function refresh() {
     try { st = await api.dxStatus(); } catch (e) { st = null; }
     paintStrip(); pageEnsure();
+    if (shown() && basic()) return refreshBasic();
     if (mine()) { await load().catch(() => {}); draw(); }
   }
 
@@ -159,12 +255,15 @@ const DexUI = (() => {
   const pref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
   async function load() {
-    DexAx.shared(false); DexPools.shared(false);   // AtomiX's and PandaPools' parts of the shared screens: their own reads, at most once a minute
+    if (!basic()) { DexAx.shared(false); DexPools.shared(false); }   // AtomiX's and PandaPools' parts of the shared screens: their own reads, at most once a minute
     const ok = node.state === "running" && st && st.ready;
     if (!ok) { X.book = null; X.loaded = false; return; }
+    const epoch = st.epoch;
     const got = await Promise.allSettled([api.dxBook(), api.dxMine(), api.dxCommand({ op: "sql", query: "SELECT k, v FROM ax_kv WHERE k IN ('myorders','pending_takes','mm_config','mm_status','mm_feed','mm_pool','mm_review','activity')" }),
       api.dxCommand({ op: "sql", query: "SELECT k, v FROM ax_kv WHERE k LIKE 'fill_%'" }), api.cmd("balance"), api.dxFastCoins ? api.dxFastCoins() : null]);
+    if (!st || st.epoch !== epoch || node.state !== "running") return;
     const val = (i, d) => (got[i].status === "fulfilled" && got[i].value != null ? got[i].value : d);
+    X.basicRowsRead = !!(val(2, null) && val(2, {}).status !== false && Array.isArray(val(2, {}).rows));
     X.kv = {}; for (const r of (val(2, {}).rows || [])) X.kv[r.K || r.k] = String(r.V == null ? r.v : r.V);
     const json = (k, d) => { try { const v = JSON.parse(X.kv[k]); return v == null ? d : v; } catch (e) { return d; } };
     X.coins = val(5, null);   // 0.19.406: the FAST backing-coin settings (main dexicon.fastCoins)
@@ -174,7 +273,7 @@ const DexUI = (() => {
     const bal = val(4, null);
     if (bal && bal.status && Array.isArray(bal.response)) { const of = (id) => (bal.response.find(r => r.tokenid === id) || {}).sendable || "0"; X.bal = { minima: of("0x00"), mxusd: of(MXUSD) }; X.balErr = ""; }
     else { X.bal = null; X.balErr = C.refusal((bal && bal.error) || (got[4].reason && got[4].reason.message) || I18N.t("The balance could not be read.")); }
-    X.loaded = true;
+    X.epoch = epoch; X.loaded = true;
   }
   function onService(message) {   // the service's packets, in its own words (main/dexicon.js "comms")
     let p = null; try { p = JSON.parse(message); } catch (e) { return; }
@@ -242,6 +341,7 @@ const DexUI = (() => {
   const say = (text, kind) => { X.said = { text: C.refusal(text), kind: kind || C.feedbackKind(C.refusal(text)) }; draw(); };
 
   function render() {
+    if (basic() && shown()) { DexBasic.mount($("dxBasicBody"), basicContext); return; }
     const body = host(); if (!body) return;
     const tab = C.tabOf(mem);
     if (ppRoom()) return DexPools.render(tab, body);
@@ -794,5 +894,5 @@ const DexUI = (() => {
 
   /** app.js, when the app's theme changes (Settings › Appearance, or the OS on Follow the system): Dexicon follows it at once. */
   function followApp(light) { C.followApp(mem, typeof light === "boolean" ? light : appLight()); if (opts) { paintTheme(); draw(); } }   // light: the theme just saved (before the media query has moved)
-  return { init, paint, render, followApp, node: node_, dialog, paintStrip, say, redraw: () => draw(), money, where: () => ({ shown: shown(), shared: ours(), room: C.ROOMS[mem.room].id, tab: C.tabOf(mem) }), pickTab: (tab) => { C.pickTab(mem, tab); write(); paintNav(); render(); }, _service: onService, _preview: (page, stub) => { Page.state = page || {}; Page.stub = stub || (() => Promise.resolve({ error: "" })); draw(); } };
+  return { init, paint, render, followApp, node: node_, dialog, paintStrip, say, redraw: () => draw(), money, where: () => ({ shown: shown() && !basic(), shared: ours(), room: C.ROOMS[mem.room].id, tab: C.tabOf(mem) }), pickTab: (tab) => { C.pickTab(mem, tab); write(); paintNav(); render(); }, _service: onService, _preview: (page, stub) => { Page.state = page || {}; Page.stub = stub || (() => Promise.resolve({ error: "" })); draw(); } };
 })();

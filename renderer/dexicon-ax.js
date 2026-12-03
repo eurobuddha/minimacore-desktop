@@ -471,7 +471,8 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
    *  in-flight state of their own: a double click on Refund now or on a wallet action started it twice. */
   function oneAtATime() { let on = false; return async (fn) => { if (on) return; on = true; try { return await fn(); } finally { on = false; } }; }
   const core = { oneAtATime, MXUSD, ccyName, ccyOf, mx, tok, fmtPx, abbrev, cut, ax6, cleanNum, coinAmount, slipOf, roleLabel, terminal, bestLine, review, takeResult, prelock, stages, swapItem, HIDE_ASK, launch, makerLive, historyList, unfinished, sweepLines, stoppedNote, RUNGS, clampLevels, ladderPrices, rungSize, lpPick, makerForm, ladderSummary, midLine, offerState, notAnsweredLine, COIN_CAP, coinWarn, dealStatus, dealCanAct, termsProblem, CSV_COLS, csv, sendReview, haltCard, offline };
-  if (typeof document === "undefined") return Object.assign({ Act }, core);
+  const defaultSlip = 4.2;
+  if (typeof document === "undefined") return Object.assign({ Act, slippage: () => defaultSlip }, core);
 
   // ======================================================================== the screens
   const $ = (id) => document.getElementById(id);
@@ -479,7 +480,7 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
   let D = null;   // deps from app.js: api, copy, dialog, running(), consolidateToken, exportKey() (ETH Wallet's gated key dialog), go(tab), repaintStrip()
   const S = { st: { ready: false }, book: null, swaps: null, bals: null, mc: null, mh: null, otc: null, sell: false, typed: null, said: null, answers: {}, at: 0, tab: "", busy: false,
-    slip: slipOf(pref("dexicon_ax_slip")) || 4.2, hidden: new Set((pref("dexicon_ax_hidden") || "").split(",").filter(Boolean)) };
+    slip: slipOf(pref("dexicon_ax_slip")) || defaultSlip, hidden: new Set((pref("dexicon_ax_hidden") || "").split(",").filter(Boolean)) };
   const api = () => D.api;
   const ccy = () => ccyOf(S.st), halted = () => !!(S.st && S.st.halt);
   /** is the screen on show one of the shared ones (Activity, Assets, Settings, History), which dexicon-ui.js draws? */
@@ -991,6 +992,6 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     const b = body(); if (b && SCREENS[S.tab] && b.dataset.tab === S.tab) { b.innerHTML = ""; render(S.tab, b); } else load("").then(D.repaintStrip, D.repaintStrip);
   }
 
-  return Object.assign({ Act, init: (deps) => { D = deps; api().axStatus().then((s) => { if (s) { S.st = s; D.repaintStrip(); } }).catch(() => {}); }, render, onUpdate, reset, tick, click, switchCurrency, part, activityItems, historyItems, shared,
+  return Object.assign({ Act, slippage: () => S.slip, init: (deps) => { D = deps; api().axStatus().then((s) => { if (s) { S.st = s; D.repaintStrip(); } }).catch(() => {}); }, render, onUpdate, reset, tick, click, switchCurrency, part, activityItems, historyItems, shared,
     pill: () => ({ text: "⇄  " + (S.switching ? I18N.t("Switching…") : ccy()), currency: S.st.currency || "", busy: !!S.switching, label: I18N.t("Trading {ccy}. Activate to switch to {currency}.", { ccy: ccy(), currency: (S.st.currency === "minima" ? "MxUSD" : "MINIMA") }) }) }, core);
 });

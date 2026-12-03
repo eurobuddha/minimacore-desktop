@@ -10,6 +10,9 @@
   <link rel="stylesheet" href="mail.css" />   <!-- the Mail panel, scoped to .mailapp -->
   <link rel="stylesheet" href="chat.css" />   <!-- the KeetChat panel, scoped to .chatapp -->
   <link rel="stylesheet" href="apps.css" />   <!-- the tray apps in their originals' own designs (ETH Wallet, Vestr, miniMall, Web Wallet, Faucet) -->
+  <link rel="stylesheet" href="dexicon-basic.css" />
+  <link rel="stylesheet" href="dexicon-basic-trade.css" />
+  <link rel="stylesheet" href="dexicon-basic-ax.css" />
   <link rel="stylesheet" href="dexicon.css" />   <!-- Dexicon: its full-screen chrome and room 3 (Exchange) -->
 </head>
 <body>
@@ -65,6 +68,7 @@
       <div class="dx-top" id="dxTop">
         <div class="dx-head">
           <h1 class="dx-logo">◆ DEXICON</h1>
+          <div id="dxModes" class="dx-modes" role="group" aria-label="Dexicon" hidden><button data-design="basic">Basic</button><button data-design="advanced">Advanced</button></div>
           <span class="dx-pill dx-pill--ver" id="dxVer">v…</span>
           <button class="dx-pill dx-pill--sq" id="dxTheme" aria-label="Switch Dexicon to its light theme">☀</button>
           <button class="dx-pill dx-pill--sq" id="dxClose" aria-label="Back to Minima Core">✕</button>
@@ -123,6 +127,7 @@
         <div id="chatBody"></div>
       </section>
 
+      <section class="dxapp" id="dxBasicBody" aria-label="Dexicon" hidden></section>
       <section class="view" id="view-pandapools">
         <div class="dxapp" id="dxPpBody"></div>   <!-- room ② Pools: PandaPools as the phone draws it inside Dexicon (dexicon-pp.js) -->
       </section>
@@ -308,6 +313,10 @@
   <script src="dexicon-core.js"></script>
   <script src="dexicon-ax.js"></script>
   <script src="dexicon-pp.js"></script>
+  <script src="dexicon-basic-journey.js"></script>
+  <script src="dexicon-basic.js"></script>
+  <script src="dexicon-basic-trade.js"></script>
+  <script src="dexicon-basic-ax.js"></script>
   <script src="dexicon-ui.js"></script>
   <script src="entropy-core.js"></script>   <!-- Entropy's maths (BIP39 from dice, the die face), no DOM: window.EntropyCore -->
   <script src="futurecash.js"></script>   <!-- Future Cash Next's screens: only functions, called by app.js -->

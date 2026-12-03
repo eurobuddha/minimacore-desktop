@@ -115,6 +115,46 @@ test("boot: the real host comes up on the scripted node, on the MINIMA market", 
   node.book.length = 0;
 });
 
+test("Basic reads per-part fees and opens an idle market without publishing; an active private deal blocks switching", async () => {
+  const before = kinds(), raws = ETH.raws.length;
+  const w = await atomix.wallet(true);
+  const price = A.ethtx.priced(1000000000n, 1000000000n);
+  assert.equal(w.bals.buyFeeWei, String(price * A.engine.startGasLimit(true)));
+  assert.equal(w.bals.sellFeeWei, String(price * A.engine.startGasLimit(false)));
+  assert.equal((await atomix.wallet()).bals.buyFeeWei, undefined);
+  await atomix.switchCurrency("mxusdt", true);
+  assert.equal(atomix.status().currency, "mxusdt");
+  // The standalone user enters USDT to spend. Across two price levels the advanced coin target costs more.
+  const scan = A.book.scan;
+  const maker = { signerPk: TAKER_PK, minimaAvail: 100, usdtAvail: 100, pairs: { USDT: { en: true, min: 0,
+    bids: [{p: 1, a: 10}], asks: [{p: 1, a: 10}, {p: 1.02, a: 10}] } } };
+  let frozen;
+  try {
+    A.book.scan = cb => cb(null, { [TAKER_PK]: maker });
+    const old = await atomix.swapPreview(false, "15", 4.2);
+    assert.equal(old.plan.filledMinima, 15);
+    assert.ok(old.plan.totalUsdt > 15);
+    frozen = await atomix.quote(false, "15", 4.2, true);
+    assert.equal(frozen.plan.legs.length, 2);
+    const raw = frozen.plan.legs.reduce((sum, leg) => sum + A.dec.parseUnits(leg.usdt, 6), 0n);
+    assert.ok(raw <= 15000000n && raw > 14900000n, "the exact sum of all rounded locks fits the typed budget");
+    const partial = await atomix.swapPreview(false, "40", 4.2, true);
+    assert.equal(partial.plan.partial, true);
+    const sell = await atomix.swapPreview(true, "8", 0, true);
+    assert.equal(sell.single.minima, "8");
+  } finally { A.book.scan = scan; }
+  const read = A.otc.allDeals;
+  try {
+    A.otc.allDeals = cb => cb(null, [{currency: "mxusdt", status: "PROPOSED"}]);
+    await assert.rejects(atomix.switchCurrency("minima", true), /private deal is active/);
+    assert.equal(atomix.status().currency, "mxusdt");
+  } finally { A.otc.allDeals = read; }
+  await atomix.switchCurrency("minima", true);
+  await assert.rejects(atomix.swapExecute(frozen.quoteId), /market changed/);
+  assert.deepEqual(kinds(), before, "no market withdrawal or publication");
+  assert.equal(ETH.raws.length, raws, "no Ethereum transaction");
+});
+
 test("the incident of 30 Nov 2026 through the host: locks priced on a ladder the maker replaced are ALL answered, each once", async () => {
   const O1 = [0.0029403, 0.0029106, 0.0028809, 0.0028512];
   const O2 = [0.0029105999999999997, 0.0028812, 0.0028518, 0.0028223999999999996];

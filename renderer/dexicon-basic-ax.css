@@ -1,0 +1,14 @@
+.bax { max-width: 42rem; margin-inline: auto; display: grid; gap: .9rem; }
+.bax h2, .bax h3, .bax p { margin: 0; }
+.bax h3 { font-size: 1rem; }
+.bax-group { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.bax-ticket, .bax-provider, .bax [data-baxnode="body"] { display: grid; gap: .7rem; }
+.bax-ticket { padding: 1rem; }
+.bax-ticket label { display: grid; gap: .35rem; }
+.bax-ticket input { font-variant-numeric: tabular-nums; width: 100%; box-sizing: border-box; }
+.bax-ticket input[data-baxinput="pay"], .bax-ticket strong { font-size: 1.55rem; }
+.bax-ticket hr { width: 100%; border: 0; border-top: 1px solid currentColor; opacity: .18; }
+.bax-label, .bax [data-baxnode="rate"], .bax [data-baxnode="explain"] { font-size: .87rem; }
+.bax [data-baxnode="action"], .bax [data-baxnode="notice"] { display: grid; gap: .55rem; white-space: pre-line; }
+.bax [data-baxnode="notice"]:empty { display: none; }
+.bax .dx-btn:disabled { opacity: .5; }

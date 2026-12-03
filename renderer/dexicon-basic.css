@@ -1,0 +1,44 @@
+/* Standalone Dexicon's Basic header, Home and progress cards use the current Dexicon theme. */
+.dx-modes:not([hidden]) { display: inline-flex; gap: 2px; border: 1px solid var(--dx-border); border-radius: 20px; padding: 3px; background: var(--dx-surface); }
+.dx-modes button { border: 0; border-radius: 16px; background: transparent; color: var(--dx-dim); font: 600 12px/1.4 var(--dx-sans); padding: 5px 12px; cursor: pointer; }
+.dx-modes button[aria-pressed="true"] { color: var(--dx-text); background: var(--dx-accent-soft); }
+.dx-modes button:focus-visible { outline: 2px solid var(--dx-accent); }
+.shell[data-mode="dex"][data-dx-design="basic"] :is(#dxRail,.dx-strip,#dxVer,#view-dexicon,#view-pandapools,#view-atomix) { display:none; }
+#dxBasicBody[hidden] { display: none; }
+#dxBasicBody { min-height: 100%; padding: clamp(14px,3vw,30px); font: 400 15px/1.45 var(--dx-sans); color: var(--dx-text); }
+.dxb-page { max-width: 760px; margin: 0 auto; }
+.dxb-page h2 { font: 700 clamp(22px,3vw,30px)/1.2 var(--dx-sans); margin: 2px 0 14px; color: var(--dx-text); }
+.dxb-page h3 { font: 700 12px/1.3 var(--dx-sans); letter-spacing:.065em; margin: 22px 0 7px; color: var(--dx-dim); }
+.dxb-card,.dxb-live,.dxb-outcome,.dxb-safe { display:block; width:100%; border:1px solid var(--dx-border); background:var(--dx-surface); color:var(--dx-text); border-radius:18px; margin:0 0 12px; overflow:hidden; }
+.dxb-page button { cursor:pointer; }
+.dxb-row { display:flex; width:100%; align-items:center; text-align:left; gap:14px; padding:13px 18px; border:0; background:transparent; color:var(--dx-text); }
+.dxb-row+.dxb-row { border-top:1px solid var(--dx-border); }
+.dxb-row:hover,.dxb-journey:hover { background:var(--dx-surface2); }
+.dxb-badge { display:inline-grid; place-items:center; width:36px; height:36px; border-radius:50%; background:var(--dx-accent-soft); color:var(--dx-accent); font-weight:700; font-size:20px; }
+.dxb-row[data-basic="dollar"] .dxb-badge,.dxb-row[data-basic="otc"] .dxb-badge { background:#207f70; color:#fff; }
+.dxb-row>span:last-child { margin-inline-start:auto; color:var(--dx-dim); font-size:22px; }
+.dxb-page strong,.dxb-page small,.dxb-page b { display:block; }
+.dxb-page small,.dxb-page p { color:var(--dx-dim); }
+.dxb-page small { font-size:13px; margin-top:3px; }
+.dxb-between { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.dxb-have,.dxb-journey,.dxb-outcome,.dxb-safe,.dxb-live { padding:15px 18px; text-align:left; }
+.dxb-have h3 { margin:0; }
+.dxb-balances { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; margin-top:12px; }
+.dxb-balances>div { display:flex; gap:8px; align-items:baseline; font-variant-numeric:tabular-nums; }
+.dxb-balances span,.dxb-between>span { font-size:12px; color:var(--dx-dim); }
+.dxb-live { background:var(--dx-accent-soft); }
+.dxb-bar { display:flex; gap:4px; margin:10px 0; }
+.dxb-bar i { flex:1; height:4px; border-radius:4px; background:var(--dx-border); }
+.dxb-bar i.done { background:var(--dx-in); }
+.dxb-bar i.current { background:var(--dx-accent); }
+.dxb-safe,.dxb-outcome[data-end="done"] { border-inline-start:3px solid var(--dx-in); }
+.dxb-outcome[data-end="attention"] { border-inline-start:3px solid var(--dx-red); }
+.dxb-safe p,.dxb-outcome p { margin:4px 0 0; }
+.dxb-steps { margin:10px 0 18px; padding-inline-start:30px; }
+.dxb-steps li { padding:8px; color:var(--dx-dim); }
+.dxb-steps .current { color:var(--dx-accent); }
+.dxb-steps .done { color:var(--dx-text); }
+.dxb-page>.dx-btn { margin:8px 8px 10px 0; }
+@media(max-width:520px) { .dx-modes button { padding:4px 8px; } .dxb-row { padding:12px; gap:9px; } }
+
+.dxb-row em { margin-inline-start:4px; color:var(--dx-in); font-size:10px; font-style:normal; }
