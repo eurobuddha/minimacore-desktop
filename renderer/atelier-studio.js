@@ -159,16 +159,7 @@ function reshrinkB64(b64, budget, cb) {
     if(!result)throw Error("The image could not be fitted into the artwork budget.");
     return result;
   }
-  async function edit(value,{rotation,zoom,tone}) {
-    const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error("Could not read the artwork."));img.src=b64src(value);});
-    const c=document.createElement("canvas"),side=Math.min(1080,img.width,img.height);
-    c.width=side;c.height=side;const g=c.getContext("2d");
-    g.translate(side/2,side/2);g.rotate(rotation*Math.PI/180);g.filter="brightness("+tone+"%)";
-    const scale=side/Math.min(img.width,img.height)*zoom;
-    g.drawImage(img,-img.width*scale/2,-img.height*scale/2,img.width*scale,img.height*scale);
-    return shrink(c.toDataURL("image/jpeg",.92).split(",")[1],16000);
-  }
-  return {src:b64src,mime:b64Mime,shrink,square,picked,edit};
+  return {src:b64src,mime:b64Mime,shrink,square,picked};
 })();
 
 const AtelierStudio=(()=>{
@@ -259,15 +250,64 @@ const AtelierStudio=(()=>{
       try{const o=model.mintOptions(row(c.kind).value);meter.textContent=I18N.t("Metadata {n} B · image room {room} B",{n:model.length(o),room:o.kind===COLLECTION?Math.max(0,model.room(o)):Math.max(0,(o.kind==="NFT"&&o.amount==="1"?model.SENDABLE_MAX:model.META_MAX)-model.length({...o,icon:""}))});}
       catch(e){meter.textContent=e.message;}
     }
-    function plateRoom(data,index) {
-      const single=index===null,original=single?data.icon:data.images[index];head("Plate room",()=>editor(c.kind));
-      const preview=node("div");preview.className="atelier-edit-preview";const img=node("img");img.src=images.src(original);preview.append(img);view.append(preview);
-      const settings={rotation:0,zoom:1,tone:100};
-      for(const [key,label,min,max,step] of [["rotation","Rotate",-180,180,90],["zoom","Crop",1,3,.05],["tone","Tone",35,170,1]]) {
-        const l=node("label",I18N.t(label)),input=node("input");input.type="range";Object.assign(input,{min,max,step,value:settings[key]});
-        input.oninput=()=>{settings[key]=Number(input.value);img.style.transform="rotate("+settings.rotation+"deg) scale("+settings.zoom+")";img.style.filter="brightness("+settings.tone+"%)";};l.append(input);view.append(l);
+    async function plateRoom(data,index) {
+      const single=index===null,original=single?data.icon:data.images[index];
+      head("Plate room",()=>editor(c.kind));
+      const preview=node("div"),canvas=node("canvas"),image=new Image();
+      preview.className="atelier-edit-preview";preview.append(canvas);view.append(preview);
+      image.src=images.src(original);await image.decode();
+      if(c.closed || !preview.isConnected)return;
+      const s=AtelierPlate.settings(), controls=node("div");controls.className="atelier-plate-controls";view.append(controls);
+      let box,pending=false;
+      const paint=()=>{pending=false;if(canvas.isConnected)box=AtelierPlate.paint(canvas,image,s,480);};
+      const queue=()=>{if(!pending){pending=true;requestAnimationFrame(paint);}};
+      function recenter(){s.x=0;s.y=0;s.zoom=1;zoom.value="1";queue();}
+      function select(label,entries,change) {
+        const l=node("label",I18N.t(label)),input=node("select");
+        for(const [value,text] of entries){const opt=node("option",I18N.t(text));opt.value=value;input.append(opt);}
+        input.onchange=()=>change(input.value);l.append(input);controls.append(l);
       }
-      view.append(btn("Apply",async()=>{const output=await images.edit(original,settings);if(!output)throw Error("Could not fit the edited plate.");if(single)data.icon=output;else data.images[index]=output;changed();editor(c.kind);}));
+      function slider(label,key,min,max,step) {
+        const l=node("label",I18N.t(label)),input=node("input");input.type="range";
+        Object.assign(input,{min,max,step,value:s[key]});input.oninput=()=>{s[key]=Number(input.value);queue();};
+        l.append(input);controls.append(l);return input;
+      }
+      select("Crop",[[1,"1 : 1"],[.8,"4 : 5"],[0,"Free"]],value=>{s.aspect=Number(value);recenter();});
+      select("Look",["None","Noir","Vivid","Warm","Fade"].map(v=>[v,v]),value=>{s.look=value;queue();});
+      const zoom=slider("Zoom","zoom",1,8,.05);
+      for(const [label,key,min,max] of [["Brightness","brightness",-1,1],["Contrast","contrast",.5,1.5],["Colour","saturation",0,2]])
+        slider(label,key,min,max,.01);
+      const orient=node("div");orient.className="atelier-plate-actions";controls.append(orient);
+      orient.append(btn("Rotate 90 degrees",()=>{s.rotation=(s.rotation+90)%360;recenter();}));
+      for(const [label,key] of [["Flip H","flipX"],["Flip V","flipY"]]) {
+        const flip=btn(label,()=>{s[key]=!s[key];flip.setAttribute("aria-pressed",String(s[key]));queue();});
+        flip.setAttribute("aria-pressed","false");orient.append(flip);
+      }
+      let drag=null;
+      const clamp=v=>Math.max(-1,Math.min(1,v));
+      canvas.tabIndex=0;canvas.setAttribute("aria-label",I18N.t("Pan crop"));
+      canvas.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,id:e.pointerId};canvas.setPointerCapture(e.pointerId);};
+      canvas.onpointermove=e=>{
+        if(!drag || drag.id!==e.pointerId || !box)return;
+        if(box.travelX)s.x=clamp(s.x-2*(e.clientX-drag.x)*box.w/(canvas.clientWidth*box.travelX));
+        if(box.travelY)s.y=clamp(s.y-2*(e.clientY-drag.y)*box.h/(canvas.clientHeight*box.travelY));
+        drag.x=e.clientX;drag.y=e.clientY;queue();
+      };
+      canvas.onlostpointercapture=()=>{drag=null;};
+      canvas.onkeydown=e=>{
+        const delta={ArrowLeft:[-.1,0],ArrowRight:[.1,0],ArrowUp:[0,-.1],ArrowDown:[0,.1]}[e.key];
+        if(delta){e.preventDefault();s.x=clamp(s.x+delta[0]);s.y=clamp(s.y+delta[1]);queue();}
+      };
+      canvas.onwheel=e=>{e.preventDefault();s.zoom=Math.max(1,Math.min(8,s.zoom*(e.deltaY<0?1.1:1/1.1)));zoom.value=String(s.zoom);queue();};
+      paint();
+      view.append(btn("Apply",async()=>{
+        const output=node("canvas");AtelierPlate.paint(output,image,s,1440);
+        const encoded=await images.shrink(output.toDataURL("image/jpeg",.95).split(",")[1],16000);
+        if(!encoded)throw Error("Could not fit the edited plate.");
+        if(c.closed || !preview.isConnected)return;
+        if(single)data.icon=encoded;else data.images[index]=encoded;
+        changed();editor(c.kind);
+      }));
     }
     function pick(parent,label,handler,accept="image/*",multiple=false){
       const l=node("label",I18N.t(label)),input=node("input");input.type="file";input.accept=accept;input.multiple=multiple;
@@ -282,7 +322,7 @@ const AtelierStudio=(()=>{
           const r=node("div");for(const k of [traits?"trait_type":"key","value"]) {const field=node("input");field.setAttribute("aria-label",I18N.t(k==="value"?"Value":"Name"));field.value=v[k];field.oninput=()=>{v[k]=field.value;changed();budget();};r.append(field);}
           r.append(btn("Remove",()=>{items.splice(idx,1);changed();redraw();}));box.append(r);
         }
-        if(items.length<12)box.append(btn(traits?"Add trait":"Add field",()=>{items.push(traits?{trait_type:"",value:""}:{key:"",value:""});changed();redraw();}));
+        if(items.length<(traits?12:10))box.append(btn(traits?"Add trait":"Add field",()=>{items.push(traits?{trait_type:"",value:""}:{key:"",value:""});changed();redraw();}));
       }redraw();parent.append(box);
     }
     async function upload(files,d) {

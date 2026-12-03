@@ -73,3 +73,31 @@ test("mint review and its signed submission use the saved draft's supply and met
   assert.equal(f.reviews[0].walletId,wallet);assert.equal(f.reviews[0].amount,"12");assert.equal(f.reviews[0].name,"Paper");
   assert.equal(f.posted[0].amount,"12");assert.equal(f.posted[0].burn,undefined);assert.deepEqual(f.posted[0].extra,{});
 });
+
+test("Plate room uses source-space crop coordinates at each aspect, zoom and quarter turn",()=>{
+  const plate=require("../renderer/atelier-plate"),s=plate.settings();
+  let box=plate.crop(400,200,s);assert.deepEqual([box.left,box.top,box.w,box.h],[100,0,200,200]);
+  s.aspect=.8;s.x=1;box=plate.crop(400,200,s);assert.deepEqual([box.left,box.w,box.h],[240,160,200]);
+  s.aspect=0;s.rotation=90;s.zoom=2;s.x=-1;s.y=1;box=plate.crop(400,200,s);
+  assert.deepEqual([box.rw,box.rh,box.left,box.top,box.w,box.h],[200,400,0,200,100,200]);
+});
+
+test("Plate room applies the Android looks and tone matrix to the same pixels as its preview",()=>{
+  const plate=require("../renderer/atelier-plate");
+  const change=(look,extra={})=>{const data=new Uint8ClampedArray([100,150,200,255]);plate.tone(data,{...plate.settings(),look,...extra});return [...data];};
+  assert.deepEqual(change("None"),[100,150,200,255]);
+  assert.deepEqual(change("Noir"),[143,143,143,255]);
+  assert.deepEqual(change("Warm"),[112,154,182,255]);
+  assert.deepEqual(change("Fade"),[117,162,207,255]);
+  assert.deepEqual(change("None",{saturation:0,brightness:1}),[255,255,255,255]);
+});
+test("custom tokens accept ten fields, reject eleven, and preserve twelve NFT traits",async()=>{
+  const f=fixture(),token=M.empty("Token");token.name="Gallery";
+  token.fields=Array.from({length:10},(_,i)=>({key:"field"+i,value:"x"}));
+  assert.equal(Object.keys(M.mintOptions(token).extra).length,10);
+  const rev=await f.svc.save(wallet,"Token","",token);token.fields.push({key:"eleven",value:"x"});
+  assert.throws(()=>M.mintOptions(token),/10 custom fields/);
+  assert.throws(()=>f.svc.save(wallet,"Token",rev,token),/Invalid Studio draft attributes/);
+  const nft=M.empty("NFT");nft.traits=Array.from({length:12},(_,i)=>({trait_type:"kind"+i,value:"y"}));
+  assert.equal(M.mintOptions(nft).attributes.length,12);await f.svc.save(wallet,"NFT","",nft);
+});

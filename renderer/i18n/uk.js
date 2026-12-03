@@ -7351,3 +7351,22 @@
   "Web verification URL": "Адреса вебперевірки",
   "You do not hold a spendable coin of this asset.": "У вашому гаманці немає доступної до витрачання монети цього активу."
 }, { review: ["A simple wallet address is required for this proof.", "Add music", "Add photo", "Add post", "Add video", "Attach music", "Attach photo", "Attach video", "Back to my Salon", "Caption", "Check the gallery entry.", "Check the link and label.", "Check the post and attachment.", "Check the profile URL.", "Check the profile text and its length.", "Choose a saved hosting destination.", "Invalid holding.", "Invalid media URL.", "Invalid media type.", "Invalid profile edit.", "Invalid profile entry.", "Media exceeds its declared length.", "Media unavailable.", "Media was truncated.", "Play audio", "Profile", "Save and publish", "Showcase", "The asset is no longer in this wallet.", "The holding proof is incomplete.", "The host returned an invalid media URL.", "The media file changed.", "The node could not export the coin proof.", "The node could not sign the holding proof.", "The profile changed. Reopen the editor.", "The resized image exceeds its size limit.", "The wallet balance is unavailable.", "This file does not match the selected media type.", "This holding proof exceeds the profile size limit.", "This media file exceeds the size limit.", "This section has too many entries.", "Web verification URL", "You do not hold a spendable coin of this asset."] });
+
+// Android Atelier Plate room and FILTR labels.
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Free": "Вільно",
+  "Brightness": "Яскравість",
+  "Contrast": "Контраст",
+  "Colour": "Колір",
+  "Rotate 90 degrees": "Повернути на 90 градусів",
+  "Flip H": "По горизонталі",
+  "Flip V": "По вертикалі",
+  "Noir": "Ч/Б",
+  "Vivid": "Яскраво",
+  "Warm": "Тепло",
+  "Fade": "Блякло",
+  "Look": "Ефект",
+  "Zoom": "Масштаб",
+  "Pan crop": "Посунути область обрізання",
+  "A token can have up to 10 custom fields.": "Токен може мати щонайбільше 10 додаткових полів."
+}, {review:["Look", "Zoom", "Pan crop", "A token can have up to 10 custom fields."]});

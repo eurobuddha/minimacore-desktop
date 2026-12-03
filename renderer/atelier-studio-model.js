@@ -19,6 +19,7 @@ const AtelierStudioModel=(()=>{
       Object.assign(o,{amount:d.amount.trim(),decimals:d.kind==="NFT"?0:Number(d.decimals)});
       if(d.kind==="NFT") Object.assign(o,{creator:d.creator.trim(),attributes:d.traits});
       else {
+        if(d.fields.length>10)throw Error(message("A token can have up to 10 custom fields."));
         const extra={};
         for(const {key,value} of d.fields) {
           if(!/^[a-z][a-z0-9_]{0,31}$/i.test(key) || Object.hasOwn(extra,key) || ["name","url","description","ticker","webvalidate","external_url","owner","nft","icon","attributes","constructor","prototype"].includes(key.toLowerCase()))
