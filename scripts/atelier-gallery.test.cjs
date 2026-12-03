@@ -63,3 +63,14 @@ test("a definition without the requested token identity cannot change adoption",
   fixture([item],{[token]:{status:true,response:{script,name:item.token}}});
   assert.equal((await gallery.gallery()).collections.length,0);
 });
+
+test("a manual scan verifies held collections, reports the creator and returns only listed artwork links",async()=>{
+  const meta={...item.token,external_url:"https://example.invalid/gallery"};
+  fixture([item],{[token]:{status:true,response:{tokenid:token,script,name:meta}}});
+  const scan=await gallery.gallery(true);
+  assert.deepEqual(scan.scanned,[token.toLowerCase()]);
+  assert.equal(scan.collections[0].mine,true);
+  assert.equal(await gallery.artworkLink(pk,token,"externalurl"),meta.external_url);
+  await assert.rejects(gallery.artworkLink(pk,token,"name"),/Invalid artwork link/);
+  await assert.rejects(gallery.artworkLink(pk,id("C"),"base"),/Invalid artwork link/);
+});

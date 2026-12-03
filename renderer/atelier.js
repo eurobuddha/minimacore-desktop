@@ -97,7 +97,7 @@ const AtelierGallery = (() => {
     }
     const input = element("input","atelier-search");
     input.type = "search"; input.setAttribute("aria-label", t("Search")); input.placeholder = t("Search"); input.value = search;
-    nav.append(input,button(t("Scan wallet"),open)); host.append(nav);
+    nav.append(input,button(t("Scan wallet"),scanWallet)); host.append(nav);
     const sections = element("div","atelier-sections"); host.append(sections);
     function results() {
       sections.replaceChildren();
@@ -184,9 +184,30 @@ const AtelierGallery = (() => {
         previous.disabled=index<=0;next.disabled=index>=lots.length-1;
         nav.append(previous,element("span","","#"+(coin?.edition || index+1)),next);info.append(nav);
       }
-      for (const [label,value] of [[t("Token ID"),row.tokenid],[t("Coin ID"),coin?.coinid],[t("Address"),coin?.address],[t("Creator key"),row.creatorpk],[t("Base URL"),row.base],[t("External URL"),row.externalurl]]) {
-        if(value) info.append(identifier(label,value));
+      if (row.description) info.append(element("p","",row.description));
+      const traits=row.itemtraits?.[coin?.edition] || row.attributes;
+      if (Array.isArray(traits)) for (const trait of traits) {
+        if (typeof trait?.trait_type==="string" && ["number","string"].includes(typeof trait.value)) info.append(identifier(trait.trait_type,String(trait.value)));
       }
+      for (const [label,value] of [["Token ID",row.tokenid],["Coin ID",coin?.coinid],["Address",coin?.address],["Creator key",row.creatorpk],["Creator address",row.creatoraddr],
+          ["Mode",row.mode==="url"?t("URL-hosted"):row.mode?t("Embedded"):""],["Editions",row.size],["File type",row.mode==="url" && row.ext],
+          ["Contract",row.id || coin?.collection ? t(row.webvalidate?"Locked + web validate":"Locked edition"):""]]) {
+        if(value) info.append(identifier(t(label),String(value)));
+      }
+      for (const port of coin?.state || []) info.append(identifier(t("State")+" "+port.port,String(port.data)));
+      for (const [field,label] of [["externalurl","External URL"],["webvalidate","Web validation URL"],["base","Base URL"],["icon","Icon"]]) {
+        const value=row[field];
+        if (typeof value!=="string" || !/^(?:https?|ar|ipfs):\/\//i.test(value)) continue;
+        const box=identifier(t(label),value);
+        box.append(button(t("Open"),async()=>{try{await api.atelierLink(snapshot.walletId,row.tokenid,field);}catch(e){toast(ipcError(e),"err");}}));
+        info.append(box);
+      }
+      if (row.webvalidate && row.tokenid) {
+        const badge=element("span");badge.innerHTML=tokIconHtml(row.tokenid,{name:{name:row.name,webvalidate:row.webvalidate}},false);info.append(badge);
+      }
+      if (canTransfer(coin)) info.append(button(t("Transfer"),()=>{
+        plate=coin;close();draw();root().querySelector(".atelier-transfer [name=recipient]")?.focus();
+      }));
       const img=picture.querySelector("img");
       if(img) info.append(button(t("Save artwork"),()=>exportArt(img,row.name,"save")),button(t("Copy artwork"),()=>exportArt(img,row.name,"copy")));
       dialog.replaceChildren(picture,info);
@@ -198,6 +219,10 @@ const AtelierGallery = (() => {
     };
     dialog.onclose=()=>{dialog.remove();};
     root().append(dialog);paint();dialog.showModal();
+  }
+  function canTransfer(coin) {
+    return coin && coins.some(owned=>owned.coinid.toLowerCase()===coin.coinid.toLowerCase()) &&
+      !coin.pending && coin.age>=3 && (!coin.collection || coin.edition);
   }
   function detail(host) {
     const row = selected, owned = coins.filter(c => c.tokenid === row.tokenid);
@@ -288,7 +313,7 @@ const AtelierGallery = (() => {
       for (const port of current.state || []) inspector.append(identifier(t("State") + " " + port.port, String(port.data)));
     }
     if (row.error) inspector.append(element("p","",row.error));
-    if (current && ownedIds.has(current.coinid.toLowerCase()) && !current.pending && current.age >= 3 && (!current.collection || current.edition)) {
+    if (canTransfer(current)) {
       const form = element("form","atelier-transfer"), recipient = element("input");
       recipient.name="recipient"; recipient.required=true; recipient.placeholder=t("Recipient address"); recipient.setAttribute("aria-label",recipient.placeholder);
       form.append(recipient,element("button","",t("Transfer"))); inspector.append(form);
@@ -309,6 +334,22 @@ const AtelierGallery = (() => {
     host.append(title);
     if (snapshot.unavailable) host.append(element("p","",t("Some tokens could not be checked.")));
     if (section === "manage") { manage(host); return; }
+    if (section === "scan") {
+      host.append(element("h2","",t("Scan wallet")));
+      const matches=new Set(snapshot.scanned || []);
+      const rows=snapshot.collections.filter(row=>matches.has(row.tokenid?.toLowerCase()));
+      if (!rows.length) host.append(element("p","",t("No matching items.")));
+      for (const row of rows) {
+        const entry=element("section","atelier-settings");
+        const owned=coins.filter(c=>c.tokenid.toLowerCase()===row.tokenid.toLowerCase());
+        entry.append(button(row.name,()=>{section="gallery";inspect(row);}),
+          element("p","",t("In your wallet")+" · "+owned.length+" / "+t("Editions")+" · "+row.size),
+          identifier(t("Token ID"),row.tokenid));
+        if (row.mine) entry.append(element("p","atelier-caption",t("Creator")));
+        host.append(entry);
+      }
+      host.append(button(t("Done"),back));return;
+    }
     if (section === "log") {
       const text=logLines.join("\n");
       const copyLog=button(t("Copy"),()=>copy(text)), clearLog=button(t("Clear"),()=>showLog(true));
@@ -339,13 +380,15 @@ const AtelierGallery = (() => {
     try { await window.AtelierStudio.open(root(),{walletId:wallet,lane,onClose:()=>{section="gallery";open();}}); }
     catch(e) { if (activeView==="atelier" && request===ticket) {section="gallery";draw();toast(ipcError(e),"err");} }
   }
+  function scanWallet() {
+    request++;section="scan";selected=null;plate=null;
+    root().replaceChildren(element("p","",t("Scanning…")));
+    return open();
+  }
   function manage(host) {
     const controls=element("section","atelier-settings");
     controls.append(element("h2","",t("Manage")));
-    controls.append(button(t("Scan wallet"),async()=>{
-      back(); await open();
-      if (activeView === "atelier" && section === "gallery") toast(t("Scan complete"));
-    }));
+    controls.append(button(t("Scan wallet"),scanWallet));
     if (window.AtelierHosts) controls.append(button(t("Manage destinations"),()=>{
       section="hosting"; host.replaceChildren();
       child=window.AtelierHosts.open(host,{app:"atelier",walletId:snapshot.walletId,onClose:()=>{section="manage";draw();}});
@@ -360,15 +403,17 @@ const AtelierGallery = (() => {
     if (["dispatch","studio","hosting"].includes(section)) return;
     const epoch = ++sequence;
     try {
-      const next = await api.atelierGallery();
+      const next = await api.atelierGallery(section === "scan");
       const [pieces,journal] = await Promise.all([api.nftList(),api.atelierStatus()]);
       if (epoch !== sequence || activeView !== "atelier") return;
       if (journal?.id !== next.walletId || pieces.some(c => c.wallet !== next.walletId)) throw Error(t("The node wallet changed. Review the action again."));
       if (snapshot?.walletId !== next.walletId) { selected = null; plate = null; logLines=[]; if(section==="log")section="manage"; }
+      const editing = snapshot?.walletId === next.walletId && (
+        root().querySelector("dialog[open]") || root().querySelector(".atelier-transfer input:focus"));
       snapshot = next; coins = pieces; mintState = journal;
       if (selected) selected = next.collections.concat(next.holdings).find(r => selected.id ? selected.id === r.id : selected.tokenid === r.tokenid);
 
-      draw();
+      if (!editing || !selected) draw();
     } catch (e) {
       if (epoch !== sequence || activeView !== "atelier") return;
       root().replaceChildren(element("p","",ipcError(e)),button(t("Retry"),open));

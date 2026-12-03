@@ -408,7 +408,7 @@
     shopNftState: async (ref) => ({ auto: Q.get("auto") === "on", lines: ref !== "ORD-FAKE0004" ? [] : [{ key: "ORD-FAKE0004:" + NFT_ZEBRA, name: "Zebra (fake)", tokenid: NFT_ZEBRA, qty: 1, idx: 0, bundle: false,
       state: Q.get("nft") || "ready", txpowid: Q.get("nft") === "sent" ? FAKE_PK("7X") : "", coins: [], why: "" }] }),
     flavor: async () => ({id: ["atelier","salon"].includes(Q.get("view")) ? "pandamonium" : "core"}),
-    atelierGallery: async () => ({walletId:FAKE_PK("A1"),collections:
+    atelierGallery: async manual => ({walletId:FAKE_PK("A1"),scanned:manual?[NFT_COL.toLowerCase()]:[],collections:
       ["Tidal Studies","Cut Paper","Seed Spiral","Primary Fields","Light Curves","Night Garden"].map((name,i)=>({
         id:i+1,tokenid:i ? FAKE_PK("B"+i) : NFT_COL,name,description:"A study in pattern and colour.",phase:"DONE",size:10,
         creatorpk:FAKE_PK("A1"),creatoraddr:ADDR,mine:true,mode:"embed",icon:window.previewAtelierPlates?.[i] || NFT_SVG

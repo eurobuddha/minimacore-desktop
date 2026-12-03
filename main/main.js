@@ -1277,6 +1277,15 @@ for (const [operation, fn] of Object.entries({
     if(target.canceled || !target.filePath) return false;
     await fs.promises.writeFile(target.filePath,image.toPNG());return true;
   },
+  link: async (walletId,tokenid,field) => {
+    const url=await require("./atelier").artworkLink(walletId,tokenid,field);
+    if (await netfetch.isBlockedHost(new URL(url).hostname)) throw Error("Invalid artwork link.");
+    const choice=await dialog.showMessageBox(win,{type:"question",message:lang.t("Open this public link?"),detail:url,
+      buttons:[lang.t("Cancel"),lang.t("Open")],defaultId:0,cancelId:0,noLink:true});
+    if (choice.response!==1) return;
+    await nftJobs.assertIdentity(walletId);
+    if (!freeze.isFrozen("atelier")) await shell.openExternal(url);
+  },
   engineLog: nftJobs.engineLog,
   gallery: require("./atelier").gallery,
   survey: require("./atelier").survey,

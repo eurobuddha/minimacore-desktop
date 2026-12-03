@@ -46,7 +46,15 @@ async function run() {
   if(shots) fs.writeFileSync(path.join(shots,"light-atelier-detail-1440x900.png"),(await win.webContents.capturePage()).toPNG());
   await js('document.querySelector(".atelier-hero").click()');
   await ready(win,"dialog.atelier-viewer[open]");
-  await js('document.querySelector(".atelier-viewer").close()');
+  await js("AtelierGallery.open()");
+  await ready(win,"dialog.atelier-viewer[open]");
+  assert.ok(await js('Array.from(document.querySelectorAll(".atelier-viewer button")).some(b=>b.textContent==="Transfer")'));
+  await js('Array.from(document.querySelectorAll(".atelier-viewer button")).find(b=>b.textContent==="Transfer").click()');
+  assert.ok(await js('document.activeElement?.name==="recipient"'));
+  await js('document.querySelector(".atelier-back").click()');
+  await js('Array.from(document.querySelectorAll("#atelierBody button")).find(b=>b.textContent==="Scan wallet").click()');
+  await ready(win,"#atelierBody .atelier-settings");
+  assert.ok(await js('document.getElementById("atelierBody").textContent.includes("Tidal Studies")'));
   await js('selectTab("minimall")');
   await ready(win,'[data-mall=atelier]');
   await js('document.querySelector("[data-mall=atelier]").click()');

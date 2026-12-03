@@ -24,7 +24,7 @@ function tokenMeta(raw) {
     size: Number(meta.size || root.totalamount || root.total || 0),
     base: string(meta.base), ext: string(meta.ext, ".png"), icon: string(meta.url || meta.image || meta.icon),
     externalurl: string(meta.external_url), webvalidate: string(meta.webvalidate),
-    itemtraits: object(meta.traits), ticker: string(meta.ticker), nft: String(meta.nft) === "true"
+    attributes: Array.isArray(meta.attributes) ? meta.attributes : [], itemtraits: object(meta.traits), ticker: string(meta.ticker), nft: String(meta.nft) === "true"
   };
 }
 
@@ -34,7 +34,7 @@ async function read(command) {
   return reply.response;
 }
 
-async function gallery() {
+async function gallery(manual = false) {
   return jobs.withWallet(null, async (state, save, walletId) => {
     const balance = await read("balance");
     const tip = Number((await read("block"))?.block);
@@ -44,13 +44,13 @@ async function gallery() {
     const mine = new Set(keys.map(k => String(k?.publickey || "").toLowerCase()));
     const known = new Map(state.collections.filter(r => r.tokenid).map(r => [r.tokenid.toLowerCase(),r]));
     const unfound = state.collections.filter(r => !r.tokenid);
-    const coins = [], changes = [], remove = new Set();
+    const coins = [], changes = [], remove = new Set(), scanned = new Set();
     let unavailable = 0;
     for (const holding of balance) {
       if (holding?.tokenid === "0x00") continue;
       if (!HEX.test(holding?.tokenid || "")) throw Error("Could not read the node wallet.");
       const tokenid = holding.tokenid, prior = known.get(tokenid.toLowerCase());
-      if (prior && prior.created !== 0) continue; // minted or pre-upgrade local jobs
+      if (!manual && prior && prior.created !== 0) continue; // minted or pre-upgrade local jobs
       let meta = tokenMeta(holding.token);
       const candidate = Number.isSafeInteger(meta.size) && meta.size > 0 && ["embed","url"].includes(meta.mode);
       if (candidate || prior) {
@@ -61,6 +61,7 @@ async function gallery() {
             String(definition.tokenid || "").toLowerCase() !== tokenid.toLowerCase()) { unavailable++; continue; }
         const pk = engineStateNftPk(definition.script);
         if (HEX.test(pk || "")) {
+          scanned.add(tokenid.toLowerCase());
           if (prior) continue;
           meta = tokenMeta(definition);
           // The shared mint engine must have first chance to bind an unconfirmed job to its token.
@@ -69,7 +70,8 @@ async function gallery() {
             created:0, posted:0, postedat:0, items:[], error:""});
           continue;
         }
-        if (prior && prior.created === 0 && prior.phase === "DONE") remove.add(prior.id);
+        if (prior && prior.created !== 0) continue;
+        if (prior && prior.phase === "DONE") remove.add(prior.id);
       }
       const single = meta.nft || (meta.icon && !meta.ticker && Number(holding.total) > 0 && Number(holding.total) <= 100);
       coins.push({...meta, tokenid, token:holding.token, name:meta.name, kind:single?"NFT":"Token",
@@ -95,9 +97,9 @@ async function gallery() {
       }
       save();
     }
-    return {walletId, unavailable, holdings:coins, collections:state.collections.filter(r => r.phase !== "BURIED" || Number.isSafeInteger(tip) && r.buriedat > 0 && tip-r.buriedat <= 50).map(row => ({
+    return {walletId, unavailable, scanned:manual ? [...scanned] : [], holdings:coins, collections:state.collections.filter(r => r.phase !== "BURIED" || Number.isSafeInteger(tip) && r.buriedat > 0 && tip-r.buriedat <= 50).map(row => ({
       id:row.id, tokenid:row.tokenid, name:row.name, description:row.description,
-      mode:row.mode, base:row.base, ext:row.ext, icon:row.icon, size:row.size, phase:row.phase,
+      itemtraits:row.itemtraits, attributes:row.attributes, mode:row.mode, base:row.base, ext:row.ext, icon:row.icon, size:row.size, phase:row.phase,
       creatorpk:row.creatorpk, creatoraddr:row.creatoraddr, mine:mine.has(String(row.creatorpk).toLowerCase()),
       webvalidate:row.webvalidate, externalurl:row.externalurl, error:row.error, previousPhase:row.previousPhase, buriedat:row.buriedat,
       stamped:(row.items || []).filter(item => item.sealed || item.coinid && !item.reservedat).length
@@ -122,4 +124,14 @@ async function departure(id,tokenid,coinid) {
   await jobs.assertIdentity(id);
   return result.length === 0;
 }
-module.exports = {gallery, survey, departure, tokenMeta};
+async function artworkLink(walletId,tokenid,field) {
+  if (!HEX.test(tokenid) || !["base","externalurl","webvalidate","icon"].includes(field)) throw Error("Invalid artwork link.");
+  const current = await gallery();
+  if (current.walletId !== walletId) throw Error("The node wallet changed. Review the action again.");
+  const row = [...current.collections,...current.holdings].find(item=>item.tokenid?.toLowerCase()===tokenid.toLowerCase());
+  const url = row?.[field];
+  const domain = require("./salon/domain");
+  if (!domain.remoteUrl(url)) throw Error("Invalid artwork link.");
+  return domain.httpUrl(url);
+}
+module.exports = {gallery, survey, departure, tokenMeta, artworkLink};
