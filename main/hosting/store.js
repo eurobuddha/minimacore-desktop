@@ -52,7 +52,9 @@ function createStore(file,safeStorage,platform=process.platform) {
     return current;
   }
   function masked(db,p,app) {
-    return Object.assign(clean(p),{id:p.id,def:(db.defaults[app] || db.profiles[0]?.id)===p.id,revision:p.revision,
+    const copy=clean(p);
+    if (p.type==="sftp" && p.sftp.hostKeyFp) copy.sftp.hostKeyFp=p.sftp.hostKeyFp;
+    return Object.assign(copy,{id:p.id,def:(db.defaults[app] || db.profiles[0]?.id)===p.id,revision:p.revision,
       savedSecrets:SECRET[p.type].filter(k=>Boolean(p.secrets[k]))});
   }
   function list(app) { appName(app); const db=load(); return db.profiles.map(p=>masked(db,p,app)); }
@@ -63,10 +65,13 @@ function createStore(file,safeStorage,platform=process.platform) {
     const keep=old && credentialSite(old)===credentialSite(next), previous=old?.secrets || {};
     const changes=input[next.type] || {}, secrets={};
     for(const k of SECRET[next.type]) {
+      if (next.type==="sftp" && k!==(next.sftp.auth==="key" ? "privateKey" : "password")) continue;
       if (Object.hasOwn(changes,k)) { if (changes[k]!=="") secrets[k]=seal(changes[k]); }
       else if (keep && previous[k]) secrets[k]=previous[k];
       else if (old?.type===next.type && previous[k]) throw Error("Enter the credential again for the new destination.");
     }
+    if (old?.type==="sftp" && next.type==="sftp" && old.sftp.host===next.sftp.host && old.sftp.port===next.sftp.port && old.sftp.hostKeyFp)
+      next.sftp.hostKeyFp=old.sftp.hostKeyFp;
     let created=Date.now();
     if (!old) while (db.profiles.some(p=>p.id==="hp_"+created)) created++;
     next.id=old?.id || "hp_"+created; next.revision=randomUUID(); next.secrets=secrets;
@@ -77,6 +82,7 @@ function createStore(file,safeStorage,platform=process.platform) {
   function resolve(app,id) {
     appName(app); const db=load(), p=row(db,id || db.defaults[app] || db.profiles[0]?.id);
     const result=Object.assign(clean(p),{id:p.id,revision:p.revision});
+    if (p.type==="sftp" && p.sftp.hostKeyFp) result.sftp.hostKeyFp=p.sftp.hostKeyFp;
     for (const k of SECRET[p.type]) if (p.secrets[k]) result[p.type][k]=open(p.secrets[k]);
     return result;
   }
@@ -88,6 +94,12 @@ function createStore(file,safeStorage,platform=process.platform) {
     for (const kind of ["atelier","salon"]) if (db.defaults[kind]===id) delete db.defaults[kind];
     write(db); return list(app);
   }
-  return {list,save,remove,setDefault,resolve};
+  function pinHostKey(app,id,revision,fingerprint) {
+    appName(app); const db=load(), p=row(db,id);
+    if (p.type!=="sftp" || p.revision!==revision || p.sftp.hostKeyFp || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(fingerprint))
+      throw Error("The SFTP destination changed. Verify the current host before trusting a key.");
+    p.sftp.hostKeyFp=fingerprint; p.revision=randomUUID(); write(db);
+  }
+  return {list,save,remove,setDefault,resolve,pinHostKey};
 }
 module.exports={createStore};

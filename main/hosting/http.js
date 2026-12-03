@@ -70,6 +70,35 @@ function backend(profile,request) {
     if (typeof cid!=="string" || !/^[A-Za-z0-9]{1,180}$/.test(cid)) throw Error("The IPFS service did not return a valid CID.");
     return url(cid,directory);
   }
-  return {exists,putFile,putContent,contentAddressed:type==="kubo" || type==="pinata"};
+  // Salon stable pages have their own update path. Ordinary files and plates always stay create-only.
+  async function putDocument(entry) {
+    const target=entry.relPath;
+    let res;
+    if (type==="github") {
+      const address=contents(target), headers=githubHeaders();
+      const current=await request("GET",address+"?ref="+encodeURIComponent(c.branch||"main"),{
+        headers:{...headers,Accept:"application/vnd.github.object+json"},maxBytes:2*1024*1024
+      });
+      const body=JSON.parse(githubContentsBody(entry.bytes,"salon: "+target,c.branch));
+      if (current.status!==404) {
+        ok(current,"Checking existing Salon page");
+        let info;try {info=JSON.parse(current.body.toString("utf8"));} catch {}
+        if (!info || info.type!=="file" || info.path!==target || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(info.sha))
+          throw Error("The existing GitHub Salon page could not be identified.");
+        body.sha=info.sha;
+      }
+      res=await request("PUT",address,{statusOnly:true,headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(body)});
+    } else {
+      const address=c.endpoint+"/"+encoded(target), headers={...auth(basic),"Content-Type":entry.mime};
+      const current=await request("HEAD",address,{headers:auth(basic)});
+      if (current.status===404) return putFile(entry);
+      ok(current,"Checking existing Salon page");
+      if (typeof current.etag==="string" && /^"[^"\r\n]*"$/.test(current.etag)) headers["If-Match"]=current.etag;
+      res=await request("PUT",address,{statusOnly:true,headers,body:entry.bytes});
+    }
+    if ([409,412,422].includes(res.status)) throw Error("The Salon page changed. Read it again before publishing.");
+    ok(res,"Publishing Salon page");return url(target);
+  }
+  return {exists,putFile,putContent,putDocument,contentAddressed:type==="kubo" || type==="pinata"};
 }
 module.exports={backend,fileEntry,LIMIT};

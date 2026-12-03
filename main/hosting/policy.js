@@ -1,8 +1,9 @@
 "use strict";
 const { vetHost } = require("../netfetch");
-const TYPES = Object.freeze(["webdav","kubo","pinata","github"]);
-const SECRET = Object.freeze({webdav:["password"], kubo:["password"], pinata:["jwt"], github:["token"]});
+const TYPES = Object.freeze(["webdav","kubo","pinata","github","sftp"]);
+const SECRET = Object.freeze({webdav:["password"], kubo:["password"], pinata:["jwt"], github:["token"], sftp:["password","privateKey"]});
 const FIELDS = Object.freeze({
+  sftp:["host","user","auth","remoteRoot","urlPrefix"],
   webdav:["endpoint","urlPrefix","user"], kubo:["apiUrl","gateway","user","pin"],
   pinata:["gateway"], github:["owner","repo","branch","serve","pagesPrefix"]
 });
@@ -51,6 +52,19 @@ function clean(profile) {
   }
   if (type==="webdav" && (!config.endpoint || !config.urlPrefix) || type==="kubo" && (!config.apiUrl || !config.gateway))
     throw Error("Enter the upload address and public address.");
+  if (type==="sftp") {
+    const host=config.host || "";
+    if (!host || !/^[a-z0-9.:[\]-]+$/i.test(host) || !config.user || !config.urlPrefix)
+      throw Error("Enter the SFTP host, username and public address.");
+    config.host=host.replace(/^\[(.*)\]$/, "$1").toLowerCase();
+    config.port=Number(raw.port || 22);
+    config.auth=config.auth || "password";
+    if (!Number.isInteger(config.port) || config.port<1 || config.port>65535 || !["password","key"].includes(config.auth))
+      throw Error("Invalid SFTP port or authentication mode.");
+    const root=config.remoteRoot || "/";
+    if (root!=="/" && root!==".") relative(root.replace(/^\//,"").replace(/\/$/,""));
+    config.remoteRoot=root;
+  }
   if (type==="github") {
     if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(config.owner || "") || !/^[A-Za-z0-9_.-]{1,100}$/.test(config.repo || "") || [".",".."].includes(config.repo))
       throw Error("Enter a GitHub owner and repository.");
@@ -64,6 +78,7 @@ function clean(profile) {
 function credentialSite(p) {
   const c=p[p.type];
   switch(p.type) {
+    case "sftp": return JSON.stringify([p.type,c.host,c.port,c.user,c.auth]);
     case "webdav": return JSON.stringify([p.type,c.endpoint,c.user]);
     case "kubo": return JSON.stringify([p.type,c.apiUrl,c.user]);
     case "github": return JSON.stringify([p.type,c.owner,c.repo]);

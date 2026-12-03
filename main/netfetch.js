@@ -298,6 +298,7 @@ async function request(method, address, opts={}) {
       let url;
       try { url=new URL(next); } catch { throw Error("Invalid hosting address."); }
       if (!["http:","https:"].includes(url.protocol) || url.username || url.password || url.hash) throw Error("Invalid hosting address.");
+      if (authenticated && url.protocol!=="https:") throw Error("Saved hosting credentials require an HTTPS destination.");
       const response=await new Promise((resolve,reject)=>{
         let req,finished=false;
         function stop(err,value) {
@@ -313,7 +314,7 @@ async function request(method, address, opts={}) {
           // No pooled socket from another lookup. The TLS SNI/Host remains the named host.
           req=client.request(url,{method,headers,lookup:connectPin(pin),agent:false},res=>{
             const status=res.statusCode, location=res.headers.location;
-            const result=body=>({status,location,body});
+            const result=body=>({status,location,etag:res.headers.etag,body});
             if (opts.statusOnly || method==="HEAD" || status<200 || status>=300) {
               stop(null,result(Buffer.alloc(0))); res.destroy(); return;
             }

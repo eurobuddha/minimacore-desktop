@@ -140,3 +140,47 @@ test("GitHub propagation verification retries only the read, and reports a parti
   await assert.rejects(svc.putSequence("atelier",profile.id,"art/set",[plate(1),plate(2)]),/Confirmed uploads: 1 of 2/);
   assert.equal(writes,2);
 });
+
+test("only the owning Salon identity can replace its two stable documents through WebDAV or GitHub",async()=>{
+  const bytes=Buffer.from('{"v":1}'), next=Buffer.from('{"v":2}');
+  for (const profile of [dav,github]) {
+    const isGit=profile.type==="github", calls=[];
+    let owner, exists=false, conflict=false, badMeta=false;
+    const sha="3".repeat(40);
+    const f=fixture("owner-"+profile.type,async (m,u,o)=>{
+      calls.push([m,u,o]);
+      if (m==="GET" || m==="HEAD") {
+        if (!exists) return response(404);
+        return {...response(200,JSON.stringify({type:"file",path:badMeta?"elsewhere":"artist/profile.json",sha})),etag:'"v1"'};
+      }
+      if (m==="MKCOL") return response(405);
+      assert.equal(m,"PUT");if (!conflict) exists=true;return response(conflict?412:201);
+    },{readSalonOwner:()=>owner});
+    const saved=await f.svc.save("salon",profile);
+    const url=p.publicUrl(saved,"artist/profile.json",false);
+    for(const invalid of [undefined,{handle:"artist",hostId:"elsewhere",url},{handle:"artist",hostId:saved.id,url:"https://wrong.example.test"},{handle:"../artist",hostId:saved.id,url}]) {
+      owner=invalid;await assert.rejects(f.svc.putSalonDocument(saved.id,"profile.json",bytes));
+    }
+    assert.equal(calls.length,0);
+    owner={handle:"artist",hostId:saved.id,url};
+    await assert.rejects(f.svc.putSalonDocument(saved.id,"art/1.png",bytes));assert.equal(calls.length,0);
+    assert.equal(await f.svc.putSalonDocument(saved.id,"profile.json",bytes),url);
+    assert.equal(await f.svc.putSalonDocument(saved.id,"profile.json",next),url);
+    const puts=calls.filter(v=>v[0]==="PUT");
+    assert.equal(puts.length,2);
+    if (isGit) {
+      assert.equal(JSON.parse(puts[0][2].body).sha,undefined);
+      assert.equal(JSON.parse(puts[1][2].body).sha,sha);
+      assert.equal(JSON.parse(puts[1][2].body).content,next.toString("base64"));
+      badMeta=true;await assert.rejects(f.svc.putSalonDocument(saved.id,"profile.json",next),/identified/);badMeta=false;
+      assert.equal(calls.filter(v=>v[0]==="PUT").length,2);
+    } else {
+      assert.equal(puts[0][2].headers["If-None-Match"],"*");
+      assert.equal(puts[1][2].headers["If-Match"],'"v1"');assert.deepEqual(puts[1][2].body,next);
+    }
+    conflict=true;await assert.rejects(f.svc.putSalonDocument(saved.id,"profile.json",next),/changed/);
+    assert.equal(calls.filter(v=>v[0]==="PUT").length,3);
+    await assert.rejects(f.svc.putFile("salon",saved.id,{...plate(1),relPath:"artist/profile.json"}),/already exists/);
+    assert.equal(calls.filter(v=>v[0]==="PUT").length,3);
+  }
+});

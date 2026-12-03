@@ -1169,7 +1169,12 @@ node.on("status", (s) => { if (s.state === "running") { vestrStarted = true; fre
 
 // Atelier and Salon use the same saved destinations, but choose defaults independently.
 const hosting = require("./hosting").createHosting({
-  file: path.join(app.getPath("userData"), "hosting-destinations.json"), safeStorage: require("electron").safeStorage
+  file: path.join(app.getPath("userData"), "hosting-destinations.json"), safeStorage: require("electron").safeStorage,
+  async confirmHostKey({host,port,fingerprint}) {
+    const answer=await dialog.showMessageBox(win,{type:"warning",buttons:[lang.t("Cancel"),lang.t("Trust host key")],defaultId:0,cancelId:0,noLink:true,
+      message:lang.t("Verify the SFTP server fingerprint"),detail:host+":"+port+"\n"+fingerprint});
+    return answer.response===1;
+  }
 });
 for (const appId of ["atelier", "salon"]) {
   for (const operation of ["list", "save", "remove", "setDefault", "test", "putFile", "putSequence"]) {

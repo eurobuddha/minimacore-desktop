@@ -6898,3 +6898,5 @@
 });
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", { "EASIEST": "НАЙПРОСТІШЕ" });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", { "Trust host key": "Довіряти ключу сервера", "Verify the SFTP server fingerprint": "Перевірте відбиток сервера SFTP" });

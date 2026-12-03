@@ -6885,3 +6885,5 @@
 });
 
 (typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", { "EASIEST": "最简单" });
+
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", { "Trust host key": "信任主机密钥", "Verify the SFTP server fingerprint": "核对 SFTP 服务器指纹" });
