@@ -1,6 +1,7 @@
 "use strict";
 const { createHash }=require("node:crypto");
 const { remoteUrl,httpUrl,plain,projectProfile,inlineArtwork,editionOrder }=require("./domain");
+const { SVG_PREFIX, svgResponse }=require("./artwork");
 const MAX_PROFILE=1_000_000, TTL=90_000, MAX_CACHE=2*1024*1024;
 function createProfiles({request,fetchKeets,now=Date.now}) {
   const relay=require("./relay").createReader(request);
@@ -37,6 +38,7 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     if (!["image","audio","video"].includes(type))return "";
     const embedded=type==="image" && inlineArtwork(url);
     if (!embedded && !remoteUrl(url))return "";
+    if(embedded)url=embedded;
     const key=createHash("sha256").update(type+"\n"+url).digest("hex");
     mediaWeight-=media.get(key)?.weight || 0;
     const cost=embedded?url.length:0;
@@ -60,7 +62,7 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     try {
       if(entry.type!=="image" && !entry.url.startsWith("keets://") && !entry.url.startsWith("relay1:")) return require("./stream").serve(httpUrl(entry.url),entry.type,requested);
       let bytes,type;
-      if(entry.weight)bytes=Buffer.from(inlineArtwork(entry.url).split(",")[1],"base64");
+      if(entry.weight)bytes=Buffer.from(entry.url.slice(entry.url.indexOf(",")+1),"base64");
       else if (entry.url.startsWith("keets://")) bytes=await fetchKeets(entry.url);
       else if(entry.url.startsWith("relay1:"))bytes=await relay.read(entry.url,entry.type);
       else {
@@ -69,6 +71,10 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
       }
       const b=Buffer.from(bytes);
       type=require("./editor").mime(b,entry.type);
+      if(!type && entry.type==="image" && (!entry.weight || entry.url.startsWith(SVG_PREFIX))) {
+        const vector=svgResponse(b);
+        if(vector)return vector;
+      }
       if (!type || !type.startsWith(entry.type+"/")) throw Error();
       if(entry.type!=="image"){
         const range=require("./stream").rangeFor(requested.headers?.get("Range"),b.length);

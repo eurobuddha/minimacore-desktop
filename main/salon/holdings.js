@@ -1,5 +1,5 @@
 "use strict";
-const D=require("./domain");
+const D=require("./domain"),TOK=require("../../renderer/tokenicons");
 const HEX_BYTES=/^0x(?:[a-f0-9]{2})+$/i;
 const bytes=x=>typeof x==="string" && x.length<=1_048_576 && HEX_BYTES.test(x);
 const eq=(a,b)=>typeof a==="string" && typeof b==="string" && a.toLowerCase()===b.toLowerCase();
@@ -17,10 +17,11 @@ function checked(item,identity) {
   if(!D.TOKEN(identity) || !item || !D.TOKEN(item.tokenid) || !D.TOKEN(item.coinid) || !D.TOKEN(item.publickey) ||
     !bytes(item.coinproof) || !bytes(item.sig) || !simpleScript(item.script,item.publickey))throw Error("The holding proof is incomplete.");
 }
-async function verify(cmd,item,identity) {
+async function verify(cmd,item,identity,onCoin) {
   checked(item,identity);
   const checkedCoin=await cmd("coincheck data:"+item.coinproof), c=checkedCoin?.coin;
   if(!matches(c,item.tokenid) || !eq(c.coinid,item.coinid)) return {verified:false,reason:"Coin is no longer held."};
+  if(onCoin)onCoin(c);
   if(checkedCoin.valid!==true)return {verified:false,reason:"The coin proof is out of date."};
   const script=await cmd('runscript script:"RETURN SIGNEDBY('+item.publickey+')"');
   if(script?.parseok!==true || !eq(script.clean?.address,c.address) || !simpleScript(script.clean?.script,item.publickey))return {verified:false,reason:"The script does not match the coin."};
@@ -40,18 +41,24 @@ async function generate(cmd,tokenid,identity) {
   return {tokenid,coinid:c.coinid,coinproof:proof.data,script:s.script,publickey:s.publickey,sig};
 }
 function metadata(value){const env=D.meta(value);return D.meta(env?.name)||env||{};}
+function tokenImage(token) {
+  const envelope=D.meta(token),m=metadata(envelope);
+  const raw=TOK.pickIconField(m) || m.image || TOK.pickIconField(envelope) || envelope?.image;
+  if(typeof raw!=="string" || raw.length>1_000_000)return "";
+  const icon=TOK.resolveIcon(raw);
+  return D.remoteUrl(icon.remote) || D.inlineArtwork(icon.data) || D.remoteUrl(raw) || D.inlineArtwork(raw);
+}
 function assets(balance) {
   if(!Array.isArray(balance))throw Error("The wallet balance is unavailable.");
   return balance.filter(x=>D.TOKEN(x.tokenid)&&Number(x.confirmed)>0).map(x=>{
-    const m=metadata(x.token);return {tokenid:x.tokenid,name:D.text(m.name,128)||x.tokenid,image:D.remoteUrl(m.url||m.icon||m.image) || D.inlineArtwork(m.url||m.icon||m.image)};
+    const m=metadata(x.token);
+    return {tokenid:x.tokenid,name:D.text(m.name,128)||D.text(x.token,128)||x.tokenid,image:tokenImage(x.token)};
   });
 }
-function editions(token,coins) {
-  const m=metadata(token?.name), result=[],seen=new Set();
-  if(!Array.isArray(coins))return result;
+function editionImages(m,coins) {
+  const result=[],seen=new Set();
   const hasBase=D.remoteUrl(m.base) && (!m.ext || /^\.[a-z0-9]{1,8}$/i.test(m.ext));
   for(const c of coins){
-    if(!matches(c,token?.tokenid))continue;
     const idx=D.state(c,0).replace(/^"(.*)"$/,"$1"),raw=D.state(c,1).replace(/^"(.*)"$/,"$1");
     const numbered=/^\d{1,24}$/.test(idx);
     const embed=raw.startsWith("[") && raw.endsWith("]")?D.inlineArtwork(raw.slice(1,-1)):"";
@@ -62,4 +69,17 @@ function editions(token,coins) {
   }
   return result.sort(D.editionOrder).slice(0,120);
 }
-module.exports={verify,generate,checked,matches,assets,editions};
+function editions(token,coins) {
+  if(!Array.isArray(coins))return [];
+  return editionImages(metadata(token?.name),coins.filter(c=>matches(c,token?.tokenid)));
+}
+// Reading a coin's cover and plate confers no proof of current ownership.
+function artworkFromCoin(item,coin) {
+  const empty={image:"",editions:[]};
+  if(!D.TOKEN(item?.tokenid) || !D.TOKEN(item.coinid) || !eq(coin?.tokenid,item.tokenid) || !eq(coin?.coinid,item.coinid))return empty;
+  const token=D.meta(coin.token);
+  if(token?.tokenid!=null && !eq(token.tokenid,item.tokenid))return empty;
+  const plates=editionImages(metadata(token),[coin]);
+  return {image:tokenImage(token) || plates[0]?.url || "",editions:plates};
+}
+module.exports={verify,generate,checked,matches,assets,editions,artworkFromCoin};

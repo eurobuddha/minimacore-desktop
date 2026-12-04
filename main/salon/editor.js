@@ -72,22 +72,50 @@ function createEditor(core,{pickFile,resizeJpeg,confirm}) {
     a.profile.nfts=list;await persist(key,a);return summary(key,a);
   },w);
   const unprove=(w,rev,token)=>withWrite(async(key,a)=>{await owner(key,a,rev);a.profile.nfts=(a.profile.nfts||[]).filter(x=>x.tokenid!==token);await persist(key,a);return summary(key,a);},w);
-  async function holding(w,tid,index,force) {
+  async function holding(w,tid,index,force,published=false,expectedCoin) {
     if(!D.TOKEN(tid) || !Number.isInteger(index) || index<0 || index>=300)throw Error("Invalid holding.");
-    await same(w);const a=store.load(w),own=a.identity?.tokenid===tid;
+    await same(w);
+    const a=store.load(w), own=!published && a.identity?.tokenid?.toLowerCase()===tid.toLowerCase();
     const p=own?a.profile:await profiles.get(linkFor(a,tid).url),item=p.nfts?.[index];
     proof.checked(item,tid);
-    const id=createHash("sha256").update(JSON.stringify([w,tid,item])).digest("hex");if(!force && cache.has(id))return cache.get(id);
-    const checkedRun=async c=>{await same(w);return cmd(c);};let v;
-    if(own && (await checkedRun("coins relevant:true sendable:true tokenid:"+item.tokenid)).some(c=>proof.matches(c,item.tokenid)))v={verified:true,reason:"Verified in this wallet"};
-    else v=await proof.verify(checkedRun,item,tid);
-    await same(w);if(cache.size>=32)cache.delete(cache.keys().next().value);cache.set(id,v);return v;
+    if(expectedCoin!==undefined && item.coinid.toLowerCase()!==String(expectedCoin).toLowerCase())throw Error("The profile changed. Reopen The Salon.");
+    const id=createHash("sha256").update(JSON.stringify([w,tid,own,item])).digest("hex");
+    let result=force?null:cache.get(id);
+    if(!result) {
+      const checkedRun=async command=>{await same(w);return cmd(command);};
+      let artwork,verdict;
+      const recover=coin=>{artwork=proof.artworkFromCoin(item,coin);};
+      const held=own && (await checkedRun("coins relevant:true sendable:true tokenid:"+item.tokenid)).filter(c=>proof.matches(c,item.tokenid));
+      if(held?.length) {
+        verdict={verified:true,reason:"Verified in this wallet"};
+        const exact=held.find(c=>c.coinid.toLowerCase()===item.coinid.toLowerCase());
+        if(exact)recover(exact);
+        else if(!item.image || !item.editions?.length) {
+          // Ownership is current even if the historical edition can no longer be decoded.
+          const checked=await checkedRun("coincheck data:"+item.coinproof).catch(()=>null);
+          if(checked?.coin)recover(checked.coin);
+        }
+      } else verdict=await proof.verify(checkedRun,item,tid,recover);
+      result={verdict,artwork};
+      await same(w);
+      if(cache.size>=32)cache.delete(cache.keys().next().value);
+      cache.set(id,result);
+    }
+    await same(w);
+    const {verdict,artwork}=result;
+    if(!artwork || (!artwork.image && !artwork.editions.length))return verdict;
+    return {...verdict,artwork:{
+      src:profiles.mediaSrc(artwork.image,"image"),
+      editions:artwork.editions.map(e=>({caption:e.caption,src:profiles.mediaSrc(e.url,"image")}))
+    }};
   }
-  async function heldEditions(w,tid,index) {
+  async function heldEditions(w,tid,index,expectedCoin) {
     await same(w);
     const account=store.load(w);
     if(!D.TOKEN(tid) || tid!==account.identity?.tokenid || !Number.isInteger(index) || index<0 || index>=300)return [];
-    const token=account.profile.nfts?.[index]?.tokenid;
+    const item=account.profile.nfts?.[index];
+    if(expectedCoin!==undefined && item?.coinid?.toLowerCase()!==String(expectedCoin).toLowerCase())return [];
+    const token=item?.tokenid;
     if(!D.TOKEN(token))return [];
     const definition=await cmd("tokens tokenid:"+token);
     await same(w);

@@ -131,6 +131,30 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
       await fetchMine(key,a,c);await same(key);adopt(key,a,c);return summary(key,a);
     },w);
   }
+  // Older Desktop profiles can have a complete coin proof but no cover or edition.
+  // Keep already-published artwork and leave enough room for the rest of the profile.
+  async function restoreHoldingArtwork(w,a) {
+    const proof=require("./holdings");
+    let bytes=Buffer.byteLength(JSON.stringify(D.projectProfile(a.profile)));
+    for(const item of a.profile.nfts || []) {
+      if(item.image && item.editions?.length)continue;
+      await same(w);
+      let coin;
+      try {
+        proof.checked(item,a.identity.tokenid);
+        coin=(await cmd("coincheck data:"+item.coinproof))?.coin;
+      } catch {continue;}
+      if(!coin)continue;
+      const art=proof.artworkFromCoin(item,coin);
+      const patch={};
+      if(!item.image && art.image)patch.image=art.image;
+      if(!item.editions?.length && art.editions.length)patch.editions=art.editions;
+      if(!Object.keys(patch).length)continue;
+      const growth=Buffer.byteLength(JSON.stringify({...item,...patch}))-Buffer.byteLength(JSON.stringify(item));
+      if(bytes+growth<=1_000_000){Object.assign(item,patch);bytes+=growth;}
+    }
+    await same(w);
+  }
   async function publishFiles(w,a,host) {
     // An adopted identity may have no local host binding. The hosting service reads
     // this record again when authorizing each document write.
@@ -146,6 +170,7 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
       a.tipAddress=addr.address;
     }
     a.profile.tipaddr=a.tipAddress;
+    if(a.identity && !a.claim)await restoreHoldingArtwork(w,a);
     const stable=["sftp","github","webdav"].includes(host.type);
     const path=a.profile.handle+"/",url=stable?publicUrl(host,path+"profile.json",false):"";
     if(stable && !D.remoteUrl(url))throw Error("This destination has no public profile URL.");

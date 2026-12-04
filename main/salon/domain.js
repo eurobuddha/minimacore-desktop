@@ -79,7 +79,20 @@ function mediaUrl(v) {
 }
 function inlineArtwork(value) {
   if(typeof value!=="string" || value.length>1_000_000)return "";
-  return require("../../renderer/apps-act").shop.imageIn(value);
+  const {shop}=require("../../renderer/apps-act");
+  const raster=shop.imageIn(value);
+  if(raster)return raster;
+  try {
+    const {data}=require("../../renderer/tokenicons").resolveIcon(value);
+    if(!data)return "";
+    if(data.startsWith("data:image/jpeg;base64,"))return shop.imageIn(data.slice(23));
+    const {SVG_PREFIX,svgSize}=require("./artwork");
+    if(!data.startsWith(SVG_PREFIX))return "";
+    const encoded=data.slice(SVG_PREFIX.length);
+    if(!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))return "";
+    const bytes=Buffer.from(encoded,"base64");
+    return svgSize(bytes)?SVG_PREFIX+bytes.toString("base64"):"";
+  } catch {return "";}
 }
 function editionOrder(left,right) {
   const index=entry=>/^Edition #(\d{1,24})$/i.exec(entry.caption)?.[1];

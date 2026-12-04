@@ -48,6 +48,20 @@ app.whenReady().then(async()=>{
     throw Error("Screenshot did not paint the active Salon heading: "+name);
   };
   await take("salon-light-desktop");
+  await js('mcd.fixtureDeferProof();document.querySelector(".sl-holding summary").scrollIntoView();true');
+  await until('mcd.fixtureProofPending()');
+  await js('document.querySelector(".sl-holding summary").click();true');await until('document.querySelectorAll(".sl-editions figure").length===2');
+  await js('window.proofButton=document.querySelector("[data-sl=holding]");proofButton.focus();window.proofTop=proofButton.getBoundingClientRect().top;proofButton.click();true');
+  await until('document.querySelector(".sl-holding-icon")?.src.endsWith("f".repeat(64))');
+  assert(await js('Math.abs(proofButton.getBoundingClientRect().top-proofTop)<2 && document.activeElement===proofButton && proofButton.closest("details").open'));
+  await js('mcd.fixtureFinishProof();true');await until('!mcd.fixtureProofPending()');
+  assert(await js('document.querySelector("[data-proof-status]").textContent==="Verified holding" && document.querySelectorAll(".sl-holding-art").length===1'));
+  assert.deepEqual(await js('[...document.querySelectorAll(".sl-editions figcaption")].map(n=>n.textContent)'),["Edition #2","Edition #12"]);
+  await js('document.querySelector(".sl-editions [data-sl=zoom]").click();true');await until('document.querySelector("dialog[open] img")?.src.endsWith("a".repeat(64))');
+  await js('document.querySelector("dialog").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));true');await until('document.querySelector("dialog img").src.endsWith("b".repeat(64))');
+  await js('document.querySelector("dialog").close();true');await until('document.activeElement.closest(".sl-editions")');
+  await js('document.querySelector(".sl-holding summary").click();document.querySelector(".sl-content").scrollTop=0;true');
+
   const key=(key,mod=false)=>js('document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:'+JSON.stringify(key)+',ctrlKey:'+!!mod+',bubbles:true,cancelable:true}));true');
   await js('document.querySelector("[data-sl=zoom]").click();true');await until('document.querySelector("dialog[open] img")');
   await js('[...document.querySelectorAll("dialog button")].find(b=>b.textContent==="Zoom in").click();true');await until('document.querySelector("dialog img").style.width==="150%"');
@@ -68,6 +82,10 @@ app.whenReady().then(async()=>{
   await js('mcd.fixtureStage("unknown");document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=beacon]")');
   await js('document.querySelector("[data-sl=beacon]").click();true');await until('document.querySelector(".sl-profile")?.textContent.includes("View published page")');
   assert(await js('mcd.fixtureCalls().includes("beaconStatus") && !mcd.fixtureCalls().includes("publish")'));
+  await js('document.querySelector(".sl-profile [data-sl=view]").click();true');await until('document.querySelector("[data-sl=follow]")');
+  await js('document.querySelector(".sl-holding summary").scrollIntoView();true');
+  await until('document.querySelector(".sl-holding-icon")?.src.endsWith("e".repeat(64))');
+
   await js('mcd.fixtureStage("draft");document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=publish]")');
   await js('document.querySelector("[data-sl=edit]").click();true');await until('document.querySelector("[data-salon-edit]")');
   assert.deepEqual(await js('[...document.querySelectorAll(".sl-ed-card h3")].map(h=>h.textContent)'),[
@@ -86,6 +104,12 @@ app.whenReady().then(async()=>{
   await js('document.documentElement.dataset.theme="dark";document.querySelector("[data-sl=discover]").click();true');await until('document.querySelector("[data-sl=view].sl-card")');
   await js('document.querySelector("[data-sl=view].sl-card").click();true');await until('document.querySelector("[data-sl=follow]")');
   await until('document.querySelector(".sl-profile")?.textContent.includes("Edition #12")');
+  await js('document.querySelector(".sl-holding summary").scrollIntoView();document.querySelector(".sl-holding summary").click();true');
+  await until('document.querySelector(".sl-holding [data-verified=false]") && document.querySelector(".sl-editions img")?.src.endsWith("b".repeat(64))');
+  assert.equal(await js('document.querySelectorAll(".sl-editions figure").length'),1);
+  await js('document.querySelector(".sl-holding-art [data-sl=zoom]").click();true');await until('document.querySelector("dialog[open] img")?.src.endsWith("d".repeat(64))');
+  await js('document.querySelector("dialog").close();true');await until('document.activeElement.closest(".sl-holding-art")');
+
   await js('document.querySelector("[data-sl=share]").click();true');await until('mcd.readFixtureClipboard()==="https://salon.example/fixture/profile.json"');
   await js('document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=publish]")');
   await js('document.querySelector("[data-sl=share]").click();true');await until('mcd.readFixtureClipboard()==="https://salon.example/ada/profile.json"');

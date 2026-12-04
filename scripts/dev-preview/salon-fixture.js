@@ -14,6 +14,11 @@ function createSalonPreview(withMedia=false) {
     const art=(type,key,caption)=>({type,url:"https://salon.example/art/"+key,src:"salonmedia://profile/"+key.repeat(64),caption});
     gallery.push(art("image","a","Drawing I"),art("image","b","Drawing II"),art("audio","c","Field recording"));
   }
+  const legacy={tokenid:id("8"),coinid:id("9"),name:"Early plates",editions:[]};
+  if(withMedia)account.profile.nfts.push(legacy);
+  const image=n=>"salonmedia://profile/"+n.repeat(64);
+  const plate=(number,n)=>({caption:"Edition #"+number,src:image(n)});
+  let holdProof=false,pendingProof=null;
   const peer = "0x"+"ab".repeat(64), address = "0x"+"bc".repeat(32);
   const visitor = {tokenid:id("3"), handle:"fixture", url:"https://salon.example/fixture/profile.json"};
   const offline = {tokenid:id("4"),handle:"offline",url:"https://salon.example/offline/profile.json"};
@@ -30,7 +35,20 @@ function createSalonPreview(withMedia=false) {
       case "beaconStatus": account.publication="published";account.announcement={stage:"confirmed"};return account;
       case "quickHost": return {id:args[1],type:args[1]};
       case "presence": return true;
-      case "holding": return {verified:true,reason:"Verified holding"};
+      case "holding": {
+        const [,token,index,force,published,coin]=args,owner=token===account.identity.tokenid;
+        const expected=owner?(published?id("a"):legacy.coinid):holdings[0].coinid;
+        if(index!==0 || coin!==expected || (!owner && !published))throw Error("Unexpected proof row");
+        const artwork={src:image(owner?(published?"e":"f"):"d"),editions:[plate(12,"b")]};
+        if(holdProof && !force){
+          holdProof=false;
+          return new Promise(resolve=>{pendingProof=()=>{pendingProof=null;resolve({verified:true,reason:"Earlier check",artwork:{src:image("0"),editions:[]}});};});
+        }
+        return {verified:owner,reason:owner?"Verified holding":"Expired proof",artwork};
+      }
+      case "heldEditions":
+        if(args[1]!==account.identity.tokenid || args[2]!==0 || args[3]!==legacy.coinid)throw Error("Unexpected legacy holding");
+        return [plate(2,"a"),plate(12,"b")];
       case "publish": account.announcement={stage:"confirmed"};return account;
       case "previewImage": return "";
       case "upload": return {url:"https://salon.example/selected",type:"image",src:"salonmedia://profile/"+"a".repeat(64)};
@@ -47,7 +65,8 @@ function createSalonPreview(withMedia=false) {
       case "save": Object.assign(account.profile,args[2]);account.revision++;return account;
       case "discover": return {rows:[{...visitor,profile,verified:true},offline],next:null};
       case "open": opened=args[1];return true;
-      case "view": if(args[1]===offline.tokenid)throw Error("Profile unavailable.");return {...visitor,profile,verified:true};
+      case "view": if(args[1]===account.identity.tokenid)return {...account.identity,url:account.url,profile:{...account.profile,nfts:[{...legacy,coinid:id("a")}]},verified:true};
+        if(args[1]===offline.tokenid)throw Error("Profile unavailable.");return {...visitor,profile,verified:true};
       case "feed": return {rows:[],unavailable:0};
       case "keepAlive": account.keepAlive=args[1]===true;return account;
       case "follow": account.follows=args[2]?[visitor]:[];return account;
@@ -56,6 +75,7 @@ function createSalonPreview(withMedia=false) {
     }
   }
   return {salon,onSalonInbox:fn=>{listeners.add(fn);return ()=>listeners.delete(fn);},
+    fixtureDeferProof:()=>{holdProof=true;},fixtureProofPending:()=>!!pendingProof,fixtureFinishProof:()=>pendingProof?.(),
     fixtureCalls:()=>calls,fixtureStage:stage=>{account.publication=stage;account.announcement=stage==="draft"?null:{stage};},
     clip:async value=>{copied=value;},readFixtureClipboard:()=>copied,readFixtureOpened:()=>opened,slnHosts:{list:async()=>[]}};
 }

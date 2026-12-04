@@ -13,6 +13,7 @@ function fixture(t){
   const ok=response=>({status:true,response});
   const run=async(c,w,beforeSubmit)=>{if(beforeSubmit)await beforeSubmit();state.calls.push(c);if(c==="block")return ok({block:"100"});if(c==="balance")return ok(state.balance);if(c==="getaddress")return ok({address:addr});
     if(c.startsWith("coins address:"))return ok(state.square);if(c.startsWith("tokencreate "))return state.mint;if(c.startsWith("send "))return state.beacon;
+    if(c.startsWith("coincheck ") && state.exported)return ok({valid:false,coin:state.exported});
     if(c.startsWith("tokens "))return ok([]);throw Error("Unexpected fixture command "+c);};
   const hosting={list:()=>[{id:"host",type:"webdav",def:true,webdav:{urlPrefix:"https://salon.example"}}],verify:async()=>true,
     async putFile(app,id,x){assert.equal(app,"salon");assert.equal(id,"host");if(state.files.has(x.relPath))throw Error("Already exists");state.files.set(x.relPath,Buffer.from(x.bytes));},
@@ -327,4 +328,28 @@ test("an interrupted pre-upgrade upload can resume only when its complete saved 
   const result=await api.publish(key,(await api.status()).revision);
   assert.equal(result.publication,"published");assert.equal(result.profile.updated,"20");
   assert.deepEqual(state.files.get("art/profile.json"),original);assert.equal(count("send "),0);
+});
+
+test("Discover recovers artwork from the published proof and the next owner publication repairs it",async t=>{
+  const {restart,state,count}=fixture(t);
+  const asset="0x"+"4".repeat(64),coinid="0x"+"5".repeat(64),pk="0x"+"6".repeat(64);
+  const jpeg="/9j/4AAQSkZJRgABAQAAAQABAAD/2Q==";
+  const proven={name:"Cover",tokenid:asset,coinid,coinproof:"0xaabb",sig:"0xab",script:"RETURN SIGNEDBY("+pk+")",publickey:pk,image:"",editions:[]};
+  state.profile.nfts=[proven];
+  state.exported={coinid,tokenid:asset,token:{tokenid:asset,name:{url:"<artimage>"+jpeg+"</artimage>"}},address:addr,spent:false,amount:"1",state:{}};
+  state.balance=[coin()];state.square=[sq()];
+  const api=restart(),me=await api.status();
+  const remote=await api.view(key,token);
+  assert.equal(remote.profile.nfts[0].src,"");
+  const result=await api.holding(key,token,0,false,true,coinid);
+  assert.equal(result.verified,false);
+  const image=await api.serveMedia(new Request(result.artwork.src));
+  assert.equal(image.status,200);
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()),Buffer.from(jpeg,"base64"));
+  await assert.rejects(api.holding(key,token,0,false,true,asset),/profile changed/);
+  await api.publish(key,me.revision);
+  const saved=JSON.parse(state.files.get("art/profile.json")).nfts[0];
+  assert.equal(saved.image,"data:image/jpeg;base64,"+jpeg);
+  assert.equal(saved.coinproof,proven.coinproof);
+  assert.equal(count("sign "),0);
 });

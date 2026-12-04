@@ -143,7 +143,7 @@
     return s.replace(/0+$/, "").replace(/\.$/, "");
   }
 
-  root.TOK = {
+  var TOK = {
     MINIMA: MINIMA,
     pickIconField: pickIconField,
     webvalidateUrl: webvalidateUrl,
@@ -156,4 +156,6 @@
     tidyAmount: tidyAmount,
     shortId: shortId
   };
-})(window);
+  if (root) root.TOK = TOK;
+  if (typeof module === "object" && module.exports) module.exports = TOK;
+})(typeof window === "object" ? window : null);

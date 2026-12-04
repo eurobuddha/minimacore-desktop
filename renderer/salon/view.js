@@ -6,7 +6,8 @@
   const button=(action,title,attr="",accent=false)=>'<button type="button" data-sl="'+esc(action)+'" '+attr+' class="sl-btn'+(accent?' sl-primary':'')+'">'+esc(tKey(title))+'</button>';
   const key=k=>'data-key="'+esc(k)+'"';
   const textField=(name,title,value="",attrs="")=>'<label>'+esc(tKey(title))+'<input name="'+esc(name)+'" value="'+esc(value)+'" '+attrs+'></label>';
-  const thumb=(src,cls,alt="")=>typeof src==="string" && /^salonmedia:\/\/profile\/[a-f\d]{64}$/.test(src)?'<img class="'+cls+'" src="'+esc(src)+'" alt="'+esc(alt)+'" loading="lazy">':"";
+  const scopedImage=src=>typeof src==="string" && /^salonmedia:\/\/profile\/[a-f\d]{64}$/.test(src);
+  const thumb=(src,cls,alt="")=>scopedImage(src)?'<img class="'+cls+'" src="'+esc(src)+'" alt="'+esc(alt)+'" loading="lazy">':"";
   const galleryItem=x=>!x.src && /^(?:mx1|relay1):/i.test(x.url||x.media||"")?'<span>'+esc(tKey("Open on a phone"))+'</span>':x.type==="image" && x.src ? '<button type="button" class="sl-photo" data-sl="zoom" '+key(x.src)+'>'+thumb(x.src,"sl-art",x.caption)+'</button>' : x.type==="audio" && x.src?button("play","Play audio",key(x.src)): x.src && ["video"].includes(x.type)?'<'+x.type+' controls preload="none" src="'+esc(x.src)+'"></'+x.type+'>':"";
   const phone=ref=>/^(?:mx1|relay1):/i.test(ref||"")?'<small>'+esc(tKey("Open on a phone"))+'</small>':"";
   const copy=(v,title)=>v?'<div class="sl-meta"><span>'+esc(tKey(title))+'</span><button data-copy="'+esc(v)+'">'+esc(v)+'</button></div>':"";
@@ -53,9 +54,10 @@
       const editions=item.editions || [], icon=item.src || editions.find(e=>e.src)?.src;
       const title=item.name || item.tokenid;
       const image=thumb(icon,"sl-holding-icon");
-      const art=icon?'<div class="sl-holding-art" data-carousel>'+galleryItem({type:"image",src:icon,caption:title})+'</div>':"";
-      const plates=editions.length?editionGrid(editions):own && !preview?'<div data-held-editions="'+index+'"></div>':"";
-      return '<details class="sl-holding" name="salon-profile-holdings"><summary><span class="sl-holding-thumbnail">'+image+'</span><span><strong>'+esc(title)+'</strong>'+
+      const art=scopedImage(icon)?'<div class="sl-holding-art" data-carousel>'+galleryItem({type:"image",src:icon,caption:title})+'</div>':"";
+      const gallery=editions.length?editionGrid(editions):"";
+      const plates=preview?gallery:'<div data-holding-editions'+(editions.length?' data-published-editions':own?' data-held-editions="'+index+'"':'')+'>'+gallery+'</div>';
+      return '<details class="sl-holding" data-coin-id="'+esc(item.coinid)+'" name="salon-profile-holdings"><summary><span class="sl-holding-thumbnail">'+image+'</span><span><strong>'+esc(title)+'</strong>'+
         (preview?'':'<small data-proof-status="'+index+'">'+esc(tKey("Verifying on your node…"))+'</small>')+
         '</span></summary><div class="sl-holding-body">'+art+copy(item.tokenid,"Token ID")+copy(item.coinid,"Coin ID")+
         (preview?'':button("holding","Verify again",key(index)))+plates+'</div></details>';
@@ -204,33 +206,92 @@
       const query=(s.filter||"").trim().toLocaleLowerCase();
       for(const card of host.querySelectorAll(".sl-card[data-sl=view]"))card.hidden=!!query && !card.textContent.toLocaleLowerCase().includes(query);
     }
+    // Published plates keep their order and their controls. A legacy owner scan may
+    // add the other editions around the single plate recovered from a coin proof.
+    function fillHoldingArtwork(details,artwork,proof=false) {
+      if(!details?.isConnected || !artwork)return;
+      const editions=(artwork.editions||[]).filter(plate=>scopedImage(plate.src));
+      const src=scopedImage(artwork.src)?artwork.src:editions[0]?.src;
+      const thumbnail=details.querySelector(".sl-holding-thumbnail");
+      if(src && (!thumbnail.querySelector("img") || (proof && thumbnail.dataset.fallback))){
+        const title=details.querySelector("summary strong").textContent;
+        const image=thumbnail.querySelector("img");
+        if(image)image.src=src;
+        else thumbnail.innerHTML=thumb(src,"sl-holding-icon");
+        if(proof)delete thumbnail.dataset.fallback;
+        else thumbnail.dataset.fallback="true";
+        const body=details.querySelector(".sl-holding-body"),hero=body.querySelector(".sl-holding-art [data-sl=zoom]");
+        if(hero){hero.dataset.key=src;hero.querySelector("img").src=src;}
+        else body.insertAdjacentHTML("afterbegin",'<div class="sl-holding-art" data-carousel>'+galleryItem({type:"image",src,caption:title})+'</div>');
+      }
+      if(!editions.length)return;
+      const slot=details.querySelector("[data-holding-editions]");
+      const grid=slot.querySelector(".sl-editions");
+      if(!grid){slot.innerHTML=editionGrid(editions);return;}
+      const tileKey=(caption,src)=>caption || src;
+      const byEdition=new Map(Array.from(grid.children,tile=>[
+        tileKey(tile.querySelector("figcaption")?.textContent,tile.querySelector("img")?.getAttribute("src")),tile
+      ]));
+      // Both sources return collection order. Insert additions before the next
+      // known edition without detaching an existing focused tile.
+      let next=null;
+      for(let index=editions.length-1;index>=0;index--){
+        const plate=editions[index],key=tileKey(plate.caption,plate.src);
+        let tile=byEdition.get(key);
+        if(tile){
+          if(!tile.querySelector("img")){
+            tile.insertAdjacentHTML("afterbegin",galleryItem({...plate,type:"image"}));
+            tile.querySelector(":scope > span")?.remove();
+          }
+        }else{
+          if(slot.hasAttribute("data-published-editions"))continue;
+          const markup=photo({...plate,type:"image"});
+          if(next){next.insertAdjacentHTML("beforebegin",markup);tile=next.previousElementSibling;}
+          else{grid.insertAdjacentHTML("beforeend",markup);tile=grid.lastElementChild;}
+          byEdition.set(key,tile);
+        }
+        next=tile;
+      }
+      slot.querySelector("h4").textContent=tKey("Editions")+" · "+grid.children.length;
+    }
+    function showHoldingArtwork(details,artwork,proof=false){
+      if(!artwork || !details.isConnected)return;
+      const scroll=details.closest(".sl-content");
+      const viewport=scroll.getBoundingClientRect(),focused=document.activeElement;
+      const visible=node=>node && details.contains(node) && node.getBoundingClientRect().bottom>viewport.top && node.getBoundingClientRect().top<viewport.bottom;
+      const topNode=document.elementFromPoint(viewport.left+Math.min(viewport.width/2,60),Math.max(viewport.top+1,1));
+      const anchor=visible(focused)?focused:visible(topNode)?topNode:null;
+      const top=anchor?.getBoundingClientRect().top;
+      fillHoldingArtwork(details,artwork,proof);
+      if(anchor?.isConnected)scroll.scrollTop+=anchor.getBoundingClientRect().top-top;
+    }
+    const proofRequests=new WeakMap();
     async function checkHolding(badge,force) {
-      if(!badge?.isConnected || active!==s || !s.account)return;
-      const tid=s.screen==="view"?s.view?.tokenid:s.account.identity?.tokenid;
+      if(!badge?.isConnected || active!==s || !s.account || (!force && proofRequests.has(badge)))return;
+      const published=s.screen==="view",tid=published?s.view?.tokenid:s.account.identity?.tokenid;
       if(!tid)return;
+      const details=badge.closest("details"),request={};
+      proofRequests.set(badge,request);
+      const current=()=>active===s && badge.isConnected && proofRequests.get(badge)===request;
       try {
-        const result=await api.salon("holding",s.account.wallet,tid,Number(badge.dataset.proofStatus),force);
-        if(badge.isConnected){badge.textContent=tKey(result.reason);badge.dataset.verified=String(result.verified);}
-      } catch(e) {if(badge.isConnected)badge.textContent=tKey(typeof ipcError==="function"?ipcError(e):e.message);}
+        const result=await api.salon("holding",s.account.wallet,tid,Number(badge.dataset.proofStatus),force,published,details.dataset.coinId);
+        if(!current())return;
+        badge.textContent=tKey(result.reason);badge.dataset.verified=String(result.verified);
+        showHoldingArtwork(details,result.artwork,true);
+      }catch(e){if(current())badge.textContent=tKey(typeof ipcError==="function"?ipcError(e):e.message);}
     }
     s.holdingOpened=async event=>{
-      if(s.child || !event.target.matches?.("details.sl-holding[open]") || s.screen!=="home")return;
-      const slot=event.target.querySelector("[data-held-editions]");
+      const details=event.target;
+      if(s.child || !details.matches?.("details.sl-holding[open]") || s.screen!=="home")return;
+      const slot=details.querySelector("[data-held-editions]");
       if(!slot || slot.dataset.loaded || !s.account?.identity)return;
       slot.dataset.loaded="pending";
       try{
-        const editions=await api.salon("heldEditions",s.account.wallet,s.account.identity.tokenid,Number(slot.dataset.heldEditions));
-        if(!slot.isConnected)return;
-        if(editions.length){
-          slot.innerHTML=editionGrid(editions);
-          const details=slot.closest("details"),thumbSlot=details.querySelector(".sl-holding-thumbnail");
-          if(thumbSlot && !thumbSlot.querySelector("img") && editions[0].src){
-            thumbSlot.innerHTML=thumb(editions[0].src,"sl-holding-icon");
-            details.querySelector(".sl-holding-body").insertAdjacentHTML("afterbegin",'<div class="sl-holding-art" data-carousel>'+galleryItem({type:"image",src:editions[0].src,caption:editions[0].caption})+'</div>');
-          }
-        }
+        const editions=await api.salon("heldEditions",s.account.wallet,s.account.identity.tokenid,Number(slot.dataset.heldEditions),details.dataset.coinId);
+        if(!slot.isConnected || active!==s)return;
+        showHoldingArtwork(details,{editions});
         slot.dataset.loaded="true";
-      }catch(e){delete slot.dataset.loaded;if(slot.isConnected)slot.textContent=tKey(typeof ipcError==="function"?ipcError(e):e.message);}
+      }catch(e){delete slot.dataset.loaded;if(slot.isConnected && !slot.querySelector(".sl-editions"))slot.textContent=tKey(typeof ipcError==="function"?ipcError(e):e.message);}
     };
     host.addEventListener("toggle",s.holdingOpened,true);
     function observeHoldings() {
