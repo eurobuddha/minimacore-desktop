@@ -2,6 +2,7 @@
 const fs=require("node:fs"),path=require("node:path"),{createHash}=require("node:crypto");
 const D=require("./domain"),{createStore}=require("./store"),{createProfiles}=require("./profiles");
 const {publicUrl}=require("../hosting/pure");
+const {usage:keetsProfileUsage}=require("../hosting/keets");
 const crypto=require("../mailcrypto");
 const pageBytes=fs.readFileSync(path.join(__dirname,"public-page.html"));
 if(createHash("sha256").update(pageBytes).digest("hex")!==require("./page-manifest.json").sha256) throw Error("The pinned Salon public page failed verification.");
@@ -12,7 +13,12 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
   const store=createStore(dir,safeStorage,platform);
   const profiles=createProfiles({request,now,fetchKeets:ref=>hosting.fetchSalonKeets(ref)});
   let publishingWallet="",lock=false,lockWallet="",latestWallet="",entriesCache=null;
-  let discoveryId=0;
+  let discoveryId=0, verifiedMove=null;
+  // Credentials and first-contact host-key pinning can change without moving the upload directory.
+  function moveScope(host,url,tokenid) {
+    const {hostKeyFp,...route}=host[host.type] || {};
+    return createHash("sha256").update(JSON.stringify([host.id,host.type,route,url,tokenid.toLowerCase()])).digest("hex");
+  }
   const known=new Map();
   const run=(command,beforeSubmit)=>dispatch(command,lockWallet,beforeSubmit);
   function remember(link) { if(known.size>=2048 && !known.has(link.tokenid.toLowerCase())) known.delete(known.keys().next().value);known.set(link.tokenid.toLowerCase(),link);return link; }
@@ -45,7 +51,12 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
     if (!a.hostId || !a.profile.handle || (!a.identity && !a.claim)) return null;
     if (a.identity && !(await myTokens()).some(i=>i.tokenid.toLowerCase()===a.identity.tokenid.toLowerCase())) return null;
     await same(w);
-    return {handle:a.profile.handle,hostId:a.hostId,url:a.url || ""};
+    let url=a.url || "";
+    if(verifiedMove?.wallet===w && a.identity && a.hostId===verifiedMove.hostId) {
+      const host=destination(a.hostId);
+      if(moveScope(host,verifiedMove.url,a.identity.tokenid)===verifiedMove.scope)url=verifiedMove.url;
+    }
+    return {handle:a.profile.handle,hostId:a.hostId,url};
   }
   async function keys(w,a) {
     const seed=store.ensureSeed(w,a);
@@ -83,8 +94,16 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
     if(!fs.existsSync(dir))return 0;
     return require("./money").unread(store.load(await walletKey()));
   }
+  let profileBudget;
   function summary(w,a,candidates=[]) {
-    return {wallet:w,revision:a.revision,profile:profiles.display(D.projectProfile(a.profile)),url:a.url || "",hostId:a.hostId || "",
+    const profile=D.projectProfile(a.profile);
+    if (!profileBudget || profileBudget.wallet!==w || profileBudget.revision!==a.revision) {
+      let usage;
+      try {usage={bytes:keetsProfileUsage(Buffer.from(JSON.stringify(profile)))};}
+      catch(error) {usage={error:error.message};}
+      profileBudget={wallet:w,revision:a.revision,usage};
+    }
+    return {wallet:w,revision:a.revision,profile:profiles.display(profile),keetsUsage:profileBudget.usage,url:a.url || "",hostId:a.hostId || "",
       identity:a.identity || null,claim:a.claim ? {stage:a.claim.stage,handle:a.claim.handle,url:a.claim.url || ""} : null,
       announcement:a.identity ? a.announcements[a.identity.tokenid.toLowerCase()] || null : null,
       follows:a.follows,unread:require("./money").unread(a),publication:publicationState(w,a),keepAlive:a.keepAlive,candidates};
@@ -113,6 +132,13 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
     },w);
   }
   async function publishFiles(w,a,host) {
+    // An adopted identity may have no local host binding. The hosting service reads
+    // this record again when authorizing each document write.
+    // Older versions persisted the selected host and complete attempted profile before upload.
+    // Retain its exact digest for recovery only if its receiving and messaging keys were bound.
+    const legacyProfile=!a.pendingMoves && a.hostId===host.id && a.identity && a.profile.updated &&
+      a.profile.msgpk && a.tipAddress && a.profile.tipaddr===a.tipAddress ? D.projectProfile(a.profile) : null;
+    a.hostId=host.id;
     await keys(w,a);
     a.profile.updated=String(Math.floor(now()/1000));
     if(!a.tipAddress){
@@ -120,29 +146,69 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
       a.tipAddress=addr.address;
     }
     a.profile.tipaddr=a.tipAddress;
+    const stable=["sftp","github","webdav"].includes(host.type);
+    const path=a.profile.handle+"/",url=stable?publicUrl(host,path+"profile.json",false):"";
+    if(stable && !D.remoteUrl(url))throw Error("This destination has no public profile URL.");
+    const first=stable && !(a.url===url && a.identity);
+    const scope=first && a.identity ? moveScope(host,url,a.identity.tokenid) : "";
+    const draftHash=scope ? publicationHash(a) : "";
+    let move=scope && a.pendingMoves?.[scope];
+    if(move?.draftHash===draftHash)a.profile.updated=move.updated;
     const bytes=a.claim?.profileJSON || JSON.stringify(D.projectProfile(a.profile));
     const data=Buffer.from(bytes);
-    if(a.claim)a.claim.profileJSON=bytes;
     if(data.length>1_000_000) throw Error("The profile exceeds one megabyte.");
+    if(a.claim)a.claim.profileJSON=bytes;
+    if(scope) {
+      a.pendingMoves ||= {};
+      if(!move) {
+        const replacements=legacyProfile ? [createHash("sha256").update(JSON.stringify(legacyProfile)).digest("hex")] : [];
+        move=a.pendingMoves[scope]={profileJSON:bytes,html:page(language()).toString(),replacements};
+      }
+      move.draftHash=draftHash;
+      move.updated=a.profile.updated;
+    }
     await persist(w,a);
-    if(["sftp","github","webdav"].includes(host.type)) {
-      const path=a.profile.handle+"/",url=publicUrl(host,path+"profile.json",false);
-      if(!D.remoteUrl(url)) throw Error("This destination has no public profile URL.");
-      const first=!(a.url===url && a.identity);
+    if(stable) {
       if(first) {
-        // A first publication may create new files; existing bytes are never replaced by a claimant.
-        const dest=async(name,bytes,mime)=>{
+        // Reconcile create-only files with the exact bytes from this wallet and destination.
+        const dest=async(name,original,mime,replacements=[])=>{
           await same(w);
-          try { return await hosting.putFile("salon",host.id,{relPath:path+name,bytes,mime}); }
+          try {await hosting.putFile("salon",host.id,{relPath:path+name,bytes:original,mime});return original;}
           catch(e) {
-            // A crash between the two create-only uploads may leave the first file in place.
-            const check=await request("GET",publicUrl(host,path+name,false),{maxBytes:1_000_000,redirects:0}).catch(()=>null);
-            if(check?.status!==200 || !Buffer.from(check.body).equals(bytes)) throw e;
+            const check=await request("GET",publicUrl(host,path+name,false),{headers:{"Cache-Control":"no-cache","Accept-Encoding":"identity"},maxBytes:1_000_000,redirects:0}).catch(()=>null);
+            if(check?.status!==200 || !check.body)throw e;
+            const publicBytes=Buffer.from(check.body);
+            if(!publicBytes.equals(original) && !replacements.includes(createHash("sha256").update(publicBytes).digest("hex")))throw e;
+            return publicBytes;
           }
         };
-        await dest("index.html",page(language()),"text/html"); await dest("profile.json",data,"application/json");
-      } else {await hosting.putSalonDocument(host.id,"index.html",page(language()));await same(w);await hosting.putSalonDocument(host.id,"profile.json",data);}
-      await hosting.verify(url,host.type);return url;
+        await dest("index.html",move?Buffer.from(move.html):page(language()),"text/html");
+        const served=await dest("profile.json",move?Buffer.from(move.profileJSON):data,"application/json",move?.replacements);
+        await hosting.verify(url,host.type,served);
+        let matchesDraft=served.equals(data);
+        if(move && !matchesDraft) {
+          const updated=JSON.parse(served).updated;
+          matchesDraft=served.equals(Buffer.from(JSON.stringify(D.projectProfile({...a.profile,updated}))));
+          if(matchesDraft)a.profile.updated=updated;
+        }
+        if(!matchesDraft) {
+          // The draft changed after the first upload. Authorize replacement only after verifying
+          // our own previous bytes, and remember this attempt if the public check is interrupted.
+          const digest=createHash("sha256").update(data).digest("hex");
+          if(!move.replacements.includes(digest))move.replacements.push(digest);
+          await persist(w,a);
+          verifiedMove={wallet:w,hostId:host.id,url,scope};
+          try{await hosting.putSalonDocument(host.id,"profile.json",data);}
+          finally{verifiedMove=null;}
+          await hosting.verify(url,host.type,data);
+        }
+        if(move)delete a.pendingMoves[scope];
+      } else {
+        await hosting.putSalonDocument(host.id,"index.html",page(language()));await same(w);
+        await hosting.putSalonDocument(host.id,"profile.json",data);
+        await hosting.verify(url,host.type,data);
+      }
+      return url;
     }
     if(typeof hosting.publishSalonProfile!=="function") throw Error("This hosting destination is unavailable.");
     await same(w);
@@ -339,7 +405,7 @@ function createSalon({dir,safeStorage,platform,run:dispatch,hosting,request,guar
     await openPublic(url);
   }
   const internal={store,withWrite,cmd,run,same,keys,profiles,persist,summary,linkFor,verified,now,hosting};
-  const editor=require("./editor").createEditor(internal,{pickFile,resizeJpeg});
+  const editor=require("./editor").createEditor(internal,{pickFile,resizeJpeg,confirm});
   const money=require("./money").createMoney({...internal,persist:async(w,a)=>{await same(w);store.checkpoint(w,a);}}, {confirm,notify,inboxChanged});
   const backups=require("./backup").createBackup(internal,{chooseBackup,confirm});
   return {...editor,...backups,tipPreview:money.tipPreview,sendTip:money.sendTip,checkTip:money.checkTip,peerContact:money.peerContact,dm:money.dm,retryDm:money.retryDm,inbox:money.inbox,readThread:money.readThread,unreadCount,quickHost,scan:money.scan,notifications:money.notifications,burn:money.burn,

@@ -1,6 +1,7 @@
 "use strict";
 const {randomUUID,createHash}=require("node:crypto"),{open}=require("node:fs/promises");
 const D=require("./domain"),proof=require("./holdings");
+const {isValidPublicId}=require("../mailcrypto"),{addr}=require("./money");
 const MB=1024*1024,limits={avatar:8*MB,banner:8*MB,image:8*MB,video:60*MB,audio:25*MB};
 function draftChanges(input) {
   if(!D.plain(input))throw Error("Invalid profile edit.");
@@ -38,7 +39,7 @@ function mime(bytes,kind) {
   if(b.subarray(0,4).toString("hex")==="1a45dfa3")return "video/webm";
   return "";
 }
-function createEditor(core,{pickFile,resizeJpeg}) {
+function createEditor(core,{pickFile,resizeJpeg,confirm}) {
   const {withWrite,persist,cmd,same,hosting,store,summary,profiles,linkFor}=core;
   const cache=new Map();
   async function owner(w,a,rev) {
@@ -64,7 +65,9 @@ function createEditor(core,{pickFile,resizeJpeg}) {
     const item=await proof.generate(checkedRun,token,a.identity.tokenid);
     Object.assign(item,asset);const tok=await checkedRun("tokens tokenid:"+token);
     item.editions=proof.editions(tok,await checkedRun("coins relevant:true tokenid:"+token));
-    const list=(a.profile.nfts || []).filter(n=>n.tokenid.toLowerCase()!==token.toLowerCase());list.push(item);
+    const list=(a.profile.nfts || []).slice();
+    const index=list.findIndex(n=>n.tokenid.toLowerCase()===token.toLowerCase());
+    if(index<0)list.push(item);else list[index]=item;
     if(list.length>300 || Buffer.byteLength(JSON.stringify({...a.profile,nfts:list}))>1_000_000)throw Error("This holding proof exceeds the profile size limit.");
     a.profile.nfts=list;await persist(key,a);return summary(key,a);
   },w);
@@ -80,9 +83,27 @@ function createEditor(core,{pickFile,resizeJpeg}) {
     else v=await proof.verify(checkedRun,item,tid);
     await same(w);if(cache.size>=32)cache.delete(cache.keys().next().value);cache.set(id,v);return v;
   }
-  const uploadFile=(w,rev,kind,hostId,select)=>withWrite(async(key,a)=>{
+  async function heldEditions(w,tid,index) {
+    await same(w);
+    const account=store.load(w);
+    if(!D.TOKEN(tid) || tid!==account.identity?.tokenid || !Number.isInteger(index) || index<0 || index>=300)return [];
+    const token=account.profile.nfts?.[index]?.tokenid;
+    if(!D.TOKEN(token))return [];
+    const definition=await cmd("tokens tokenid:"+token);
+    await same(w);
+    const coins=await cmd("coins relevant:true tokenid:"+token);
+    await same(w);
+    return proof.editions(definition,coins).map(e=>({caption:e.caption,src:profiles.mediaSrc(e.url,"image")}));
+  }
+  const uploadFile=(w,rev,kind,hostId,select,chatIdentity,peer)=>withWrite(async(key,a)=>{
+    const chat=chatIdentity!==undefined;
+    if(chat && (!D.TOKEN(w) || !D.TOKEN(chatIdentity) || a.identity?.tokenid!==chatIdentity))throw Error("The node wallet changed. Reopen The Salon.");
     if(!Object.hasOwn(limits,kind))throw Error("Invalid media type.");await owner(key,a,rev);
-    const host=hosting.list("salon").find(p=>p.id===(hostId||a.hostId));if(!host)throw Error("Choose a hosting destination first.");
+    const destinations=hosting.list("salon");
+    const host=chat?destinations.find(p=>p.def):destinations.find(p=>p.id===(hostId||a.hostId));
+    if(chat && (!host || host.type==="keets"))throw Error("Choose a private-photo host or connect Maxima. Public device hosting is not used for private photos.");
+    if(!host)throw Error("Choose a hosting destination first.");
+    if(chat && (!isValidPublicId(peer) || !addr(a.contacts?.[peer]?.address)))throw Error("The Salon contact address is unavailable.");
     const file=await select(kind);if(!file)return null;await same(key);
     const limit=Math.min(limits[kind],host.type==="keets"?24*MB:Infinity),fd=await open(file,"r");
     let b;
@@ -95,14 +116,25 @@ function createEditor(core,{pickFile,resizeJpeg}) {
     if(family==="image"){b=resizeJpeg(b,kind==="avatar"?640:1400);if(!b?.length || b.length>limits.image)throw Error("The resized image exceeds its size limit.");type="image/jpeg";}
     const ext=({"audio/mpeg":"mp3","audio/mp4":"m4a","image/jpeg":"jpg"})[type] || type.split("/")[1];
     const name=kind+"-"+Date.now().toString(36)+"-"+randomUUID().slice(0,8)+"."+ext;await same(key);
-    const url=await hosting.putFile("salon",host.id,{relPath:a.profile.handle+"/media/"+name,bytes:b,mime:type});
+    if(chat){
+      if(!await confirm("Upload this chat photo to your hosting destination?","Anyone with the photo URL can download the image from {host}. Only the message carrying the link is encrypted.",{host:host.label||host.type}))return null;
+      await same(key);
+      await owner(key,a,rev);
+      const current=hosting.list("salon").find(p=>p.def);
+      if(current?.id!==host.id || current.revision!==host.revision || current.type==="keets")throw Error("The hosting destination changed. Review it again.");
+    }
+    const url=await hosting.putFile("salon",host.id,{relPath:a.profile.handle+"/media/"+name,bytes:b,mime:type},chat?async p=>{
+      await same(key);
+      if(p.id!==host.id || p.type!==host.type || !hosting.list("salon").some(row=>row.def && row.id===p.id && row.revision===p.revision))throw Error("The hosting destination changed. Review it again.");
+    }:undefined);
     await same(key);if(!D.remoteUrl(url))throw Error("The host returned an invalid media URL.");return {url,type:family,...(profiles?.mediaSrc?{src:profiles.mediaSrc(url,family)}:{})};
   },w);
   async function previewImage(w,rev,url) {
     await same(w);const account=store.load(w);if(!account.identity || account.revision!==rev)return "";
     return D.mediaUrl(url)?profiles.mediaSrc(url,"image"):"";
   }
-  return {save,assetList,prove,unprove,holding,previewImage,
+  return {save,assetList,prove,unprove,holding,heldEditions,previewImage,
+    uploadChatPhoto:(w,identity,peer)=>uploadFile(w,undefined,"image",null,pickFile,identity||null,peer),
     upload:(w,rev,kind,hostId)=>uploadFile(w,rev,kind,hostId,pickFile),
     uploadDropped:(w,rev,kind,hostId,file)=>uploadFile(w,rev,kind,hostId,()=>file)
   };

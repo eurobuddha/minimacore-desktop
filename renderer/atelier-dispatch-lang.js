@@ -35,7 +35,13 @@ window.AtelierDispatchMessages = (() => {
     "status_POSTED": "Awaiting receipt",
     "status_POSTING": "Preparing",
     "status_UNKNOWN": "Unconfirmed",
-    "airdrop_existing": "This collection already has a delivery record. Review it in the collection before starting another."
+    "airdrop_existing": "This collection already has a delivery record. Review it in the collection before starting another.",
+    "airdrop_dispatch": "Dispatch — %1$d lots in custody",
+    "airdrop_whole_help": "All %1$d lots to one recipient — delivered as %1$d sealed transfers, one per coin, resumable.",
+    "airdrop_send_all": "Send all %1$d lots",
+    "airdrop_list_help": "One address per line. Lots are delivered in order — lot %1$s to the first line. Every transfer replays the sealed identity.",
+    "airdrop_paste": "Paste recipients, then preview.",
+    "gallery_send_lots": "Send %1$s lots — one address or a list"
   },
   "zh": {
     "airdrop_begin": "开始发送",
@@ -70,7 +76,13 @@ window.AtelierDispatchMessages = (() => {
     "status_POSTED": "等待回执",
     "status_POSTING": "正在准备",
     "status_UNKNOWN": "未确认",
-    "airdrop_existing": "此系列已有发送记录。开始新的发送前，请在系列中查看该记录。"
+    "airdrop_existing": "此系列已有发送记录。开始新的发送前，请在系列中查看该记录。",
+    "airdrop_dispatch": "发送 — 持有的藏品：%1$d",
+    "airdrop_whole_help": "将全部 %1$d 件藏品发送给同一收件人。每枚代币单独转移，并保留封存的身份数据。中断后可继续发送。",
+    "airdrop_send_all": "发送全部藏品（%1$d）",
+    "airdrop_list_help": "每行一个地址。按顺序发送，首行对应第 %1$s 件藏品。每次转移都会保留封存的身份数据。",
+    "airdrop_paste": "粘贴收件人地址，然后预览。",
+    "gallery_send_lots": "发送藏品（%1$s 件）— 单个地址或地址列表"
   },
   "ru": {
     "airdrop_begin": "Начать отправку",
@@ -105,7 +117,13 @@ window.AtelierDispatchMessages = (() => {
     "status_POSTED": "Ожидание квитанции",
     "status_POSTING": "Подготовка",
     "status_UNKNOWN": "Не подтверждено",
-    "airdrop_existing": "У этой коллекции уже есть запись отправки. Проверьте её в коллекции, прежде чем начинать новую."
+    "airdrop_existing": "У этой коллекции уже есть запись отправки. Проверьте её в коллекции, прежде чем начинать новую.",
+    "airdrop_dispatch": "Отправка — экземпляров у вас: %1$d",
+    "airdrop_whole_help": "Отправить все экземпляры (%1$d) одному получателю. Каждая монета передаётся отдельно с сохранением закреплённых данных. Отправку можно продолжить после прерывания.",
+    "airdrop_send_all": "Отправить все экземпляры (%1$d)",
+    "airdrop_list_help": "По одному адресу в строке. Экземпляры отправляются по порядку: первый адрес получает экземпляр %1$s. Все закреплённые данные сохраняются.",
+    "airdrop_paste": "Вставьте адреса получателей и проверьте распределение.",
+    "gallery_send_lots": "Отправить лоты (%1$s) — на один адрес или по списку"
   },
   "uk": {
     "airdrop_begin": "Почати надсилання",
@@ -140,7 +158,13 @@ window.AtelierDispatchMessages = (() => {
     "status_POSTED": "Очікування квитанції",
     "status_POSTING": "Підготовка",
     "status_UNKNOWN": "Не підтверджено",
-    "airdrop_existing": "Ця колекція вже має запис надсилання. Перегляньте його в колекції, перш ніж починати нове."
+    "airdrop_existing": "Ця колекція вже має запис надсилання. Перегляньте його в колекції, перш ніж починати нове.",
+    "airdrop_dispatch": "Надсилання — примірників у вас: %1$d",
+    "airdrop_whole_help": "Надіслати всі примірники (%1$d) одному одержувачу. Кожна монета передається окремо зі збереженням закріплених даних. Надсилання можна продовжити після переривання.",
+    "airdrop_send_all": "Надіслати всі примірники (%1$d)",
+    "airdrop_list_help": "По одній адресі в рядку. Примірники надсилаються за порядком: перша адреса отримує примірник %1$s. Усі закріплені дані зберігаються.",
+    "airdrop_paste": "Вставте адреси одержувачів і перевірте розподіл.",
+    "gallery_send_lots": "Надіслати лоти (%1$s) — на одну адресу або за списком"
   }
 };
   function get(language,key,args) {

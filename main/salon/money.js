@@ -156,7 +156,7 @@ function createMoney(core,{confirm,notify=()=>{},inboxChanged=()=>{}}){
         const id=validId(msg.id)?msg.id:coin.coinid,peer=opened.fromPublicId.toLowerCase();
         if(a.messages.some(m=>m.peer===peer && m.id===id))continue;
         a.contacts[peer]={...a.contacts[peer],peer,handle:String(msg.from).replace(/^@/,""),address:msg.addr};
-        a.messages.push({id,peer,coinid:coin.coinid,body:msg.body,out:false,read:false,ts:Number.isSafeInteger(msg.ts)?msg.ts:0,media:D.remoteUrl(msg.media),mime:D.text(msg.mime,128),replybody:D.text(msg.replybody,8192),status:"confirmed"});changed=true;received=true;
+        a.messages.push({id,peer,coinid:coin.coinid,body:msg.body,out:false,read:false,ts:Number.isSafeInteger(msg.ts)?msg.ts:0,media:D.mediaUrl(msg.media),mime:D.text(msg.mime,128),replybody:D.text(msg.replybody,8192),status:"confirmed"});changed=true;received=true;
         if(a.baselined)notices.push(["New Salon message",a.contacts[peer].handle]);continue;
       }
       if(seen.has(coin.coinid))continue;

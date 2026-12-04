@@ -1,35 +1,38 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Atelier</title><link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="room.css"></head>
-<body><header><h1 id="heading">Generative studio</h1><button class="btn btn-ghost" id="back">Back</button></header>
+<body>
 <p id="notice" role="status" aria-live="polite"></p>
-<section id="studio" hidden><aside class="packs"><h2>Style packs</h2><div id="art-style-picker" class="style-picker"></div></aside>
-<main class="proof"><h2>Proof sheet</h2><div class="sheet-tools"><label>Editions <input id="art-pv-n" class="pv-n" type="number" min="2" max="20" value="12"></label>
-<button id="art-regen" class="btn btn-ghost">Generate</button><button id="handoff" class="btn btn-gold">Send to collection wizard</button></div><p id="art-pv-stats" role="status"></p><div id="art-preview-grid" class="art-grid"></div></main>
-<aside class="settings"><div id="photo-section" class="hidden"><h2>Photo Cartoon</h2><label class="art-drop" id="photo-drop"><span id="photo-hint">Choose photo</span>
-<input type="file" accept="image/*" class="slot-input" id="photo-file"></label><button id="photo-clear" class="btn btn-ghost">Clear photo</button></div>
-<label for="art-seed">Collection seed</label><div><input id="art-seed" maxlength="128" value="atelier-genesis"><button class="dice" id="art-reseed" aria-label="Random seed">⚄</button></div>
-<h2>Rarity and traits</h2><div class="toolbar"><button id="art-shuffle-rarity" class="btn btn-ghost">Shuffle rarity</button><button id="art-shuffle-pool" class="btn btn-ghost">Shuffle traits</button><button id="art-reset-weights" class="btn btn-ghost">Reset</button></div>
-<div id="art-capacity" class="capacity"></div><div id="art-slots"></div></aside></section>
-<div id="art-insp-backdrop" class="modal-backdrop hidden">
-  <div class="modal">
-    <p class="modal-kicker">Generative &middot; Item</p>
-    <h2 id="art-insp-title" class="modal-title">&mdash;</h2>
-    <p id="art-insp-sub" class="cert-note"></p>
-    <div class="art-insp-grid">
-      <div id="art-insp-art" class="art-insp-art"></div>
-      <table id="art-insp-traits" class="trait-table"></table>
-    </div>
-    <div class="modal-actions">
-      <button id="art-insp-dl" class="btn btn-ghost">Download SVG</button>
-      <button id="art-insp-close" class="btn btn-gold">Close</button>
-    </div>
+<main id="studio" hidden>
+  <div class="native-lot">The Generator — 19 on-chain SVG style packs</div>
+  <p class="native-note native-intro">Deterministic: the seed and style reproduce every plate byte-for-byte — the same design mints identically in the MiniDapp.</p>
+  <div id="art-style-picker" class="style-picker"></div>
+  <section id="photo-section" class="native-card hidden">
+    <h2>Photo Cartoon</h2><p id="photo-help" class="native-note"></p>
+    <div class="native-row"><label class="native-button primary" id="photo-drop">
+      <span id="photo-hint">Choose photo</span><input type="file" accept="image/*" class="slot-input" id="photo-file">
+    </label><button id="photo-clear" class="native-button" hidden>Clear</button></div>
+  </section>
+  <label class="native-lot" for="art-seed">Collection seed — same seed, same art, forever</label>
+  <div class="native-row seed-row"><input id="art-seed" maxlength="128" placeholder="atelier-genesis" value="atelier-genesis"><button id="art-reseed" class="native-button" aria-label="Random seed">🎲</button></div>
+  <h2 class="native-rule">Trait pool &amp; rarity</h2>
+  <div id="art-slots"></div>
+  <div class="native-row shuffle"><button id="art-shuffle-rarity" class="native-button">🎲 Rarity</button><button id="art-shuffle-pool" class="native-button">🎲 Traits</button><button id="art-reset-weights" class="native-button">Reset</button></div>
+  <p id="art-capacity" class="native-note"></p>
+  <h2 class="native-rule"><span>Proof sheet</span><small id="plate-count"></small></h2>
+  <div class="native-row generate"><input id="art-pv-n" aria-label="Editions" type="number" min="2" max="20" placeholder="12" value="12"><button id="art-regen" class="native-button primary">Generate</button></div>
+  <div id="art-sheet" hidden><p class="native-note">Tap a plate for its traits and rarity.</p>
+    <div id="art-preview-grid" class="art-grid"></div><p id="art-pv-stats" class="native-note" role="status"></p>
+    <button id="handoff" class="native-button primary" disabled>Send to collection wizard</button>
   </div>
-</div>
+</main>
+<dialog id="art-insp-dialog"><h2 id="art-insp-title"></h2><div id="art-insp-traits"></div><p id="art-insp-sub"></p><button id="art-insp-close" autofocus>Close</button></dialog>
   <section id="view-filtr" class="hidden">
     <div id="filtr-unsupported" class="empty-state hidden">
       <p class="empty-glyph">&#9670;</p>
-      <p>WebGL2 is unavailable on this device.</p>
+      <p><b>FILTR is installed and ready</b> &mdash; but this viewer doesn&rsquo;t provide
+         WebGL2, which the editor needs. Nothing has been removed; open Atelier in a
+         desktop browser or a newer device/webview and the full editor appears here.</p>
     </div>
     <div id="filtr-layout" class="filtr-layout">
       <div class="filtr-rail">

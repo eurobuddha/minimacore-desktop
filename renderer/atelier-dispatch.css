@@ -1,8 +1,16 @@
-.atelier-dispatch{color:var(--k-ink,inherit);max-width:76rem;margin:auto}
-.atelier-dispatch header,.atelier-dispatch li{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
-.atelier-dispatch header{justify-content:space-between;border-bottom:2px solid currentColor}
-.atelier-dispatch label{display:grid;gap:.55rem;margin:1.15rem 0 .55rem;font-weight:650}
-.atelier-dispatch input,.atelier-dispatch textarea{box-sizing:border-box;width:100%;padding:.6rem;font:inherit}
-.atelier-dispatch button{padding:.45rem .8rem;margin:.35rem .5rem .35rem 0}
-.atelier-dispatch-lots{padding:0;list-style:none}
-.atelier-dispatch-lots li{padding:.7rem 0;border-bottom:1px solid currentColor}.atelier-dispatch-lots code{overflow-wrap:anywhere;min-width:0;flex:1}
+.atelier-dispatch {width:100%;min-width:0;color:var(--ink);font:13.5px/1.35 AtelierInter,sans-serif;}
+.atelier-dispatch h2.at-display {margin:4px 0 10px;}
+.atelier-dispatch .at-send-card {margin-bottom:16px;}
+.atelier-dispatch .at-note {margin:4px 0 8px;}
+.atelier-dispatch input,.atelier-dispatch textarea {display:block;width:100%;min-width:0;box-sizing:border-box;border:2px solid var(--ink);border-radius:0;color:var(--ink);background:var(--card);font:14px AtelierInter,sans-serif;padding:10px 12px;margin:6px 0 8px;}
+.atelier-dispatch input {height:48px;}
+.atelier-dispatch textarea {height:140px;font:12.5px/1.4 AtelierMono,monospace;}
+.atelier-dispatch input::placeholder,.atelier-dispatch textarea::placeholder {color:var(--dim);opacity:.85;}
+.atelier-dispatch .at-primary {min-height:50px;}
+.atelier-dispatch .at-action+.at-action {margin-top:8px;}
+.atelier-dispatch .at-section-head {display:block;margin-bottom:10px;}
+.atelier-dispatch .atelier-dispatch-lots {padding:0;margin:8px 0 10px;list-style:none;}
+.atelier-dispatch-lots li {display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid var(--ink);background:var(--card);padding:6px 10px;margin-bottom:5px;}
+.atelier-dispatch-lots li b {flex:0 0 68px;font:700 10px/1.35 AtelierInter,sans-serif;text-transform:uppercase;letter-spacing:.2em;color:var(--red);}
+.atelier-dispatch-lots li code {min-width:0;flex:1;overflow-wrap:anywhere;white-space:normal;color:var(--ink);font:11px/1.4 AtelierMono,monospace;}
+.atelier-dispatch-lots li small {flex-basis:100%;}

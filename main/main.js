@@ -1239,7 +1239,7 @@ function salonGuard() {
 const salon = require("./salon").createSalon({
   dir: path.join(app.getPath("userData"), "salon"), safeStorage: require("electron").safeStorage, hosting,
   readWallet: () => require("./nftjobs").identity(), request: netfetch.request, guard: salonGuard, language: currentLang,
-  confirm: async (message,detail) => (await dialog.showMessageBox(win,{type:"warning",message:lang.t(message),detail:lang.t(detail),
+  confirm: async (message,detail,params) => (await dialog.showMessageBox(win,{type:"warning",message:lang.t(message),detail:lang.t(detail,params),
     buttons:[lang.t("Cancel"),lang.t("Continue")],defaultId:0,cancelId:0,noLink:true})).response===1,
   inboxChanged: () => {if(win && !win.isDestroyed())win.webContents.send("mcd:salonInbox");},
   notify: (title,body) => { if((!win || win.isDestroyed() || !win.isFocused()) && Notification.isSupported())new Notification({title:lang.t(title),body}).show(); },

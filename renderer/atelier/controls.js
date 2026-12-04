@@ -40,6 +40,7 @@ function b64bytes(rawLen) { return Math.ceil(rawLen / 3) * 4; }
 
 /* ---------- style picker ---------- */
 
+var OPEN_SLOTS = new Set();
 var STYLE_THUMBS = {};   // styleKey -> data URI (generated once)
 
 function artStyleThumb(styleKey) {
@@ -62,6 +63,7 @@ function artRenderStylePicker() {
       card.tabIndex = 0;
       card.setAttribute("role", "button");
       card.onkeydown = roomActivateKey;
+      card.setAttribute("aria-pressed", String(styleKey === ART_STUDIO.style));
       card.className = "style-card" +
         (styleKey === ART_STUDIO.style ? " active" : "");
       var img = document.createElement("img");
@@ -72,11 +74,12 @@ function artRenderStylePicker() {
       lab.innerText = ART_STYLES[styleKey].label;
       card.appendChild(lab);
       card.onclick = function () {
+        OPEN_SLOTS.clear();
         artActivateStyle(styleKey);
         artSaveStudio();
         artRenderStylePicker();
         artRenderSlots();
-        artRenderPreview();
+        clearSheet();
       };
       host.appendChild(card);
     })(sk);
@@ -90,10 +93,11 @@ function artRenderStylePicker() {
 
 function artPhotoSync() {
   $("photo-section").classList.toggle("hidden", ART_STUDIO.style !== "photo");
-  if (!ART_PHOTO_SRC) {
-    $("photo-hint").innerText = "+ choose photo";
-    $("photo-drop").style.backgroundImage = "";
-  }
+  $("photo-hint").textContent = roomText(ART_PHOTO_SRC ? "Change photo" : "Choose photo", roomLanguage);
+  $("photo-clear").hidden = !ART_PHOTO_SRC;
+  $("photo-help").textContent = roomText(ART_PHOTO_SRC
+    ? "Photo loaded — every plate derives from its cartoon. The original never leaves this device."
+    : "Pick a photo: it is cartoonized on-device (48px, 8 flat colors) and becomes the base for every plate. Without one the pack draws a placeholder bust that never mints.", roomLanguage);
 }
 
 /* ---- AI cartoonizer: AnimeGAN (facepaint.onnx) via onnxruntime wasm.
@@ -177,7 +181,7 @@ function artPhotoIntake(big) {
   var generation = ++photoGeneration;
   artSetPhoto(null);
   $("handoff").disabled = true;
-  $("photo-hint").innerText = "cartoonizing…";
+  $("photo-hint").textContent = roomText("cartoonizing…", roomLanguage);
   artAiCartoonize(big, function (toon) {
     if (generation !== photoGeneration) return;
     var src = toon || big;
@@ -199,9 +203,6 @@ function artPhotoIntake(big) {
       }
     }
     artSetPhoto(model);
-    $("photo-drop").style.backgroundImage =
-      "url(\"" + src.toDataURL("image/jpeg", 0.8) + "\")";
-    $("photo-hint").innerText = "";
     delete STYLE_THUMBS.photo;   // style card now shows the cartoonized photo
     if (ART_STUDIO.style !== "photo") {
       artActivateStyle("photo");
@@ -209,7 +210,7 @@ function artPhotoIntake(big) {
     }
     artRenderStylePicker();
     artRenderSlots();
-    artRenderPreview();
+    clearSheet();
     toast(toon ? "photo AI-cartoonized on-device" : "AI engine unavailable — direct trace used");
   });
 }
@@ -244,7 +245,7 @@ $("photo-clear").onclick = function () {
   delete STYLE_THUMBS.photo;
   artPhotoSync();
   artRenderStylePicker();
-  artRenderPreview();
+  clearSheet();
 };
 
 /* ---------- randomize controls ---------- */
@@ -298,16 +299,24 @@ function artRenderSlots() {
   for (var i = 0; i < ART_CFG.slots.length; i++) {
     (function (slot) {
       var div = document.createElement("div");
-      div.className = "slot";
+      div.className = OPEN_SLOTS.has(slot.key) ? "slot open" : "slot";
       var head = document.createElement("div");
       head.className = "slot-head";
       head.innerHTML = "<span class='name'></span><span class='count'></span>" +
                        "<span class='arrow'>&#9662;</span>";
       head.querySelector(".name").innerText = slot.label;
       head.querySelector(".count").innerText =
-        artSlotEnabledCount(slot) + "/" + slot.variants.length + " on";
+        roomText("{on}/{total} on", roomLanguage).replace("{on}", artSlotEnabledCount(slot)).replace("{total}", slot.variants.length);
       head.tabIndex = 0; head.setAttribute("role", "button"); head.onkeydown = roomActivateKey;
-      head.onclick = function () { div.classList.toggle("open"); };
+      const arrow = head.querySelector(".arrow");
+      arrow.textContent = OPEN_SLOTS.has(slot.key) ? "▴" : "▾";
+      head.setAttribute("aria-expanded", String(OPEN_SLOTS.has(slot.key)));
+      head.onclick = function () {
+        if (OPEN_SLOTS.has(slot.key)) OPEN_SLOTS.delete(slot.key); else OPEN_SLOTS.add(slot.key);
+        div.classList.toggle("open", OPEN_SLOTS.has(slot.key));
+        arrow.textContent = OPEN_SLOTS.has(slot.key) ? "▴" : "▾";
+        head.setAttribute("aria-expanded", String(OPEN_SLOTS.has(slot.key)));
+      };
       div.appendChild(head);
 
       var body = document.createElement("div");
@@ -336,6 +345,7 @@ function artRenderSlots() {
           };
           /* slider: weight + % update live while dragging, redraw debounced */
           row.querySelector("input[type=range]").oninput = function (e) {
+            clearSheet();
             v.weight = parseInt(e.target.value, 10) || 0;
             var tot = 0;
             for (var q = 0; q < slot.variants.length; q++) {
@@ -349,7 +359,6 @@ function artRenderSlots() {
             ART_REDRAW_TIMER = setTimeout(function () {
               artSaveStudio();
               artRenderSlots();
-              artRenderPreview();
             }, 320);
           };
           body.appendChild(row);
@@ -359,8 +368,7 @@ function artRenderSlots() {
       host.appendChild(div);
     })(ART_CFG.slots[i]);
   }
-  $("art-capacity").innerHTML = "trait space: <b>" +
-    artCapacity(ART_CFG).toLocaleString() + "</b> distinct combinations";
+  $("art-capacity").textContent = roomText("trait space: {count} distinct combinations", roomLanguage).replace("{count}", artCapacity(ART_CFG).toLocaleString());
   artPhotoSync();
 }
 
@@ -368,7 +376,7 @@ function artOnConfigChange() {
   artRenderSlots();
   artSaveStudio();
   if (ART_REDRAW_TIMER) { clearTimeout(ART_REDRAW_TIMER); }
-  ART_REDRAW_TIMER = setTimeout(artRenderPreview, 280);
+  clearSheet();
 }
 
 $("art-reset-weights").onclick = function () {
@@ -381,11 +389,11 @@ $("art-reset-weights").onclick = function () {
 $("art-shuffle-rarity").onclick = artShuffleRarity;
 $("art-shuffle-pool").onclick = artShufflePool;
 
-$("art-seed").onchange = function () {
+$("art-seed").oninput = function () {
   ART_SEED = $("art-seed").value.trim() || "atelier";
   ART_STUDIO.seed = ART_SEED;
   artSaveStudio();
-  artRenderPreview();
+  clearSheet();
 };
 
 $("art-reseed").onclick = function () {
@@ -398,7 +406,7 @@ $("art-reseed").onclick = function () {
   ART_STUDIO.seed = ART_SEED;
   $("art-seed").value = ART_SEED;
   artSaveStudio();
-  artRenderPreview();
+  clearSheet();
 };
 
 /* ---------- preview grid ---------- */
@@ -414,56 +422,20 @@ function artCard(item, titlePrefix) {
   card.appendChild(img);
   var meta = document.createElement("div");
   meta.className = "meta";
-  meta.innerHTML = "<span></span><span class='score'></span>";
-  meta.children[0].innerText = (titlePrefix || "#") + item.idx +
-    " · " + item.bytes + "B";
-  meta.children[1].innerText = "r" + item.score;
+  meta.textContent = String(item.idx).padStart(2, "0");
   card.appendChild(meta);
   card.onclick = function () { artOpenInspector(item); };
   return card;
 }
-var INSPECTED = null;
-
 function artOpenInspector(item) {
-  INSPECTED = item;
-  $("art-insp-title").innerText = "Item #" + item.idx;
-  $("art-insp-sub").innerText = item.bytes + " bytes raw · " +
-    b64bytes(item.bytes) + " bytes on-chain · rarity score " + item.score;
-  var src = item.imgSrc ||
-            ("data:image/svg+xml;base64," + btoa(item.svg));
-  $("art-insp-art").innerHTML = "";
-  var big = document.createElement("img");
-  big.src = src;
-  $("art-insp-art").appendChild(big);
-  $("art-insp-dl").style.display = item.svg ? "" : "none";
-  var rows = "";
-  for (var i = 0; i < item.traits.length; i++) {
-    rows += "<tr><td></td><td></td><td></td></tr>";
-  }
-  var table = $("art-insp-traits");
-  table.innerHTML = rows;
-  for (var j = 0; j < item.traits.length; j++) {
-    var tr = table.rows[j];
-    tr.cells[0].innerText = item.traits[j].label;
-    tr.cells[1].innerText = item.traits[j].value;
-    tr.cells[2].innerText = item.traits[j].pct + "%";
-  }
-  $("art-insp-backdrop").classList.remove("hidden");
+  $("art-insp-title").textContent = roomText("Plate", roomLanguage) + " " + String(item.idx).padStart(2, "0");
+  $("art-insp-traits").textContent = item.traits.map(function (trait) {
+    return trait.label + ":  " + trait.value + "   (" + trait.pct + "%)";
+  }).join("\n");
+  $("art-insp-sub").textContent = roomText("rarity score", roomLanguage) + " r" + item.score + " · " + item.bytes + "B " + roomText("raw", roomLanguage);
+  $("art-insp-dialog").showModal();
 }
-
-$("art-insp-close").onclick = function () {
-  $("art-insp-backdrop").classList.add("hidden");
-};
-$("art-insp-backdrop").onclick = function (e) {
-  if (e.target === $("art-insp-backdrop")) {
-    $("art-insp-backdrop").classList.add("hidden");
-  }
-};
-$("art-insp-dl").onclick = function () {
-  if (!INSPECTED || !INSPECTED.svg) { return; }
-  downloadBlob(("00" + INSPECTED.idx).slice(-3) + ".svg",
-               INSPECTED.svg, "image/svg+xml");
-};
+$("art-insp-close").onclick = function () { $("art-insp-dialog").close(); };
 
 /* rasterize an SVG to a wallet-icon JPEG base64 within the given budget
  * (default ICON_BUDGET): largest size/quality that fits wins */

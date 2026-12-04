@@ -1,14 +1,14 @@
 "use strict";
 
 const AtelierGallery = (() => {
-  let sequence = 0, snapshot = null, coins = [], filter = "All", search = "", selected = null, plate = null;
-  let survey = null, request = 0, page = 0, section = "gallery", child = null, mintState = null;
-  let logLines=[], draftFlush=Promise.resolve();
+  let sequence = 0, snapshot = null, coins = [], filter = "all", search = "", selected = null, plate = null;
+  let survey = null, request = 0, section = "gallery", child = null, mintState = null;
+  let dropStatus=null, lotPage=0, logLines=[], draftFlush=Promise.resolve(), entered=false, scanBusy=false, lastView="";
   const watchers = new Set();
   function leave() {
     sequence++; request++;
     for (const timer of watchers) clearTimeout(timer);
-    watchers.clear(); mintState=null; logLines=[];
+    watchers.clear(); entered=false;scanBusy=false;lastView="";mintState=null; logLines=[];
     child?.close?.();
     if (section === "studio") draftFlush=Promise.resolve(window.AtelierStudio?.close?.()).catch(e=>toast(ipcError(e),"err"));
     child = null; section = "gallery"; snapshot = null; selected = null; plate = null; survey = null;
@@ -26,6 +26,71 @@ const AtelierGallery = (() => {
     control.addEventListener("click", action);
     return control;
   }
+  function frame(host,{title,active=null,back:goBack,wordmark=false,onGallery=back,onStudio=()=>openStudio(),onManage=showManage}) {
+    host.replaceChildren();
+    const header=element("header","at-bar");
+    if(goBack){
+      const b=button("‹",goBack,"atelier-back at-back");b.setAttribute("aria-label",t("Back"));header.append(b);
+    }
+    header.append(element("h1",wordmark?"at-wordmark":"",wordmark?"Atelier":title),element("span","at-version","№ 0.7.19"));
+    const dot=button("▪",onManage,"at-dot");dot.classList.toggle("at-connected",!!snapshot?.walletId);
+    dot.setAttribute("aria-label",t("Manage"));header.append(dot);
+    const main=element("main","at-content");
+    host.append(header,main);
+    if(active){
+      const nav=element("nav","at-nav");
+      for(const [key,label,action] of [["gallery","Gallery",onGallery],["studio","Studio",onStudio],["manage","Manage",onManage]]){
+        const b=button(t(label),action);if(key===String(active).toLowerCase())b.setAttribute("aria-current","page");nav.append(b);
+      }
+      host.append(nav);
+    }
+    return main;
+  }
+  function pane(label) {
+    const panel=element("section","at-card atelier-settings");
+    if(label)panel.append(element("h2","at-lot",t(label)));
+    return panel;
+  }
+  function sectionHead(label,count="") {
+    const h=element("div","at-section-head");
+    h.append(element("h2","at-kicker",t(label)),element("span","at-mono",count));
+    return h;
+  }
+  const countRow=(label,value)=>{
+    const r=element("div","at-kv");r.append(element("span","at-kicker",t(label)),element("span","at-mono",value));return r;
+  };
+  function shortId(id){return id?.length>23?id.slice(0,12)+"…"+id.slice(-8):id || t("Token pending");}
+  function status(row){
+    const active=!!row.phase && !["DONE","BURIED","DAMAGED"].includes(row.phase);
+    const state=active?phaseLabel(row.phase):row.phase==="BURIED"?t("Buried"):row.size>0 && row.stamped>=row.size?t("Sealed"):t("Open");
+    return element("span","at-pill "+(active?"at-live":row.size>0 && row.stamped>=row.size?"at-sealed":""),state);
+  }
+  function showManage(){request++;child?.close?.();child=null;section="manage";selected=null;draw();}
+  function launch(){
+    const host=root();host.replaceChildren();
+    const page=element("main","at-content at-launch");
+    page.append(element("h1","","Atelier"),element("p","at-lot",t("The Minima NFT studio")+" · № 0.7.19"),
+      element("p","at-intro",t("Collections with sealed on-chain identities. Single NFTs. Custom tokens. Every mint a numbered lot.")));
+    const node=pane();node.append(element("h2","at-kicker",t("Minima Core")),element("strong","",t("Not paired yet")),
+      element("p","at-note",t("Start your node in Pandamonium Desktop, then return here.")),
+      button(t("Open Minima Core"),()=>selectTab("node"),"at-action at-primary"),
+      button(t("Enter the studio"),()=>{entered=true;back();},"at-action"));
+    page.append(node);host.append(page);
+  }
+  const identicons=new Map();
+  function identicon(seed="") {
+    const hex=String(seed??"").replace(/^0x/i,"").toLowerCase().padEnd(32,"0").slice(0,32);
+    if(identicons.has(hex))return identicons.get(hex);
+    let hash=0;for(let i=0;i<4;i++)hash=(hash*31+hex.charCodeAt(i))|0;
+    const canvas=document.createElement("canvas");canvas.width=canvas.height=48;
+    const g=canvas.getContext("2d");g.fillStyle=(hash&2)?"#e8e8e4":"#fff";g.fillRect(0,0,48,48);g.fillStyle=(hash&1)?"#c1121f":"#111";
+    for(let row=0;row<5;row++)for(let col=0;col<3;col++){
+      const digit=parseInt(hex[(row*3+col+8)%32],16);
+      if(!Number.isNaN(digit) && !(digit&1))continue;
+      g.fillRect(4+8*col,4+8*row,8,8);if(col!==2)g.fillRect(4+8*(4-col),4+8*row,8,8);
+    }
+    const uri=canvas.toDataURL("image/png");if(identicons.size>=256)identicons.delete(identicons.keys().next().value);identicons.set(hex,uri);return uri;
+  }
   function identifier(label, value) {
     const box = element("div", "atelier-id");
     if (value) {
@@ -38,6 +103,10 @@ const AtelierGallery = (() => {
   function artwork(asset, seed, coin) {
     const frame = element("div", "atelier-art");
     frame.innerHTML = coin ? nftPicture(coin) : shopArtImg(TOK.resolveIcon(asset || ""), seed, "atelier-cover");
+    const img=frame.querySelector("img"),key=coin?.tokenid||seed;
+    if(img && (img.src===TOK.identiconDataUri(key) || img.dataset.editionImage)){
+      const placeholder=identicon(key);img.src=placeholder;img.dataset.placeholder=placeholder;
+    }
     return frame;
   }
   const phaseLabels = {
@@ -57,7 +126,7 @@ const AtelierGallery = (() => {
   function back() { section = "gallery"; request++; selected = null; plate = null; survey = null; draw(); }
   async function inspect(row) {
     const ticket = ++request, wallet = snapshot.walletId;
-    selected = row; plate = null; survey = null; page = 0; draw();
+    selected = row; plate = null; survey = null; dropStatus=null;lotPage=0;draw();
     if (!row.id || !row.tokenid) return;
     const live = () => request === ticket && activeView === "atelier" && section === "gallery" && snapshot?.walletId === wallet && selected?.id === row.id;
     try {
@@ -67,68 +136,64 @@ const AtelierGallery = (() => {
         await open();
       }
       if (!live()) return;
-      const result = await api.atelierSurvey(wallet,row.tokenid);
-      if (live()) { survey = result; draw(); }
+      const [result,drop]=await Promise.all([api.atelierSurvey(wallet,row.tokenid),api.nftAirdropStatus?.(wallet,row.tokenid).catch(()=>null)]);
+      if (live()) { survey = result; dropStatus=drop;draw(); }
     } catch (e) { if (live()) { survey = {coins:[],partial:true}; draw(); toast(ipcError(e),"err"); } }
   }
-  function card(row, body) {
-    const cover = element("button", "atelier-card");
-    const piece = coins.find(c => c.tokenid === row.tokenid && c.edition);
-    cover.append(artwork(row.icon, row.tokenid || String(row.id), piece), element("strong","",row.name));
-    if (row.phase && !["DONE","BURIED","DAMAGED"].includes(row.phase) && row.size > 0) {
-      const progress = element("progress"); progress.max=row.size; progress.value=row.stamped || 0; progress.setAttribute("aria-label",t("Mint"));cover.append(progress);
+  function card(row,body) {
+    const c=element("button","atelier-card");c.type="button";
+    const lowest=coins.filter(coin=>coin.tokenid===row.tokenid && coin.edition).sort((a,b)=>Number(a.edition)-Number(b.edition))[0];
+    const image=artwork(row.icon,row.tokenid || String(row.id),lowest);
+    if(row.webvalidate && row.tokenid){
+      const marker=element("span","atelier-verification");marker.innerHTML=tokIconHtml(row.tokenid,{name:{webvalidate:row.webvalidate}},false);image.append(marker);
     }
-    const caption = row.phase ? phaseLabel(row.phase) + " · " + String(row.size || 0) : [row.ticker,row.balance].filter(Boolean).join(" · ");
-    cover.append(element("span", "atelier-caption", caption));
-    if (row.tokenid && row.webvalidate) {
-      const validation=element("span","atelier-verification");
-      validation.innerHTML=tokIconHtml(row.tokenid,{name:{webvalidate:row.webvalidate}},false);
-      cover.append(validation);
-    }
-    cover.onclick = () => inspect(row);
-    if (row.kind === "Token") {
-      cover.classList.add("atelier-token-row");
+    const text=element("div","at-card-body");c.append(image,text);
+    if(row.kind==="Token"){
       const line=element("div","atelier-token");
-      line.append(cover,identifier(t("Token ID"),row.tokenid));
-      body.append(line);
-    } else body.append(cover);
+      text.append(element("strong","",[row.name,row.ticker?.toUpperCase()].filter(Boolean).join(" · ")),
+        element("small","at-note",t("Supply")+" "+(row.total??"?")+" · "+shortId(row.tokenid)));
+      const copy=button(t("ID"),()=>{},"at-hash");copy.dataset.copy=row.tokenid;copy.title=row.tokenid;
+      c.onclick=()=>inspect(row);line.append(c,copy);body.append(line);return;
+    }
+    if(row.kind==="NFT"){
+      text.append(element("strong","",row.name),element("small","at-note","ed. "+(row.total || 1)+" · "+shortId(row.tokenid)));
+      c.onclick=()=>{const owned=coins.filter(coin=>coin.tokenid===row.tokenid);viewer(row,owned,0);};
+    }else{
+      text.append(element("span","at-lot",row.size?t("Lot")+" 001 — "+String(row.size).padStart(3,"0"):t("Lot")+" —"));
+      const title=element("div","at-card-title");title.append(element("strong","",row.name),status(row));text.append(title);
+      text.append(element("small","at-note",shortId(row.tokenid)+" · "+t("Sealed")+" "+(row.stamped||0)+"/"+(row.size||0)+" · "+t("Owned")+" "+coins.filter(coin=>coin.tokenid===row.tokenid).length));
+      const meter=element("progress");meter.max=Math.max(1,row.size||0);meter.value=row.stamped||0;meter.setAttribute("aria-label",t("Sealed"));text.append(meter);
+      c.onclick=()=>inspect(row);
+    }
+    body.append(c);
   }
   function drawList(host) {
-    const nav = element("div","atelier-filters");
-    for (const kind of ["All","Collections","NFTs","Tokens","Mine"]) {
-      const b = button(t(kind), () => { filter = kind; draw(); });
-      b.setAttribute("aria-pressed", String(filter === kind));
-      nav.append(b);
+    const nav=element("div","atelier-filters");
+    for(const [kind,title] of [["all","All"],["coll","Collections"],["nft","NFTs"],["tok","Tokens"],["mine","Mine"]]){
+      const b=button(t(title),()=>{filter=kind;draw();});b.setAttribute("aria-pressed",String(filter===kind));nav.append(b);
     }
-    const input = element("input","atelier-search");
-    input.type = "search"; input.setAttribute("aria-label", t("Search")); input.placeholder = t("Search"); input.value = search;
-    nav.append(input,button(t("Scan wallet"),scanWallet)); host.append(nav);
-    const sections = element("div","atelier-sections"); host.append(sections);
-    function results() {
-      sections.replaceChildren();
-      const matches = row => (row.name + " " + (row.tokenid || "")).toLowerCase().includes(search.toLowerCase());
-      const groups = [
-        ["Collections",snapshot.collections],
-        ["NFTs",snapshot.holdings.filter(r => r.kind === "NFT")],
-        ["Tokens",snapshot.holdings.filter(r => r.kind === "Token")]
-      ];
-      let visible = 0;
-      for (const [name, rows] of groups) {
-        if (filter !== "All" && filter !== name && filter !== "Mine") continue;
-        const found = rows.filter(matches).filter(r => filter !== "Mine" || r.mine);
-        if (!found.length) continue;
-        visible += found.length;
-        const group = element("section"), grid = element("div","atelier-grid");
-        if (name === "Tokens") grid.classList.add("atelier-token-list");
-        group.append(element("h2","",t(name) + " · " + String(found.length)),grid);
-        for (const row of found) card(row,grid);
-        sections.append(group);
+    host.append(nav);
+    const input=element("input","atelier-search");input.type="search";input.placeholder=t("Search");input.value=search;input.hidden=!search;
+    input.setAttribute("aria-label",t("Search"));host.append(input);
+    const sections=element("div","atelier-sections");host.append(sections);
+    function results(){
+      sections.replaceChildren();let visible=0;
+      for(const [name,title,rows] of [["coll","Collections",snapshot.collections],["nft","Single NFTs",snapshot.holdings.filter(x=>x.kind==="NFT")],["tok","Tokens",snapshot.holdings.filter(x=>x.kind==="Token")]]){
+        if(filter!=="all" && filter!==name && !(filter==="mine" && name==="coll"))continue;
+        const matches=rows.filter(x=>(filter!=="mine"||x.mine) && (x.name+" "+(x.tokenid||"")).toLowerCase().includes(search.toLowerCase()));
+        if(!matches.length)continue;
+        visible+=matches.length;
+        const group=element("section"),grid=element("div","atelier-grid at-"+({coll:"collections",nft:"nfts",tok:"tokens"}[name]));
+        group.append(sectionHead(title,String(matches.length)),grid);matches.forEach(row=>card(row,grid));sections.append(group);
       }
-      if (!visible) sections.append(element("p","atelier-empty",t("No matching items.")));
+      if(!visible){
+        const empty=pane("Empty catalogue");empty.append(element("h2","at-display",t(search?"No matching items.":"No lots yet")),
+          element("p","at-note",t("Create your first piece in the Studio, or adopt existing StateNFT collections from your wallet.")),
+          button(t("Open the studio"),()=>openStudio(),"at-primary at-action"),button(t("Scan wallet"),scanWallet,"at-action"));sections.append(empty);
+      }
       loadEditionImages(sections);
     }
-    input.oninput = () => { search = input.value; results(); };
-    results();
+    input.oninput=()=>{search=input.value;results();};results();
   }
   function watchDeparture(wallet, token, coin) {
     let remaining=20;
@@ -163,7 +228,7 @@ const AtelierGallery = (() => {
   async function exportArt(image, name, action) {
     try {
       await image.decode();
-      if (!image.isConnected || image.dataset.editionImage && image.src === TOK.identiconDataUri(selected?.tokenid || "")) throw Error(t("Could not read the artwork."));
+      if (!image.isConnected || image.dataset.editionImage && image.src === image.dataset.placeholder) throw Error(t("Could not read the artwork."));
       const width=image.naturalWidth, height=image.naturalHeight;
       if (!width || !height) throw Error(t("Could not read the artwork."));
       const ratio = Math.min(1,4096/Math.max(width,height));
@@ -176,198 +241,183 @@ const AtelierGallery = (() => {
     } catch(e) {toast(ipcError(e),"err");}
   }
   function viewer(row,lots,index) {
-    const dialog=element("dialog","atelier-viewer");
-    const close=()=>dialog.close();
+    const dialog=element("dialog","atelier-viewer");dialog.setAttribute("aria-label",row.name);
+    let showSheet=true, showChrome=true;
     function paint() {
-      const coin=lots[index];
-      const picture=artwork(row.icon,row.tokenid || String(row.id),coin);
-      const info=element("section","atelier-inspector");
-      info.append(element("h2","",row.name),button(t("Close"),close));
-      if (lots.length>1) {
-        const nav=element("div","atelier-lots");
-        const previous=button(t("Previous"),()=>{index--;paint();}),next=button(t("Next"),()=>{index++;paint();});
-        previous.disabled=index<=0;next.disabled=index>=lots.length-1;
-        nav.append(previous,element("span","","#"+(coin?.edition || index+1)),next);info.append(nav);
+      const coin=lots.at(index),idx=coin?.edition||index+1,size=Math.max(Number(row.size)||0,lots.length,1);
+      const picture=artwork(row.icon,row.tokenid||String(row.id),coin), info=element("section","atelier-inspector");
+      const top=element("div","at-view-bar"),backButton=button("‹",()=>dialog.close(),"at-view-back");
+      backButton.setAttribute("aria-label",t("Close"));
+      const toggle=button(t("Lot")+" ⓘ",()=>{showSheet=!showSheet;info.hidden=!showSheet;toggle.setAttribute("aria-expanded",String(showSheet));});
+      toggle.setAttribute("aria-expanded",String(showSheet));
+      top.append(backButton,element("strong","",t("Lot")+" "+String(idx).padStart(3,"0")+" / "+String(size).padStart(3,"0")),toggle);
+      const grip=element("div","at-grip");
+      info.append(grip,element("p","at-lot",t("Lot")+" "+String(idx).padStart(3,"0")+" / "+String(size).padStart(3,"0")),
+        element("h2","at-display",row.name));
+      if(row.description)info.append(element("p","at-view-desc",row.description));
+      const traits=row.itemtraits?.[coin?.edition]||row.attributes;
+      if(Array.isArray(traits) && traits.length){
+        const traitGrid=element("div","at-traits");for(const trait of traits)if(typeof trait?.trait_type==="string" && ["number","string"].includes(typeof trait.value)){
+          traitGrid.append(countRow(trait.trait_type,String(trait.value)));
+        }
+        info.append(traitGrid);
       }
-      if (row.description) info.append(element("p","",row.description));
-      const traits=row.itemtraits?.[coin?.edition] || row.attributes;
-      if (Array.isArray(traits)) for (const trait of traits) {
-        if (typeof trait?.trait_type==="string" && ["number","string"].includes(typeof trait.value)) info.append(identifier(trait.trait_type,String(trait.value)));
+      for(const [field,label] of [["externalurl","External URL"],["webvalidate","Web validation URL"],["base","Base URL"],["icon","Icon"]]){
+        const value=row[field];if(typeof value!=="string" || !/^(?:https?|ar|ipfs):\/\//i.test(value))continue;
+        const line=countRow(label,"");line.lastChild.replaceWith(button(value,async()=>{try{await api.atelierLink(snapshot.walletId,row.tokenid,field);}catch(e){toast(ipcError(e),"err");}},"at-link"));info.append(line);
       }
-      for (const [label,value] of [["Token ID",row.tokenid],["Coin ID",coin?.coinid],["Address",coin?.address],["Creator key",row.creatorpk],["Creator address",row.creatoraddr],
-          ["Mode",row.mode==="url"?t("URL-hosted"):row.mode?t("Embedded"):""],["Editions",row.size],["File type",row.mode==="url" && row.ext],
-          ["Contract",row.id || coin?.collection ? t(row.webvalidate?"Locked + web validate":"Locked edition"):""]]) {
-        if(value) info.append(identifier(t(label),String(value)));
-      }
-      for (const port of coin?.state || []) info.append(identifier(t("State")+" "+port.port,String(port.data)));
-      for (const [field,label] of [["externalurl","External URL"],["webvalidate","Web validation URL"],["base","Base URL"],["icon","Icon"]]) {
-        const value=row[field];
-        if (typeof value!=="string" || !/^(?:https?|ar|ipfs):\/\//i.test(value)) continue;
-        const box=identifier(t(label),value);
-        box.append(button(t("Open"),async()=>{try{await api.atelierLink(snapshot.walletId,row.tokenid,field);}catch(e){toast(ipcError(e),"err");}}));
-        info.append(box);
-      }
-      if (row.webvalidate && row.tokenid) {
+      if(row.webvalidate && row.tokenid){
         const badge=element("span");badge.innerHTML=tokIconHtml(row.tokenid,{name:{name:row.name,webvalidate:row.webvalidate}},false);info.append(badge);
       }
-      if (canTransfer(coin)) info.append(button(t("Transfer"),()=>{
-        plate=coin;close();draw();root().querySelector(".atelier-transfer [name=recipient]")?.focus();
-      }));
+      info.append(sectionHead("Details"));for(const [name,val] of [["Mode",row.mode==="url"?t("URL-hosted"):t("Embedded")],["Editions",size],["File type",row.mode==="url"&&row.ext]])if(val)info.append(countRow(name,val));
+      for(const state of coin?.state||[]){
+        const val=String(state.data);info.append(countRow(t("State")+" "+state.port,Number(state.port)===1 && /^\[.{24}/.test(val)?t("Embedded image")+" ("+val.length+")":val));
+      }
+      for(const [name,val] of [["Address",coin?.address],["Creator key",row.creatorpk],["Creator address",row.creatoraddr],["Token ID",row.tokenid],["Coin ID",coin?.coinid]])if(val)info.append(identifier(t(name),val));
+      if(row.id || coin?.collection)info.append(countRow("Contract",t(row.webvalidate?"Locked + web validate":"Locked edition")));
+      const acts=element("div","at-actions");
+      if(canTransfer(coin))acts.append(button(t("Transfer"),()=>{
+        plate=coin;selected=row;section="transfer";dialog.close();draw();root().querySelector(".atelier-transfer [name=recipient]")?.focus();
+      },"at-action at-primary"));
       const img=picture.querySelector("img");
-      if(img) info.append(button(t("Save artwork"),()=>exportArt(img,row.name,"save")),button(t("Copy artwork"),()=>exportArt(img,row.name,"copy")));
-      dialog.replaceChildren(picture,info);
-      loadEditionImages(dialog);
+      if(img)acts.append(button(t("Save"),()=>exportArt(img,row.name,"save"),"at-action"),button(t("Copy artwork"),()=>exportArt(img,row.name,"copy"),"at-action"));
+      info.append(acts);
+      const step=d=>{const n=index+d;if(n<0 || n>=lots.length)return;index=n;paint();};
+      const arrows=element("div","at-view-arrows");
+      for(const [d,glyph,name] of [[-1,"‹","Previous"],[1,"›","Next"]]){
+        const b=button(glyph,()=>step(d));b.setAttribute("aria-label",t(name));b.disabled=index+d<0||index+d>=lots.length;arrows.append(b);
+      }
+      let press=null,zoomed=false;
+      picture.onpointerdown=e=>{if(e.isPrimary){press={id:e.pointerId,x:e.clientX,y:e.clientY};picture.setPointerCapture(e.pointerId);}};
+      picture.onpointercancel=()=>{press=null;};
+      picture.onpointerup=e=>{
+        if(!press || e.pointerId!==press.id)return;const dx=e.clientX-press.x,dy=e.clientY-press.y;press=null;
+        if(!zoomed && Math.abs(dx)>48 && Math.abs(dx)>1.5*Math.abs(dy)){step(dx<0?1:-1);return;}
+        if(Math.abs(dx)+Math.abs(dy)<10){showChrome=!showChrome;top.hidden=!showChrome;arrows.hidden=!showChrome;info.hidden=!showChrome||!showSheet;}
+      };
+      picture.ondblclick=()=>{zoomed=!zoomed;picture.classList.toggle("at-zoomed",zoomed);};
+      dialog.onkeydown=e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();step(e.key==="ArrowLeft"?-1:1);}};
+      top.hidden=!showChrome;arrows.hidden=!showChrome;info.hidden=!showChrome||!showSheet;
+      dialog.replaceChildren(picture,top,arrows,info);loadEditionImages(dialog);
     }
-    dialog.onkeydown=event=>{
-      if (event.key==="ArrowLeft" && index>0) {event.preventDefault(); index--;paint();}
-      if (event.key==="ArrowRight" && index<lots.length-1) {event.preventDefault(); index++;paint();}
-    };
-    dialog.onclose=()=>{dialog.remove();};
-    root().append(dialog);paint();dialog.showModal();
+    dialog.onclose=()=>dialog.remove();root().append(dialog);paint();dialog.showModal();
   }
   function canTransfer(coin) {
-    return coin && coins.some(owned=>owned.coinid.toLowerCase()===coin.coinid.toLowerCase()) &&
+    return coin?.coinid && coins.some(owned=>owned.coinid.toLowerCase()===coin.coinid.toLowerCase()) &&
       !coin.pending && coin.age>=3 && (!coin.collection || coin.edition);
   }
   function detail(host) {
-    const row = selected, owned = coins.filter(c => c.tokenid === row.tokenid);
-    const ownedIds = new Set(owned.map(c => c.coinid.toLowerCase()));
-    const metadataToken = {name:{name:row.name,mode:row.mode,base:row.base,ext:row.ext,url:row.icon}};
-    const seen = (survey?.coins || []).filter(c => !ownedIds.has(c.coinid.toLowerCase()));
-    const lots = owned.concat(seen.map(c => ({...c,token:metadataToken})))
-      .sort((a,b) => Number(a.edition || Infinity) - Number(b.edition || Infinity));
-    const current = lots.find(c => c.coinid === plate?.coinid) || lots[0];
-    host.append(button(t("Gallery"), back, "atelier-back"),button(t("Refresh"),()=>inspect(row),"atelier-back"));
-    const split = element("div","atelier-split"), wall = element("section","atelier-wall"), inspector = element("section","atelier-inspector");
-    const hero=button(t("View artwork"),()=>viewer(row,lots,Math.max(0,lots.indexOf(current))),"atelier-hero");
-    hero.setAttribute("aria-label",t("View artwork")); hero.replaceChildren(artwork(row.icon,row.tokenid || String(row.id),current));
-    wall.append(hero);
-    const image = wall.querySelector("img");
-    if (image) {
-      const actions=element("div","atelier-filters");
-      for (const [op,label] of [["save","Save artwork"],["copy","Copy artwork"]]) {
-        actions.append(button(t(label),()=>exportArt(image,row.name+(current?.edition?"-"+current.edition:""),op)));
-      }
-      wall.append(actions);
-    }
-    if (lots.length) {
-      const grid = element("div","atelier-lots");
-      for (const coin of lots.slice(page * 24, (page + 1) * 24)) {
-        const b = button(coin.edition ? "#" + coin.edition : t("Details"),()=>{plate=coin;draw();});
-        b.prepend(artwork(row.icon,row.tokenid,coin));
-        if (ownedIds.has(coin.coinid.toLowerCase())) b.append(element("small","",t("Mine")));
-        b.setAttribute("aria-pressed",String(current === coin)); grid.append(b);
-      }
-      wall.append(grid);
-      if (page > 0) wall.append(button(t("Previous"),()=>{page--;draw();}));
-      if ((page + 1) * 24 < lots.length) wall.append(button(t("Next"),()=>{page++;draw();}));
-    }
-    if (survey?.partial) wall.append(element("p","",t("Some editions could not be checked.")));
-    inspector.append(element("h2","",row.name));
-    if (row.id) {
-      const summary=[t("Editions")+" · "+row.size,t("Mine")+" · "+owned.length,t(row.mode==="url"?"URL-hosted":"Embedded")];
-      if(current?.edition)summary.unshift(t("Lot")+" "+String(current.edition).padStart(3,"0"));
-      inspector.append(element("p","atelier-caption",summary.join(" / ")));
-    }
-    if (row.description) inspector.append(element("p","",row.description));
-    if (row.phase) {
-      const rail = element("ol","atelier-rail");
-      for (const phase of ["CREATE","MOVE","SPLIT","STAMP","DONE"]) {
-        const step=element("li","",phaseLabel(phase));
-        if (phase === row.phase) step.setAttribute("aria-current","step");
-        rail.append(step);
-      }
-      inspector.append(rail,element("p","atelier-phase",phaseLabel(row.phase)));
-    }
-    if (row.tokenid && row.webvalidate) {
-      const validation=element("span");validation.innerHTML=tokIconHtml(row.tokenid,{name:{name:row.name,webvalidate:row.webvalidate}},false);inspector.append(validation);
-    }
-    const metadata=element("dl");
-    for(const [k,v] of [["Token ID",row.tokenid],["Creator key",row.creatorpk],["Creator address",row.creatoraddr],
-      ["Coin ID",current?.coinid],["Address",current?.address],["Base URL",row.base],["Web validation URL",row.webvalidate],["External URL",row.externalurl]]) {
-      if (v) metadata.append(identifier(t(k),v));
-    }
-    inspector.append(metadata);
-    if (row.tokenid && owned.length) inspector.append(button(t("List in my shop"),openAtelierShop));
+    const row=selected, owned=coins.filter(c=>c.tokenid===row.tokenid);
+    const ownedIds=new Set(owned.map(c=>c.coinid.toLowerCase()));
+    const metadataToken={name:{name:row.name,mode:row.mode,base:row.base,ext:row.ext,url:row.icon}};
+    const surveyed=(survey?.coins||[]).filter(c=>!ownedIds.has(c.coinid.toLowerCase())).map(c=>({...c,token:metadataToken}));
+    const known=owned.concat(surveyed).sort((a,b)=>Number(a.edition||Infinity)-Number(b.edition||Infinity));
+    const byIndex=new Map();
+    for(const coin of known)if(coin.edition && !byIndex.has(String(coin.edition)))byIndex.set(String(coin.edition),coin);
+    // StateNft.items presents every numbered plate, including plates the current node has not seen.
+    // Read the metadata range lazily so a large circulating supply cannot allocate a huge grid.
+    const lots=row.id && Number.isSafeInteger(row.size) && row.size>0 ? {
+      length:row.size,at:i=>byIndex.get(String(i+1)) || {edition:String(i+1),tokenid:row.tokenid,collection:true,token:metadataToken}
+    }:known;
+    const hero=button(t("View artwork"),()=>viewer(row,lots,0),"atelier-hero");
+    hero.setAttribute("aria-label",t("View artwork"));hero.replaceChildren(artwork(row.icon,row.tokenid||String(row.id),lots.at(0)));host.append(hero);
+    const range=(row.size?t("Lot")+" 001 — "+String(row.size).padStart(3,"0")+" · ":"")+t(row.mode==="url"?"Hosted editions":"Embedded editions");
+    host.append(element("p","at-lot",range));
+    const facts=pane(),head=element("div","at-card-title"),tok=element("button","at-hash",shortId(row.tokenid));
+    if(row.tokenid)tok.dataset.copy=row.tokenid;head.append(tok,status(row));facts.append(head,
+      countRow("Editions",row.size||0),countRow("Sealed",(row.stamped||0)+" / "+(row.size||0)),countRow("In custody",owned.length));
+    if(row.error)facts.append(element("p","at-error",row.error));
+    if(survey?.partial)facts.append(element("p","at-note",t("Some editions could not be checked.")));
+    host.append(facts);
     const mint=mintState?.collections.find(c=>c.id===row.id);
-    if (mint && !["DONE","BURIED"].includes(mint.phase)) {
-      const recovery=element("div","atelier-recovery");
-      recovery.innerHTML=nftMintActivityRow(mint,mintState.payments);
-      wireNftActivity(recovery,snapshot.walletId,api.atelierRecover,open);
-      inspector.append(recovery);
+    if(mint && !["DONE","BURIED"].includes(mint.phase)){
+      const recovery=element("div","atelier-recovery");recovery.innerHTML=nftMintActivityRow(mint,mintState.payments);
+      wireNftActivity(recovery,snapshot.walletId,api.atelierRecover,open);host.append(recovery);
     }
-    if (window.AtelierDispatch && row.id && row.tokenid && snapshot.walletId) {
-      inspector.append(button(t("Airdrop"),()=> {
-        section = "dispatch";
-        root().replaceChildren();
-        child = window.AtelierDispatch.open(root(),{wallet:snapshot.walletId,token:row.tokenid,items:owned,onClose:()=>{section="gallery";open();}});
-      }));
+    const actions=element("div","at-actions");actions.append(button(t("Refresh"),()=>inspect(row),"at-action"));
+    if(row.id && owned.length)actions.append(button(t("Bury"),()=>{section="bury";draw();},"at-action"));
+    if(owned.length)actions.append(button(t("List in my shop"),openAtelierShop,"at-action"));host.append(actions);
+    const deliverable=owned.filter(c=>c.edition && !c.pending);
+    if(window.AtelierDispatch && row.id && row.tokenid && snapshot.walletId && (deliverable.length || dropStatus)){
+      const dispatchText=(key,...args)=>window.AtelierDispatchMessages.get(window.I18N?.lang() || "en",key,args);
+      const btn=dropStatus?t("Airdrop"):dispatchText("gallery_send_lots",deliverable.length);
+      host.append(button(btn,()=>{
+        section="dispatch";root().replaceChildren();
+        child=window.AtelierDispatch.open(root(),{wallet:snapshot.walletId,token:row.tokenid,name:row.name,items:deliverable,onClose:()=>{section="gallery";inspect(row);}});
+      },"at-action"));
     }
-    if (row.id && owned.length) {
-      const form=element("form","atelier-transfer"), input=element("input");
-      input.setAttribute("aria-label",t("Collection name")); input.placeholder=t("Collection name");
-      const submit=element("button","",t("Bury permanently"));submit.disabled=true;
-      input.oninput=()=>{submit.disabled=input.value !== row.name;};
-      form.append(input,submit);inspector.append(form);
-      form.onsubmit=async event=>{
-        event.preventDefault();
-        if (input.value !== row.name || !await showConfirm(t("Bury permanently"),[row.name,row.tokenid,...owned.map(c=>c.coinid)].join("\n"),t("Bury permanently"),true) || !form.isConnected) return;
-        submit.disabled=true;
-        try {await api.atelierBury(snapshot.walletId,row.tokenid,owned.map(c=>c.coinid)); await open();}
-        catch(e){toast(ipcError(e),"err");}
-        finally {if(form.isConnected) submit.disabled=input.value !== row.name;}
-      };
+    host.append(sectionHead("The lots — tap to view",lots.length));
+    const grid=element("div","atelier-lots"),perPage=60;
+    lotPage=Math.min(lotPage,Math.max(0,Math.ceil(lots.length/perPage)-1));
+    for(let i=lotPage*perPage;i<Math.min(lots.length,(lotPage+1)*perPage);i++){
+      const coin=lots.at(i);
+      const b=button("",()=>{plate=coin;viewer(row,lots,i);},"at-lot-tile");
+      const isOwned=!!coin.coinid && ownedIds.has(coin.coinid.toLowerCase());b.classList.toggle("at-owned",isOwned);
+      const idx=String(coin.edition || i+1).padStart(2,"0");
+      b.setAttribute("aria-label",t("Lot")+" "+idx);b.append(artwork(row.icon,row.tokenid,coin),element("span","at-lot-tag",idx));grid.append(b);
     }
-    if (current) {
-      for (const port of current.state || []) inspector.append(identifier(t("State") + " " + port.port, String(port.data)));
+    if(lots.length>perPage){
+      const pager=element("div","at-actions");
+      for(const [direction,caption] of [[-1,"Previous"],[1,"Next"]]){
+        const b=button(t(caption),()=>{lotPage+=direction;draw();root().querySelector(".atelier-lots")?.scrollIntoView({block:"start"});},"at-action");
+        b.disabled=lotPage+direction<0 || (lotPage+direction)*perPage>=lots.length;pager.append(b);
+      }
+      host.append(pager);
     }
-    if (row.error) inspector.append(element("p","",row.error));
-    if (canTransfer(current)) {
-      const form = element("form","atelier-transfer"), recipient = element("input");
-      recipient.name="recipient"; recipient.required=true; recipient.placeholder=t("Recipient address"); recipient.setAttribute("aria-label",recipient.placeholder);
-      form.append(recipient,element("button","",t("Transfer"))); inspector.append(form);
-      form.onsubmit=e=>{e.preventDefault();transfer(current,form);};
-    }
-    split.append(wall,inspector); host.append(split); loadEditionImages(host);
+    if(lots.length)host.append(grid);else host.append(element("p","at-note",t("No item coins visible on this node yet.")));
+    loadEditionImages(host);
+  }
+  function drawTransfer(host) {
+    const coin=coins.find(c=>c.coinid===plate?.coinid);
+    if(!canTransfer(coin)){host.append(element("p","at-note",t("This lot is unavailable for transfer.")));return;}
+    const picture=artwork(selected.icon,selected.tokenid,coin);picture.classList.add("at-transfer-art");host.append(picture);
+    const facts=pane("Deed of transfer");
+    facts.append(element("p","at-note",t("Every state port is replayed verbatim — the sealed identity survives the move.")),
+      countRow("Identity",coin.edition?"port 0 = "+coin.edition:"—"),countRow("Image",t(selected.mode==="url"?"Hosted":"Embedded")));host.append(facts);
+    const form=element("form","atelier-transfer"),label=element("label","at-kicker",t("Recipient address")),recipient=element("input");
+    recipient.name="recipient";recipient.required=true;recipient.placeholder="Mx… or 0x…";label.append(recipient);
+    const go=element("button","at-action at-primary",t("Transfer this lot"));form.append(label,go);host.append(form);
+    form.onsubmit=e=>{e.preventDefault();transfer(coin,form);};loadEditionImages(host);
+  }
+  function drawBury(host) {
+    const row=selected,owned=coins.filter(c=>c.tokenid===row.tokenid),wallet=snapshot.walletId;
+    host.append(element("p","at-lot",t("Final lot — irreversible")),element("h2","at-display",row.name));
+    const facts=pane();facts.append(countRow("Owned coins",owned.length),countRow("Contract","RETURN FALSE"));host.append(facts);
+    const warn=pane("Burial is permanent");warn.append(element("p","at-note",t("Only coins in your custody are buried. Collectors' holdings are untouched.")));host.append(warn);
+    const form=element("form","atelier-transfer"),label=element("label","at-kicker",t("Collection name")),input=element("input");input.placeholder=row.name;input.required=true;label.append(input);
+    const submit=element("button","at-action at-primary",t("Bury permanently"));submit.disabled=true;
+    input.oninput=()=>{submit.disabled=input.value!==row.name || !owned.length;};form.append(label,submit);host.append(form);
+    form.onsubmit=async e=>{
+      e.preventDefault();if(input.value!==row.name || !owned.length || !await showConfirm(t("Bury permanently"),[row.name,row.tokenid,...owned.map(c=>c.coinid)].join("\n"),t("Bury permanently"),true) || !form.isConnected)return;
+      submit.disabled=true;
+      try{await api.atelierBury(wallet,row.tokenid,owned.map(c=>c.coinid));section="gallery";await open();}
+      catch(err){toast(ipcError(err),"err");}finally{if(form.isConnected)submit.disabled=input.value!==row.name;}
+    };
   }
   function draw() {
-    if (activeView !== "atelier" || !snapshot) return;
-    const host = root(); host.replaceChildren();
-    const title = element("header","atelier-header");
-    title.append(element("h1","","Atelier"));
-    const nav=element("nav","atelier-filters");
-    nav.append(button(t("Gallery"),back));
-    if (window.AtelierStudio) nav.append(button(t("Studio"),()=>openStudio()));
-    nav.append(button(t("Manage"),()=>{section="manage";draw();}));
-    title.append(nav);
-    host.append(title);
-    if (snapshot.unavailable) host.append(element("p","",t("Some tokens could not be checked.")));
-    if (section === "manage") { manage(host); return; }
-    if (section === "scan") {
-      host.append(element("h2","",t("Scan wallet")));
-      const matches=new Set(snapshot.scanned || []);
-      const rows=snapshot.collections.filter(row=>matches.has(row.tokenid?.toLowerCase()));
-      if (!rows.length) host.append(element("p","",t("No matching items.")));
-      for (const row of rows) {
-        const entry=element("section","atelier-settings");
-        const owned=coins.filter(c=>c.tokenid.toLowerCase()===row.tokenid.toLowerCase());
-        entry.append(button(row.name,()=>{section="gallery";inspect(row);}),
-          element("p","",t("In your wallet")+" · "+owned.length+" / "+t("Editions")+" · "+row.size),
-          identifier(t("Token ID"),row.tokenid));
-        if (row.mine) entry.append(element("p","atelier-caption",t("Creator")));
-        host.append(entry);
-      }
-      host.append(button(t("Done"),back));return;
-    }
-    if (section === "log") {
-      const text=logLines.join("\n");
-      const copyLog=button(t("Copy"),()=>copy(text)), clearLog=button(t("Clear"),()=>showLog(true));
-      copyLog.disabled=clearLog.disabled=!text;
-      host.append(button(t("Manage"),()=>{request++;section="manage";draw();}),element("h2","",t("Engine log")),
-        copyLog,clearLog,element("pre","atelier-log",text || t("No entries yet.")));
-      return;
-    }
-    if (selected) detail(host); else drawList(host);
+    if(activeView!=="atelier" || !snapshot)return;
+    const titles={manage:"Manage",scan:"Scan wallet",log:"Engine log",bury:"The Graveyard",transfer:"Lot "+String(plate?.edition || 1).padStart(3,"0")};
+    const toDetail=()=>{section="gallery";draw();};
+    const scroll=root().querySelector(".at-content")?.scrollTop || 0;
+    const viewKey=section+"|"+(selected?.id||selected?.tokenid||"")+"|"+filter;
+    const goBack=section==="scan" || section==="log"?showManage:section==="bury" || section==="transfer"?toDetail:selected?back:null;
+    const body=frame(root(),{title:titles[section]?t(titles[section]):selected?.name||"Atelier",active:["gallery","manage"].includes(section)?section:null,back:goBack,wordmark:!selected && section==="gallery"});
+    if(snapshot.unavailable)body.append(element("p","at-note",t("Some tokens could not be checked.")));
+    if(section==="manage")manage(body);
+    else if(section==="transfer")drawTransfer(body);
+    else if(section==="bury")drawBury(body);
+    else if(section==="scan"){
+      const rows=snapshot.collections.filter(r=>(snapshot.scanned||[]).includes(r.tokenid?.toLowerCase()));
+      const info=pane("Survey in progress");info.append(element("p","at-note",scanBusy?t("Reading tokens, matching the StateNFT contract fingerprint…"):String(rows.length)+" "+t("collections in the catalogue")));
+      if(scanBusy){const p=element("progress");p.setAttribute("aria-label",t("Scanning…"));info.append(p);}
+      body.append(info,sectionHead("Collections found",scanBusy?"":rows.length));
+      for(const row of rows)body.append(button(row.name,()=>{section="gallery";inspect(row);},"at-action"));
+      if(!scanBusy)body.append(button(t("Done"),back,"at-action at-primary"));
+    }else if(section==="log"){
+      const text=logLines.join("\n"),actions=element("div","at-actions"),copyLog=button(t("Copy"),()=>copy(text),"at-action"),clear=button(t("Clear"),()=>showLog(true),"at-action");
+      copyLog.disabled=clear.disabled=!text;actions.append(copyLog,clear);body.append(actions,element("pre","atelier-log",text||t("No entries yet.")));
+    }else if(selected)detail(body);else drawList(body);
+    if(lastView===viewKey)body.scrollTop=scroll;lastView=viewKey;
   }
   async function showLog(clear) {
     const wallet=snapshot.walletId, ticket=++request;
@@ -381,43 +431,49 @@ const AtelierGallery = (() => {
     }
   }
   async function openStudio(lane) {
+    if(!snapshot?.walletId){toast(t("Start your node first."));return;}
     section="studio";
     const wallet=snapshot.walletId, ticket=++request;
     await draftFlush;
     if (activeView!=="atelier" || section!=="studio" || request!==ticket || snapshot?.walletId!==wallet) return;
     root().replaceChildren();
-    try { await window.AtelierStudio.open(root(),{walletId:wallet,lane,onClose:()=>{section="gallery";open();}}); }
+    try { await window.AtelierStudio.open(root(),{walletId:wallet,lane,onClose:()=>{section="gallery";open();},onGallery:()=>{section="gallery";open();},onManage:()=>{section="manage";open();}}); }
     catch(e) { if (activeView==="atelier" && request===ticket) {section="gallery";draw();toast(ipcError(e),"err");} }
   }
   function scanWallet() {
     request++;section="scan";selected=null;plate=null;
-    root().replaceChildren(element("p","",t("Scanning…")));
+    scanBusy=true;draw();
     return open();
   }
   function manage(host) {
-    const controls=element("section","atelier-settings");
-    controls.append(element("h2","",t("Wallet")));
-    controls.append(button(t("Scan wallet"),scanWallet));
-    if (window.AtelierHosts) controls.append(button(t("Manage destinations"),()=>{
-      section="hosting"; host.replaceChildren();
-      child=window.AtelierHosts.open(host,{app:"atelier",walletId:snapshot.walletId,onClose:()=>{section="manage";draw();}});
-    }));
-    const engine=element("section","atelier-settings");engine.append(element("h2","",t("Mint engine")));
-    for (const row of mintState?.collections || []) {
-      if (!["DONE","BURIED"].includes(row.phase)) engine.append(button(row.name+" · "+phaseLabel(row.phase),()=>{
-        const found=snapshot.collections.find(c=>c.id===row.id);if(found){section="gallery";inspect(found);}
-      }));
+    const w=snapshot.walletId, node=pane("Node");
+    node.append(element("strong","",t(w?"Minima Core connected":"Not paired")),countRow("Last response",t(w?"Received":"None yet")),
+      button(t("Engine log"),()=>showLog(false),"at-action"),button(t("Reconnect"),open,"at-action"),button(t("Open Minima Core"),()=>selectTab("node"),"at-action"));
+    const engine=pane("Mint engine"),active=(mintState?.collections || []).filter(x=>!["DONE","BURIED"].includes(x.phase));
+    engine.append(element("p","at-note",t("Keep Pandamonium Desktop and your node running while the engine seals editions.")));
+    for(const c of active)engine.append(button(c.name+" · "+phaseLabel(c.phase),()=>{const row=snapshot.collections.find(r=>r.id===c.id);if(row){section="gallery";inspect(row);}},"at-action"));
+    const wallet=pane("Wallet");wallet.append(element("p","at-note",t("Adopt StateNFT collections already in this wallet — including mints from other devices or the CLI.")),
+      button(t("Scan wallet"),scanWallet,"at-action at-primary"));
+    const hosting=pane("Hosting"),def=countRow("Default",t("None yet"));
+    hosting.append(element("p","at-note",t("Upload chosen photos to your own storage and auto-fill the mint's hosted URLs — SFTP, WebDAV, IPFS or GitHub.")),def);
+    if(window.AtelierHosts){
+      hosting.append(button(t("Manage destinations"),()=>{
+        if(!w){toast(t("Start your node first."));return;}
+        section="hosting";child=window.AtelierHosts.open(root(),{app:"atelier",walletId:w,onClose:()=>{section="manage";draw();}});
+      },"at-action at-primary"));
+      window.mcd?.atlHosts?.list?.().then(rows=>{const d=rows.find(r=>r.def);if(d && def.isConnected)def.lastChild.textContent=d.label+" · "+d.type;}).catch(()=>{});
     }
-    engine.append(button(t("Engine log"),()=>showLog(false)));
-    const grid=element("div","atelier-manage-grid");grid.append(controls,engine);
-    const version=element("p","atelier-caption");
-    controls.append(version);
-    api.appVersion().then(v=>{if(typeof v==="string" && version.isConnected)version.textContent="Pandamonium Desktop "+v;}).catch(()=>{});
-    host.append(grid);
+    const app=pane("Colophon");app.append(countRow("App","Atelier — StateNFT Studio"),countRow("Version","0.7.19"));
+    host.append(node,engine,wallet,hosting,app);
   }
   async function open() {
     if (["dispatch","studio","hosting"].includes(section)) return;
     const epoch = ++sequence;
+    if(typeof running!=="undefined" && !running){
+      snapshot={walletId:null,collections:[],holdings:[],scanned:[]};coins=[];mintState=null;selected=null;scanBusy=false;
+      if(entered)draw();else launch();
+      return;
+    }
     try {
       const next = await api.atelierGallery(section === "scan");
       const [pieces,journal] = await Promise.all([api.nftList(),api.atelierStatus()]);
@@ -425,14 +481,14 @@ const AtelierGallery = (() => {
       if (journal?.id !== next.walletId || pieces.some(c => c.wallet !== next.walletId)) throw Error(t("The node wallet changed. Review the action again."));
       if (snapshot?.walletId !== next.walletId) { selected = null; plate = null; logLines=[]; if(section==="log")section="manage"; }
       const editing = snapshot?.walletId === next.walletId && (
-        root().querySelector("dialog[open]") || root().querySelector(".atelier-transfer input:focus"));
-      snapshot = next; coins = pieces; mintState = journal;
+        root().querySelector("dialog[open]") || root().querySelector(".atelier-transfer input:focus,.atelier-search:focus"));
+      snapshot = next; coins = pieces; mintState = journal;scanBusy=false;entered=true;
       if (selected) selected = next.collections.concat(next.holdings).find(r => selected.id ? selected.id === r.id : selected.tokenid === r.tokenid);
 
-      if (!editing || !selected) draw();
+      if (!editing) draw();
     } catch (e) {
       if (epoch !== sequence || activeView !== "atelier") return;
-      root().replaceChildren(element("p","",ipcError(e)),button(t("Retry"),open));
+      scanBusy=false;const host=frame(root(),{title:t("Atelier"),wordmark:true});host.append(element("p","at-note",ipcError(e)),button(t("Retry"),open,"at-action"));
     }
   }
   document.addEventListener("keydown",event=>{
@@ -441,16 +497,17 @@ const AtelierGallery = (() => {
       event.preventDefault();openStudio("Collection");return;
     }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==="f") {
-      event.preventDefault();back();root().querySelector(".atelier-search")?.focus();return;
+      event.preventDefault();back();const q=root().querySelector(".atelier-search");if(q){q.hidden=false;q.focus();}return;
     }
     if (event.target.closest("input,select,textarea,[contenteditable=true]")) return;
     if (selected && event.key==="Escape") {event.preventDefault();back();return;}
     if (selected && ["ArrowLeft","ArrowRight"].includes(event.key)) {
       const buttons=[...root().querySelectorAll(".atelier-lots button")];
-      const index=buttons.findIndex(b=>b.getAttribute("aria-pressed")==="true");
+      const index=buttons.indexOf(document.activeElement);
       const next=buttons[index+(event.key==="ArrowRight"?1:-1)];
-      if(next){event.preventDefault();next.click();root().querySelector(".atelier-lots [aria-pressed=true]")?.focus();}
+      if(next){event.preventDefault();next.focus();}
     }
   });
-  return {open,leave};
+  return {open,leave,frame,identicon};
 })();
+window.AtelierGallery=AtelierGallery;

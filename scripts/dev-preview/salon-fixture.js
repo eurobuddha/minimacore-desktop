@@ -19,7 +19,7 @@ function createSalonPreview(withMedia=false) {
   const offline = {tokenid:id("4"),handle:"offline",url:"https://salon.example/offline/profile.json"};
   const holdings=[{tokenid:id("5"),coinid:id("6"),name:"Field studies",editions:[{src:"",caption:"Edition #12",url:"mx1:fixture"}]}];
   let copied="",opened="",unread=3;const listeners=new Set(),calls=[];
-  const profile = {...account.profile,handle:visitor.handle,name:"Peer Gallery",bio:"Prints and paper studies.",nfts:holdings};
+  const profile = {...account.profile,handle:visitor.handle,name:"Peer Gallery",tipaddr:address,msgpk:peer,bio:"Prints and paper studies.",nfts:holdings};
   const contact = {peer,handle:visitor.handle,address}, messages = [], tips = [];
   async function salon(op,...args) {
     calls.push(op);
@@ -30,6 +30,7 @@ function createSalonPreview(withMedia=false) {
       case "beaconStatus": account.publication="published";account.announcement={stage:"confirmed"};return account;
       case "quickHost": return {id:args[1],type:args[1]};
       case "presence": return true;
+      case "holding": return {verified:true,reason:"Verified holding"};
       case "publish": account.announcement={stage:"confirmed"};return account;
       case "previewImage": return "";
       case "upload": return {url:"https://salon.example/selected",type:"image",src:"salonmedia://profile/"+"a".repeat(64)};

@@ -43,18 +43,23 @@ function metadata(value){const env=D.meta(value);return D.meta(env?.name)||env||
 function assets(balance) {
   if(!Array.isArray(balance))throw Error("The wallet balance is unavailable.");
   return balance.filter(x=>D.TOKEN(x.tokenid)&&Number(x.confirmed)>0).map(x=>{
-    const m=metadata(x.token);return {tokenid:x.tokenid,name:D.text(m.name,128)||x.tokenid,image:D.remoteUrl(m.url||m.icon||m.image)};
+    const m=metadata(x.token);return {tokenid:x.tokenid,name:D.text(m.name,128)||x.tokenid,image:D.remoteUrl(m.url||m.icon||m.image) || D.inlineArtwork(m.url||m.icon||m.image)};
   });
 }
 function editions(token,coins) {
   const m=metadata(token?.name), result=[],seen=new Set();
-  if(!D.remoteUrl(m.base) || (m.ext && !/^\.[a-z0-9]{1,8}$/i.test(m.ext)) || !Array.isArray(coins))return result;
-  for(const c of coins){if(!matches(c,token.tokenid))continue;const idx=String(D.state(c,0) || "");
-    if(!/^\d{1,24}$/.test(idx))continue;
-    const url=m.base+idx+(m.ext||".png");
-    if(url.length>=1024 || !D.remoteUrl(url) || seen.has(url))continue;
-    seen.add(url);result.push({url,caption:"Edition #"+idx});if(result.length>=120)break;
+  if(!Array.isArray(coins))return result;
+  const hasBase=D.remoteUrl(m.base) && (!m.ext || /^\.[a-z0-9]{1,8}$/i.test(m.ext));
+  for(const c of coins){
+    if(!matches(c,token?.tokenid))continue;
+    const idx=D.state(c,0).replace(/^"(.*)"$/,"$1"),raw=D.state(c,1).replace(/^"(.*)"$/,"$1");
+    const numbered=/^\d{1,24}$/.test(idx);
+    const embed=raw.startsWith("[") && raw.endsWith("]")?D.inlineArtwork(raw.slice(1,-1)):"";
+    const hosted=hasBase && numbered?m.base+idx+(m.ext||".png"):"";
+    const url=embed || (hosted.length<1024 && D.remoteUrl(hosted));
+    if(!url || seen.has(url))continue;
+    seen.add(url);result.push({url,caption:numbered?"Edition #"+idx:"Edition"});
   }
-  return result;
+  return result.sort(D.editionOrder).slice(0,120);
 }
 module.exports={verify,generate,checked,matches,assets,editions};

@@ -1,11 +1,11 @@
 "use strict";
 const { createHash }=require("node:crypto");
-const { remoteUrl,httpUrl,plain,projectProfile }=require("./domain");
+const { remoteUrl,httpUrl,plain,projectProfile,inlineArtwork,editionOrder }=require("./domain");
 const MAX_PROFILE=1_000_000, TTL=90_000, MAX_CACHE=2*1024*1024;
 function createProfiles({request,fetchKeets,now=Date.now}) {
   const relay=require("./relay").createReader(request);
   const cache=new Map(), reading=new Map(), media=new Map();
-  let weight=0,epoch=0;
+  let weight=0,mediaWeight=0,epoch=0;
   async function get(url,force=false) {
     const generation=epoch, known=cache.get(url);
     if (!force && known && now()-known.at<TTL) {cache.delete(url);cache.set(url,known);return known.profile;}
@@ -34,10 +34,16 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     try {return await read;} finally {if(reading.get(url)===read)reading.delete(url);}
   }
   function mediaSrc(url,type) {
-    if (!remoteUrl(url) || !["image","audio","video"].includes(type)) return "";
+    if (!["image","audio","video"].includes(type))return "";
+    const embedded=type==="image" && inlineArtwork(url);
+    if (!embedded && !remoteUrl(url))return "";
     const key=createHash("sha256").update(type+"\n"+url).digest("hex");
-    media.delete(key);media.set(key,{url,type});
-    if (media.size>2048) media.delete(media.keys().next().value);
+    mediaWeight-=media.get(key)?.weight || 0;
+    const cost=embedded?url.length:0;
+    media.delete(key);media.set(key,{url,type,weight:cost});mediaWeight+=cost;
+    while(media.size>2048 || mediaWeight>2*MAX_CACHE){
+      const oldest=media.keys().next().value;mediaWeight-=media.get(oldest).weight;media.delete(oldest);
+    }
     return "salonmedia://profile/"+key;
   }
   function display(profile) {
@@ -45,7 +51,7 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     p.avatarSrc=mediaSrc(p.avatar,"image");p.bannerSrc=mediaSrc(p.banner,"image");
     for(const item of p.gallery) item.src=mediaSrc(item.url,item.type);
     for(const post of p.posts) if(post.media) post.src=mediaSrc(post.media,post.type);
-    for(const nft of p.nfts) {nft.src=mediaSrc(nft.image,"image");for(const e of nft.editions || []) e.src=mediaSrc(e.url,"image");}
+    for(const nft of p.nfts) {nft.src=mediaSrc(nft.image,"image");if(nft.editions)nft.editions.sort(editionOrder);for(const e of nft.editions || []) e.src=mediaSrc(e.url,"image");}
     return p;
   }
   async function serve(requested) {
@@ -54,7 +60,8 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     try {
       if(entry.type!=="image" && !entry.url.startsWith("keets://") && !entry.url.startsWith("relay1:")) return require("./stream").serve(httpUrl(entry.url),entry.type,requested);
       let bytes,type;
-      if (entry.url.startsWith("keets://")) bytes=await fetchKeets(entry.url);
+      if(entry.weight)bytes=Buffer.from(inlineArtwork(entry.url).split(",")[1],"base64");
+      else if (entry.url.startsWith("keets://")) bytes=await fetchKeets(entry.url);
       else if(entry.url.startsWith("relay1:"))bytes=await relay.read(entry.url,entry.type);
       else {
         const r=await request("GET",httpUrl(entry.url),{maxBytes:8*1024*1024,redirects:3});
@@ -77,6 +84,6 @@ function createProfiles({request,fetchKeets,now=Date.now}) {
     for(const [key,entry] of cache) if(key===url || entry.profile.links.some(x=>x.url===url)) return true;
     return false;
   }
-  return {get,display,mediaSrc,serve,hasLink,clear(){epoch++;relay.clear();reading.clear();cache.clear();media.clear();weight=0;}};
+  return {get,display,mediaSrc,serve,hasLink,clear(){epoch++;relay.clear();reading.clear();cache.clear();media.clear();weight=0;mediaWeight=0;}};
 }
 module.exports={createProfiles};

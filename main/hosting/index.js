@@ -80,17 +80,18 @@ function createHosting({file,safeStorage,platform,request=netfetch.request,check
       return await run(transport,p,owner);
     } finally { try {transport?.close?.();} finally {pending.delete(p.id);} }
   }
-  async function uploadSingle(transport,entry) {
+  async function uploadSingle(transport,entry,authorize) {
     if (transport.contentAddressed) return transport.putContent([entry],false);
     if (await transport.exists(entry.relPath)) throw Error("Remote file already exists. Nothing was uploaded.");
+    if(authorize)await authorize();
     return transport.putFile(entry);
   }
-  async function putFile(app,id,entry) {
+  async function putFile(app,id,entry,authorize) {
     const checked=fileEntry(entry);
     return writing(app,id,(t,p)=>{
       if (p.type==="keets" && checked.relPath.endsWith("/profile.json")) throw Error("Publish this profile from My Salon.");
-      return uploadSingle(t,checked);
-    });
+      return uploadSingle(t,checked,authorize?()=>authorize(p):undefined);
+    },authorize);
   }
   async function putSequence(app,id,dirRel,entries) {
     relative(dirRel);
@@ -171,6 +172,6 @@ function createHosting({file,safeStorage,platform,request=netfetch.request,check
     list(app) {begin(app);return store.list(app);},save,
     remove(app,id,revision) {begin(app);return store.remove(app,id,revision);},
     setDefault(app,id) {begin(app);return store.setDefault(app,id);},putFile,putSequence,test,
-    verify:(url,type)=>verifyUrl(url,type,request,sleep)};
+    verify:(url,type,expected)=>verifyUrl(url,type,request,sleep,expected)};
 }
 module.exports={createHosting};

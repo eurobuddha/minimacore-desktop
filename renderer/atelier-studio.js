@@ -1,5 +1,5 @@
 "use strict";
-// Shared MDS compression and square cover ladders, from statenft-suite/minidapp/app.js.
+// ImageTools.java and SvgSanitizer.java from the standalone Android Atelier APK.
 const AtelierStudioImages=(()=>{
 const ICON_BUDGET=6000;
 function b64src(b64) {
@@ -15,128 +15,38 @@ function b64src(b64) {
 }
 
 
-/* Wallet icons are ALWAYS square — wallet tiles are square, and a portrait
- * plate dropped in raw letterboxes into an ugly sliver. Cover-crop center,
- * <=512px, WebP with JPEG fallback, within ICON_BUDGET. */
-function squareIconFromImage(img) {
-  var side0 = Math.min(img.width, img.height);
-  var sx = (img.width - side0) / 2, sy = (img.height - side0) / 2;
-  var dims = [512, 400, 320, 240, 180];
-  var quals = [0.88, 0.78, 0.68, 0.6];
-  for (var d = 0; d < dims.length; d++) {
-    var side = Math.min(dims[d], side0) || dims[d];
-    var cv = document.createElement("canvas");
-    cv.width = side; cv.height = side;
-    cv.getContext("2d").drawImage(img, sx, sy, side0, side0, 0, 0, side, side);
-    for (var q = 0; q < quals.length; q++) {
-      var url = cv.toDataURL("image/webp", quals[q]);
-      if (url.indexOf("data:image/webp") !== 0) { url = cv.toDataURL("image/jpeg", quals[q]); }
-      var b64 = url.split(",")[1];
-      if (b64.length <= ICON_BUDGET) { return b64; }
+  // Direct adaptation of ImageTools.compressBitmap and compressIconBitmap.
+  function encode(img,budget,icon=false) {
+    const dims=icon?[512,400,320,240,180,140,120]:[1080,900,720,560,420,300,240,180,140];
+    const qualities=icon?[88,80,72,64,56,48]:[88,78,68,60,50,42];
+    const short=Math.min(img.width,img.height);
+    const width=icon?short:img.width,height=icon?short:img.height;
+    const x=(img.width-width)/2,y=(img.height-height)/2;
+    const canvas=document.createElement("canvas"),g=canvas.getContext("2d");
+    function attempt(dim,steps){
+      const scale=Math.min(1,dim/Math.max(width,height));
+      canvas.width=Math.max(1,Math.round(width*scale));canvas.height=Math.max(1,Math.round(height*scale));
+      g.drawImage(img,x,y,width,height,0,0,canvas.width,canvas.height);
+      for(const q of steps){
+        let out=canvas.toDataURL("image/webp",q/100);
+        if(!out.startsWith("data:image/webp;"))out=canvas.toDataURL("image/jpeg",q/100);
+        const data=out.split(",")[1];if(data && data.length<=budget)return data;
+      }
+      return "";
     }
+    for(const dimension of dims){const data=attempt(dimension,qualities);if(data)return data;}
+    for(let dimension=128;dimension>=16;dimension/=2){const data=attempt(dimension,[40]);if(data)return data;}
+    return "";
   }
-  return "";
-}
-
-function compressIconFile(file, cb) {
-  var reader = new FileReader();
-  reader.onload = function () {
-    var img = new Image();
-    img.onload = function () { cb(squareIconFromImage(img)); };
-    img.onerror = function () { cb(null); };
-    img.src = reader.result;
-  };
-  reader.onerror=()=>cb(null);
-  reader.readAsDataURL(file);
-}
-
-function squareIconFromB64(b64, cb) {
-  var img = new Image();
-  img.onload = function () { cb(squareIconFromImage(img)); };
-  img.onerror = function () { cb(""); };
-  img.src = b64src(b64);
-}
-
-function compressImage(file, budget, cb) {
-  var reader = new FileReader();
-  reader.onload = function () {
-    var img = new Image();
-    img.onload = function () {
-      // WebP-first (falls back to JPEG when the browser can't encode it),
-      // largest dim that fits the budget wins — matches the Android encoder.
-      var dims = [1080, 900, 720, 560, 420, 300];
-      var quals = [0.88, 0.78, 0.68, 0.6];
-      function encodeAt(dim, q) {
-        var cv = document.createElement("canvas");
-        var scale = Math.min(1, dim / Math.max(img.width, img.height));
-        cv.width = Math.max(1, Math.round(img.width * scale));
-        cv.height = Math.max(1, Math.round(img.height * scale));
-        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-        var url = cv.toDataURL("image/webp", q);
-        if (url.indexOf("data:image/webp") !== 0) { url = cv.toDataURL("image/jpeg", q); }
-        return url.split(",")[1];
-      }
-      for (var d = 0; d < dims.length; d++) {
-        for (var i = 0; i < quals.length; i++) {
-          var b64 = encodeAt(dims[d], quals[i]);
-          if (b64.length <= budget) { cb(b64); return; }
-        }
-      }
-      cb("");
-    };
-    img.onerror = function () { cb(null); };
-    img.src = reader.result;
-  };
-  reader.onerror=()=>cb(null);
-  reader.readAsDataURL(file);
-}
-
-/* Re-encode an already-picked raster b64 down to a (possibly newly smaller)
- * budget — the envelope can shrink after images were chosen, and the user's
- * rule is SHRINK, never fail. SVGs cannot be lossy-shrunk: returns null. */
-function reshrinkB64(b64, budget, cb) {
-  if (!b64) { cb(""); return; }
-  if (b64.length <= budget) { cb(b64); return; }
-  if (b64Mime(b64) === "image/svg+xml") { cb(null); return; }
-  var img = new Image();
-  img.onload = function () {
-    /* the ladder must reach the floor — a high stop meant "cannot be shrunk"
-     * refusals for budgets a smaller rung fits easily (raster always fits) */
-    var dims = [1080, 900, 720, 560, 420, 300, 240, 180, 140];
-    var quals = [0.85, 0.75, 0.65, 0.55, 0.45, 0.38];
-    for (var d = 0; d < dims.length; d++) {
-      var s = Math.min(1, dims[d] / Math.max(img.width, img.height));
-      for (var q = 0; q < quals.length; q++) {
-        var cv = document.createElement("canvas");
-        cv.width = Math.max(1, Math.round(img.width * s));
-        cv.height = Math.max(1, Math.round(img.height * s));
-        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-        var out = cv.toDataURL("image/jpeg", quals[q]).split(",")[1];
-        if (out.length <= budget) { cb(out); return; }
-      }
-    }
-    /* last resort: halve dimensions at floor quality until it fits —
-     * "raster always fits" is a law; every slim target relies on it */
-    for (var dd = 128; dd >= 16; dd = Math.floor(dd / 2)) {
-      var s2 = Math.min(1, dd / Math.max(img.width, img.height));
-      var cv2 = document.createElement("canvas");
-      cv2.width = Math.max(1, Math.round(img.width * s2));
-      cv2.height = Math.max(1, Math.round(img.height * s2));
-      cv2.getContext("2d").drawImage(img, 0, 0, cv2.width, cv2.height);
-      var out2 = cv2.toDataURL("image/jpeg", 0.35).split(",")[1];
-      if (out2.length <= budget) { cb(out2); return; }
-    }
-    cb(null);
-  };
-  img.onerror = function () { cb(null); };
-  img.src = b64src(b64);
-}
-
-
+  async function decoded(url){const img=new Image();img.src=url;await img.decode();return img;}
   function b64Mime(value) {return b64src(value).slice(5).split(";")[0];}
-  const shrink=(value,limit)=>new Promise(resolve=>reshrinkB64(value,limit,resolve));
-  const square=value=>new Promise(resolve=>squareIconFromB64(value,resolve));
-  async function picked(file,icon=false) {
+  async function shrink(value,limit) {
+    if(!value || value.length<=limit)return value;
+    if(b64Mime(value)==="image/svg+xml")return null;
+    return encode(await decoded(b64src(value)),limit)||null;
+  }
+  async function square(value){return encode(await decoded(b64src(value)),ICON_BUDGET,true);}
+  async function picked(file,icon=false,budget=16000) {
     if(!file || file.size>24*1024*1024)throw Error("Choose an image smaller than 24 MB.");
     if(file.type==="image/svg+xml" || /\.svg$/i.test(file.name)) {
       if(file.size>300000)throw Error("The SVG file is too large.");
@@ -152,10 +62,12 @@ function reshrinkB64(b64, budget, cb) {
         }
       }
       const data=new TextEncoder().encode(new XMLSerializer().serializeToString(svg));
-      if(data.length>20000)throw Error("The SVG drawing exceeds the plate room.");
-      return btoa(Array.from(data,b=>String.fromCharCode(b)).join(""));
+      const encoded=btoa(Array.from(data,b=>String.fromCharCode(b)).join(""));
+      if(encoded.length>(icon?ICON_BUDGET:budget))throw Error("The SVG drawing exceeds the plate room.");
+      return encoded;
     }
-    const result=await new Promise(resolve=>(icon?compressIconFile:compressImage)(file,...(icon?[]:[16000]),resolve));
+    const src=URL.createObjectURL(file);let result;
+    try{result=encode(await decoded(src),icon?ICON_BUDGET:budget,icon);}finally{URL.revokeObjectURL(src);}
     if(!result)throw Error("The image could not be fitted into the artwork budget.");
     return result;
   }
@@ -177,8 +89,9 @@ const AtelierStudio=(()=>{
   async function open(host,options) {
     await close();
     const api=window.mcd.atelierStudio,hosts=window.mcd.atlHosts;
-    const view=node("section");view.className="atelier-studio";host.replaceChildren(view);
-    const c={view,kind:null,rows:{},pending:[],receipts:{},changed:new Set(),serial:Promise.resolve(),closed:false,working:false};
+    const mount=node("section");mount.className="atelier-studio";host.replaceChildren(mount);
+    let view=mount;
+    const c={view:mount,kind:null,rows:{},pending:[],receipts:{},changed:new Set(),serial:Promise.resolve(),closed:false,working:false};
     current=c;
     const msg=node("output");msg.setAttribute("aria-live","polite");c.msg=msg;
     c.flush=()=>{
@@ -204,55 +117,102 @@ const AtelierStudio=(()=>{
       c.rows[kind] ||= {revision:"",value:null};
       const r=c.rows[kind];if(!r.value)r.value=model.empty(kind);return r;
     }
-    function field(box,key,id,data,{type="text",choices,min,max,onChange}={}) {
-      const l=node("label",I18N.t(key));let input;
+    function field(box,key,id,data,{type="text",choices,min,max,onChange,hint=""}={}) {
+      const l=node("label");l.className="as-field";l.append(node("span",I18N.t(key)));let input;
       if(choices){input=node("select");for(const [value,label] of choices){const o=node("option",I18N.t(label));o.value=value;input.append(o);}input.value=data[id];}
       else if(type==="textarea"){input=node("textarea");input.value=data[id];}
       else{input=node("input");input.type=type;if(type==="checkbox")input.checked=data[id];else input.value=data[id];}
       if(min!==undefined)input.min=min;if(max!==undefined){if(type==="number")input.max=max;else input.maxLength=max;}
-      input.name=id;input.oninput=()=>{data[id]=type==="checkbox"?input.checked:input.value;changed();if(onChange)onChange();else budget();};
+      if(hint)input.placeholder=I18N.t(hint);input.name=id;input.oninput=()=>{data[id]=type==="checkbox"?input.checked:input.value;changed();if(onChange)onChange();else budget();};
       l.append(input);box.append(l);return input;
     }
-    const kindLabel=k=>k==="NFT"?"Single NFT":k==="Token"?"Custom token":"Collection";
+    const section=(box,text)=>{const h=node("h3",I18N.t(text));h.className="as-kicker";box.append(h);return h;};
+    function note(box,text){const p=node("p",I18N.t(text));p.className="as-note";box.append(p);return p;}
     function head(title,back) {
-      view.replaceChildren();const h=node("header");h.append(node("h2",I18N.t(title)),btn("Back",back));view.append(h,msg);msg.textContent="";
+      view=window.AtelierGallery.frame(mount,{title:I18N.t(title),active:back?null:"studio",back,
+        onGallery:async()=>{await close();(options.onGallery||options.onClose)?.();},
+        onStudio:async()=>{await c.flush();shelf();},onManage:async()=>{await close();options.onManage?.();}});
+      view.classList.add("as-body");view.append(msg);msg.textContent="";
     }
     function shelf() {
-      c.kind=null;head("Studio",async()=>{await close();options.onClose?.();});
-      const grid=node("div");grid.className="atelier-studio-shelf";view.append(grid);
-      for(const k of model.lanes){
-        const card=node("article");card.append(btn(kindLabel(k),()=>editor(k)));
-        const d=c.rows[k]?.value;if(d){card.append(node("p",d.name||I18N.t("Draft")),btn("Discard draft",async()=>{
-          if(!window.confirm(I18N.t("Discard this draft?")))return;await c.flush();c.rows[k].revision=await api.save(options.walletId,k,c.rows[k].revision,null);c.rows[k].value=null;shelf();
-        }));}
-        grid.append(card);
+      c.kind=null;head("Studio");
+      const cards=[
+        ["StateNFT Collection","2–20 editions sharing one tokenid. Sealed per-coin identities, resumable mint engine, locked contract.","Engine",()=>editor("Collection")],
+        ["Single NFT","A classic Minima NFT — 1/1 or small edition. Renders in every wallet.","",()=>editor("NFT")],
+        ["Custom Token","A fungible token — name, ticker, supply, decimals, icon.","",()=>editor("Token")],
+        ["Generative Collection","18 on-chain SVG style packs — Mandala to Panda Punks. Deterministic from a seed, rarity sliders, traits auto-filled.","artBox",()=>art("generative")],
+        ["FILTR — image editor","Crop, rotate, erase; 15 filter effects, presets, comic bubbles and text. Save, or send straight into a mint.","filtr",()=>art("filtr")]
+      ];
+      for(const [index,[title,description,badge,action]] of cards.entries()){
+        const card=btn(title,action);card.className="as-launch";card.replaceChildren();
+        const no=node("small","№ "+(index+1)),row=node("span"),name=node("strong",I18N.t(title));
+        no.className="as-lot";row.className="as-card-title";row.append(name);
+        if(badge){const stamp=node("span",I18N.t(badge));stamp.className="as-stamp";row.append(stamp);}
+        card.append(no,row);note(card,description);view.append(card);
       }
-      for(const [key,lane] of [["Generative","generative"],["Photo Cartoon","photo"],["FILTR","filtr"]])grid.append(btn(key,()=>art(lane)));
-      grid.append(btn("Hosting destinations",()=>{c.hosts=window.AtelierHosts.open(view,{app:"atelier",walletId:options.walletId,onClose:()=>{c.hosts.close();c.hosts=null;shelf();}});}));
+      const drafts=model.lanes.filter(kind=>{
+        const d=c.rows[kind]?.value;
+        return d && (d.name.trim() || d.icon || d.images.some(Boolean) || d.traits.length || d.fields.length);
+      });
+      if(drafts.length)section(view,"Drafts on the bench");
+      for(const kind of drafts){
+        const entry=node("article"),info=node("div"),d=c.rows[kind].value;entry.className="as-draft-row";
+        info.append(node("small",I18N.t("{kind} draft",{kind:I18N.t(kind)})),node("strong",d.name.trim()||I18N.t("Untitled")));
+        const remove=btn("×",async()=>{
+          if(!window.confirm(I18N.t("Discard this draft?")))return;
+          await c.flush();c.rows[kind].revision=await api.save(options.walletId,kind,c.rows[kind].revision,null);c.rows[kind].value=null;shelf();
+        });remove.setAttribute("aria-label",I18N.t("Discard draft"));
+        entry.append(info,btn("Resume",()=>editor(kind)),remove);view.append(entry);
+      }
       for(const p of c.pending){
-        const entry=node("article");entry.append(node("strong",p.name),btn("Review pending mint",async()=>{await api.recover(options.walletId,p.id);await refresh();}));view.append(entry);
+        const entry=node("article");entry.className="as-draft-row";entry.append(node("strong",p.name),btn("Review pending mint",async()=>{await api.recover(options.walletId,p.id);await refresh();}));view.append(entry);
       }
     }
     async function refresh() {
-      const s=await api.read(options.walletId);if(c.closed)return;
-      c.rows=s.drafts;c.pending=s.pending;c.receipts=s.receipts;shelf();
+      const [s,destinations]=await Promise.all([api.read(options.walletId),hosts.list()]);if(c.closed)return;
+      c.rows=s.drafts;c.pending=s.pending;c.receipts=s.receipts;c.destination=destinations.find(r=>r.def);shelf();
     }
     function art(lane) {
       if(!window.AtelierArt)throw Error("The art room is unavailable.");
       const finish=()=>{c.art?.close();c.art=null;};
-      c.art=window.AtelierArt.open(view,{lane,walletId:options.walletId,onClose:()=>{finish();shelf();},
-        onNft:img=>{finish();const d=row("NFT").value;d.icon=img;d.iconUrl="";changed("NFT");editor("NFT");},
+      let content;
+      function roomFrame(mode){
+        if(mode==="filtr"){
+          const body=node("div");body.className="as-filtr-frame";mount.replaceChildren(body);
+          const back=btn("‹",()=>{finish();shelf();});back.setAttribute("aria-label",I18N.t("Back"));body.append(back);
+          content=node("div");body.append(content);
+        }else{
+          head("Generative",()=>{finish();shelf();});view.classList.add("as-art-main");content=node("div");view.append(content);
+        }
+      }
+      roomFrame(lane);
+      c.art=window.AtelierArt.open(content,{lane,onLane:mode=>{
+        if(mode!=="photo" && mode!=="generative")return;
+        if(!mount.querySelector(".as-filtr-frame"))return;
+        // Moving a live iframe destroys its isolated realm. Keep it mounted; add only the native bar.
+        const wrapper=content.parentElement;wrapper.classList.add("as-filtr-photo");wrapper.firstElementChild.setAttribute("aria-label",I18N.t("Back"));
+        const title=node("strong",I18N.t("Generative"));title.className="as-photo-title";wrapper.insertBefore(title,content);
+      },walletId:options.walletId,onClose:()=>{finish();shelf();},
+        onNft:img=>{finish();const d=row("NFT").value;d.icon=img;d.nftSource="embed";d.iconUrl="";changed("NFT");editor("NFT");},
         onCollection:v=>{finish();const d=row("Collection").value;Object.assign(d,{mode:"embed",size:String(v.images.length),images:v.images.slice(),itemtraits:v.traits,icon:v.icon||"",iconUrl:""});changed("Collection");editor("Collection");}});
     }
-    let meter=null,tiles=null;
+    let meter=null;
     function budget(){
       if(!meter||!c.kind)return;
-      try{const o=model.mintOptions(row(c.kind).value);meter.textContent=I18N.t("Metadata {n} B · image room {room} B",{n:model.length(o),room:o.kind===COLLECTION?Math.max(0,model.room(o)):Math.max(0,(o.kind==="NFT"&&o.amount==="1"?model.SENDABLE_MAX:model.META_MAX)-model.length({...o,icon:""}))});}
+      try{const o=model.mintOptions(row(c.kind).value);
+        if(c.record){
+          const meta=model.metadata({...o,name:o.name||I18N.t(c.kind==="NFT"?"Untitled":"Unnamed")});
+          if(typeof meta.url==="string" && meta.url.startsWith("<artimage>"))meta.url="<artimage>"+o.icon.length+" chars";
+          c.record.textContent=JSON.stringify(meta,null,2);
+        }
+        if(c.previewName){c.previewName.textContent=o.name||I18N.t("Untitled");c.previewEdition.textContent="ed. "+(o.amount||"1")+(o.creator?" · "+o.creator:"")+(o.attributes?.length?" · "+I18N.t("{n} traits",{n:o.attributes.length}):"");}
+        meter.textContent=I18N.t("Metadata {n} B · image room {room} B",{n:model.length(o),room:o.kind===COLLECTION?Math.max(0,model.room(o)):Math.max(0,(o.kind==="NFT"&&o.amount==="1"?model.SENDABLE_MAX:model.META_MAX)-model.length({...o,icon:""}))});}
       catch(e){meter.textContent=e.message;}
     }
     async function plateRoom(data,index) {
       const single=index===null,original=single?data.icon:data.images[index];
-      head("Plate room",()=>editor(c.kind));
+      mount.replaceChildren();view=node("section");view.className="as-plate-room";mount.append(view);
+      const bar=node("div");bar.className="as-plate-bar";bar.append(btn("Cancel",()=>editor(c.kind)),node("strong",I18N.t("The plate room")));view.append(bar,msg);
       const preview=node("div"),canvas=node("canvas"),image=new Image();
       preview.className="atelier-edit-preview";preview.append(canvas);view.append(preview);
       image.src=images.src(original);await image.decode();
@@ -262,26 +222,28 @@ const AtelierStudio=(()=>{
       const paint=()=>{pending=false;if(canvas.isConnected)box=AtelierPlate.paint(canvas,image,s,480);};
       const queue=()=>{if(!pending){pending=true;requestAnimationFrame(paint);}};
       function recenter(){s.x=0;s.y=0;s.zoom=1;zoom.value="1";queue();}
-      function select(label,entries,change) {
-        const l=node("label",I18N.t(label)),input=node("select");
-        for(const [value,text] of entries){const opt=node("option",I18N.t(text));opt.value=value;input.append(opt);}
-        input.onchange=()=>change(input.value);l.append(input);controls.append(l);
+      function strip(entries,selected,change) {
+        const r=node("div");r.className="as-plate-strip";controls.append(r);
+        for(const [value,text] of entries){
+          const b=btn(text,()=>{for(const chip of r.querySelectorAll("[aria-pressed]"))chip.setAttribute("aria-pressed","false");b.setAttribute("aria-pressed","true");change(value);});
+          b.setAttribute("aria-pressed",String(value===selected));r.append(b);
+        }
+        return r;
       }
-      function slider(label,key,min,max,step) {
-        const l=node("label",I18N.t(label)),input=node("input");input.type="range";
+      function slider(box,label,key,min,max,step) {
+        const l=node("label",I18N.t(label)),input=node("input");input.type="range";input.setAttribute("aria-label",I18N.t(label));
         Object.assign(input,{min,max,step,value:s[key]});input.oninput=()=>{s[key]=Number(input.value);queue();};
-        l.append(input);controls.append(l);return input;
+        l.append(input);box.append(l);return input;
       }
-      select("Crop",[[1,"1 : 1"],[.8,"4 : 5"],[0,"Free"]],value=>{s.aspect=Number(value);recenter();});
-      select("Look",["None","Noir","Vivid","Warm","Fade"].map(v=>[v,v]),value=>{s.look=value;queue();});
-      const zoom=slider("Zoom","zoom",1,8,.05);
-      for(const [label,key,min,max] of [["Brightness","brightness",-1,1],["Contrast","contrast",.5,1.5],["Colour","saturation",0,2]])
-        slider(label,key,min,max,.01);
-      const orient=node("div");orient.className="atelier-plate-actions";controls.append(orient);
-      orient.append(btn("Rotate 90 degrees",()=>{s.rotation=(s.rotation+90)%360;recenter();}));
-      for(const [label,key] of [["Flip H","flipX"],["Flip V","flipY"]]) {
-        const flip=btn(label,()=>{s[key]=!s[key];flip.setAttribute("aria-pressed",String(s[key]));queue();});
-        flip.setAttribute("aria-pressed","false");orient.append(flip);
+      const crop=strip([[1,"1 : 1"],[.8,"4 : 5"],[0,"Free"]],1,value=>{s.aspect=value;recenter();});
+      crop.append(btn("⟳ 90°",()=>{s.rotation=(s.rotation+90)%360;recenter();}));
+      strip(["None","Noir","Vivid","Warm","Fade"].map(v=>[v,v]),"None",v=>{s.look=v;queue();});
+      for(const [label,key,min,max] of [["Bright","brightness",-1,1],["Contrast","contrast",.5,1.5],["Colour","saturation",0,2]])
+        slider(controls,label,key,min,max,.01);
+      const more=node("details");more.append(node("summary",I18N.t("More options")));controls.append(more);
+      const zoom=slider(more,"Zoom","zoom",1,8,.05);
+      for(const [text,key] of [["Flip H","flipX"],["Flip V","flipY"]]){
+        const flip=btn(text,()=>{s[key]=!s[key];flip.setAttribute("aria-pressed",String(s[key]));queue();});flip.setAttribute("aria-pressed","false");more.append(flip);
       }
       let drag=null;
       const clamp=v=>Math.max(-1,Math.min(1,v));
@@ -300,9 +262,9 @@ const AtelierStudio=(()=>{
       };
       canvas.onwheel=e=>{e.preventDefault();s.zoom=Math.max(1,Math.min(8,s.zoom*(e.deltaY<0?1.1:1/1.1)));zoom.value=String(s.zoom);queue();};
       paint();
-      view.append(btn("Apply",async()=>{
+      bar.append(btn("Seal crop",async()=>{
         const output=node("canvas");AtelierPlate.paint(output,image,s,1440);
-        const encoded=await images.shrink(output.toDataURL("image/jpeg",.95).split(",")[1],16000);
+        const encoded=await images.shrink(output.toDataURL("image/jpeg",.95).split(",")[1],single?9000:16000);
         if(!encoded)throw Error("Could not fit the edited plate.");
         if(c.closed || !preview.isConnected)return;
         if(single)data.icon=encoded;else data.images[index]=encoded;
@@ -310,20 +272,36 @@ const AtelierStudio=(()=>{
       }));
     }
     function pick(parent,label,handler,accept="image/*",multiple=false){
-      const l=node("label",I18N.t(label)),input=node("input");input.type="file";input.accept=accept;input.multiple=multiple;
+      const l=node("label",I18N.t(label)),input=node("input");input.type="file";input.setAttribute("aria-label",I18N.t(label));input.accept=accept;input.multiple=multiple;
       async function apply(files){if(!files?.length || c.working || c.closed)return;c.working=true;try{await handler(Array.from(files));}catch(e){msg.textContent=I18N.t(typeof ipcRaw==="function"?ipcRaw(e):e.message);}finally{c.working=false;input.value="";}}
       input.onchange=()=>apply(input.files);l.ondragover=e=>e.preventDefault();l.ondrop=e=>{e.preventDefault();apply(e.dataTransfer.files);};
-      l.className="atelier-file-pick";l.append(input);parent.append(l);
+      l.className="atelier-file-pick";l.append(input);parent.append(l);return l;
     }
     function pairs(parent,d,key) {
-      const traits=key==="traits",items=d[key],box=node("fieldset");box.append(node("legend",I18N.t(traits?"Traits":"Custom fields")));
-      function redraw(){while(box.children.length>1)box.lastChild.remove();
-        for(const [idx,v] of items.entries()){
-          const r=node("div");for(const k of [traits?"trait_type":"key","value"]) {const field=node("input");field.setAttribute("aria-label",I18N.t(k==="value"?"Value":"Name"));field.value=v[k];field.oninput=()=>{v[k]=field.value;changed();budget();};r.append(field);}
-          r.append(btn("Remove",()=>{items.splice(idx,1);changed();redraw();}));box.append(r);
+      const isTrait=key==="traits",items=d[key],leftKey=isTrait?"trait_type":"key",cap=isTrait?12:10;
+      const group=node("section");group.className="as-pairs";parent.append(group);
+      function draw(){
+        group.replaceChildren();
+        const heading=section(group,isTrait?"Traits":"Custom record fields");heading.append(node("small",String(items.length)));
+        for(const [i,item] of items.entries()){
+          const r=node("div");r.className="as-pair";
+          const remove=btn("×",()=>{items.splice(i,1);changed();draw();budget();});remove.setAttribute("aria-label",I18N.t("Remove"));
+          r.append(node("small",item[leftKey]),node("strong",item.value),remove);group.append(r);
         }
-        if(items.length<(traits?12:10))box.append(btn(traits?"Add trait":"Add field",()=>{items.push(traits?{trait_type:"",value:""}:{key:"",value:""});changed();redraw();}));
-      }redraw();parent.append(box);
+        const row=node("div");row.className="as-new-pair";
+        for(const [id,hint] of [["pairName",isTrait?"Trait — e.g. District":"Field — e.g. website"],["pairValue",isTrait?"Value — e.g. Rive Gauche":"Value"]]){
+          const input=node("input");input.placeholder=I18N.t(hint);input.setAttribute("aria-label",input.placeholder);input.value=d[id]||"";
+          input.maxLength=id==="pairName"?100:512;input.oninput=()=>{d[id]=input.value;changed();};row.append(input);
+        }
+        const add=btn("+",()=>{
+          const name=(d.pairName||"").trim(),value=(d.pairValue||"").trim();
+          if(!name||!value)throw Error(isTrait?"Both trait and value needed":"Both field and value needed");
+          if(items.length>=cap)throw Error(isTrait?"12 traits maximum":"10 custom fields maximum");
+          if(!isTrait)model.mintOptions({...d,fields:[...items,{key:name,value}]});
+          items.push({[leftKey]:name,value});d.pairName="";d.pairValue="";changed();draw();budget();
+        });
+        add.setAttribute("aria-label",I18N.t(isTrait?"Add trait":"Add field"));row.append(add);group.append(row);
+      }draw();
     }
     async function upload(files,d) {
       const n=Number(d.size);if(files.length!==n || n<2 || n>20)throw Error("Choose one file per plate in edition order.");
@@ -338,71 +316,183 @@ const AtelierStudio=(()=>{
       const receipt=await api.upload(options.walletId,p.id,dir,entries);c.receipts.Collection=receipt;d.base=receipt.base;d.ext=receipt.ext;changed();editor("Collection");
     }
     function proofSheet(d,box) {
-      const n=Math.min(20,Math.max(2,Number(d.size)||2));tiles=node("div");tiles.className="atelier-proof-sheet";box.append(tiles);
-      for(let i=0;i<n;i++){
-        const tile=node("article"),v=d.images[i];tile.append(node("strong",I18N.t("Plate {n}",{n:i+1})));
-        if(v){const img=node("img");img.src=images.src(v);img.alt=I18N.t("Plate {n}",{n:i+1});tile.append(img);
-          if(images.mime(v)!=="image/svg+xml")tile.append(btn("Edit",()=>plateRoom(d,i)));
-          tile.append(btn("Clear",()=>{d.images[i]="";delete d.itemtraits[i+1];changed();editor("Collection");}));
+      const count=Math.min(20,Math.max(2,Number(d.size)||12));
+      const reset=()=>editor(COLLECTION);
+      box.append(btn("Update image slots",reset));
+      pick(box,"Choose images",async files=>{
+        const batch=files.slice(0,count);
+        const values=[];
+        for(const file of batch)values.push(await images.picked(file));
+        values.forEach((value,i)=>{d.images[i]=value;delete d.itemtraits[i+1];});
+        changed();reset();
+      },"image/*",true).classList.add("as-primary");
+      if(d.images.some(Boolean))box.append(btn("Reset all plates",()=>{
+        if(!window.confirm(I18N.t("Clear every chosen image? The collection details stay — you just pick fresh images.")))return;
+        d.images=[];d.itemtraits={};changed();reset();
+      }));
+      const title=section(box,"Proof sheet — what gets sealed · tap a plate to edit, replace or clear");title.classList.add("as-lot");
+      const grid=node("div");grid.className="atelier-proof-sheet";box.append(grid);
+      for(let i=0;i<count;i++){
+        const image=d.images[i];
+        const replace=async files=>{d.images[i]=await images.picked(files[0]);delete d.itemtraits[i+1];changed();reset();};
+        const cell=node("div");cell.className="as-slot";grid.append(cell);
+        if(image){
+          cell.classList.add("as-filled");
+          const art=node("img");art.src=images.src(image);art.alt="";cell.append(art);
+          const choose=btn("Plate {n}",()=>{
+            const dlg=node("dialog");dlg.className="as-slot-dialog";view.append(dlg);
+            const exit=()=>{dlg.close();dlg.remove();choose.focus();};
+            dlg.append(node("strong",I18N.t("Plate {n}",{n:i+1})));
+            if(images.mime(image)!=="image/svg+xml")dlg.append(btn("Edit",()=>{exit();return plateRoom(d,i);}));
+            pick(dlg,"Replace",async files=>{exit();await replace(files);});
+            dlg.append(btn("Clear",()=>{exit();d.images[i]="";delete d.itemtraits[i+1];changed();reset();}),btn("Cancel",exit));
+            dlg.addEventListener("close",()=>dlg.remove(),{once:true});dlg.showModal();
+          });
+          choose.textContent="";choose.setAttribute("aria-label",I18N.t("Plate {n}",{n:i+1}));cell.append(choose);
+        }else{
+          const art=node("img");art.src=AtelierGallery.identicon("slot"+i);art.alt="";cell.append(art);pick(cell,"Choose image",replace);
         }
-        pick(tile,v?"Replace":"Choose image",async files=>{d.images[i]=await images.picked(files[0]);delete d.itemtraits[i+1];changed();editor("Collection");});
-        tiles.append(tile);
+        const stamp=node("span",String(i+1).padStart(2,"0")+(image?" ⟳":" +"));stamp.className="as-slot-number";cell.append(stamp);
       }
     }
+    function choices(box,title,entries,value,change) {
+      section(box,title);const modes=node("div");modes.className="as-choices";box.append(modes);
+      for(const [id,label] of entries){const b=btn(label,()=>change(id));b.setAttribute("aria-pressed",String(id===value));modes.append(b);}
+    }
+    function embeddedIcon(box,d,caption) {
+      const line=node("div");line.className="as-icon-row";box.append(line);
+      if(d.icon){const img=node("img");img.src=images.src(d.icon);img.alt="";line.append(img);}
+      pick(line,d.icon?"Replace icon image":"Upload icon image",async files=>{d.icon=await images.picked(files[0],true);changed();editor(c.kind);});
+      if(d.icon){const del=btn("×",()=>{d.icon="";changed();editor(c.kind);});del.setAttribute("aria-label",I18N.t("Clear artwork"));line.append(del);}
+      note(box,caption);
+    }
+    function uploadControl(box,key,handler,accept="image/*",multiple=false) {
+      if(c.destination){const upload=pick(box,key,handler,accept,multiple);upload.classList.add("as-host-upload");return;}
+      const setup=btn("Set up hosting in Manage → Hosting",async()=>{
+        const kind=c.kind;await c.flush();
+        c.hosts=window.AtelierHosts.open(mount,{app:"atelier",walletId:options.walletId,onManage:async()=>{await close();options.onManage?.();},onClose:async()=>{
+          c.hosts?.close();c.hosts=null;const dest=await hosts.list();if(c.closed)return;c.destination=dest.find(x=>x.def);editor(kind);
+        }});
+      });setup.className="as-host-upload";box.append(setup);
+    }
+    function hosted(box,d,slot,title,accept) {
+      uploadControl(box,title,async([file])=>{
+        if(file.size>60*1024*1024)throw Error("The upload exceeds 60 MB.");
+        const kind=c.kind;changed();await c.flush();
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        d[slot]=await api.uploadAsset(options.walletId,kind,slot,{name:file.name,mime:file.type||"application/octet-stream",bytes});
+        changed(kind);if(!c.closed)editor(kind);
+      },accept);
+    }
+    function collection(box,d) {
+      field(box,"Name","name",d,{max:40,hint:"Trois Jours à Paris"});
+      field(box,"Description","description",d,{max:200,hint:"Optional, 0–200 characters"});
+      field(box,"Editions (2–20)","size",d,{min:2,max:20,type:"number",hint:"12"});
+      choices(box,"Image source",[["url","Hosted URLs"],["embed","Embed on-chain"]],d.mode,mode=>{d.mode=mode;changed();editor(COLLECTION);});
+      if(d.mode==="embed")proofSheet(d,box);
+      else{
+        field(box,"Base URL","base",d,{hint:"https://…/collection/"});
+        field(box,"Extension","ext",d,{hint:".jpg"});
+        const receipt=c.receipts.Collection;
+        if(receipt && d.base!==receipt.base){
+          box.append(btn("Restore uploaded base URL",()=>{Object.assign(d,{base:receipt.base,ext:receipt.ext,size:String(receipt.size)});changed();editor(COLLECTION);}));
+          note(box,I18N.t("Uploaded plates live at: {url}",{url:receipt.base+"1"+receipt.ext}));
+        }
+        uploadControl(box,"Upload plates to hosting → auto-fill base URL",files=>upload(files,d),"image/*",true);
+      }
+      field(box,"Icon URL (optional)","iconUrl",d,{hint:"https://…/icon.png — wallets show this"});
+      hosted(box,d,"iconUrl","Upload an icon photo to hosting");
+      embeddedIcon(box,d,"Or embed a wallet icon (first plate is used if neither is set)");
+      field(box,"External URL (optional)","external",d,{hint:"https://…"});
+      hosted(box,d,"external","Upload full-res photo to hosting","*/*");
+      field(box,"Web validate URL (optional)","webvalidate",d,{hint:"https://…/validate"});
+      note(box,"The validation doc must contain the tokenid, which only exists after minting — so a missing doc never blocks the mint; it just isn't validated until the doc is live.");
+      if(c.destination && ["sftp","webdav","github"].includes(c.destination.type)){
+        const toggle=field(box,"Auto-create the validation doc on my hosting after mint (writes the tokenid for you — overrides the URL above)","wvauto",d,{type:"checkbox",
+          onChange:()=>{if(d.wvauto){d.webvalidate="";changed();}editor(COLLECTION);}});
+        toggle.parentElement.classList.add("as-check");
+      }
+    }
+    function token(box,d) {
+      field(box,"Name","name",d,{max:40,hint:"EuroBuddha Coin"});
+      field(box,"Ticker","ticker",d,{max:24,hint:"EUROB"});
+      field(box,"Total supply","amount",d,{max:20,hint:"1000000"});
+      field(box,"Decimals (0–16)","decimals",d,{type:"number",min:0,max:16,hint:"0"});
+      field(box,"Description (optional)","description",d,{max:1000});
+      field(box,"Icon URL (optional)","iconUrl",d,{hint:"https://…/icon.png"});
+      hosted(box,d,"iconUrl","Upload an icon photo to hosting");
+      embeddedIcon(box,d,"Wallet icon — hosted URL above beats an upload");
+      pairs(box,d,"fields");
+      section(box,"The record");
+      c.record=node("pre");c.record.className="as-record";box.append(c.record);
+      const warn=node("aside");warn.className="as-warn";warn.append(node("strong",I18N.t("Supply is permanent")));
+      note(warn,"Total supply and decimals cannot be changed after minting.");box.append(warn);
+    }
+    function nft(box,d) {
+      const mode=d.nftSource || (d.iconUrl?"url":"embed");
+      choices(box,"Artwork",[["embed","Embed image"],["url","Hosted URL"]],mode,k=>{d.nftSource=k;changed();editor("NFT");});
+      if(mode==="embed"){
+        const plate=pick(box,"Choose artwork",async files=>{d.icon=await images.picked(files[0],false,9000);d.nftSource="embed";changed();editor("NFT");});
+        plate.classList.add("as-nft-plate");plate.firstChild.remove();
+        const art=node("img");art.src=d.icon?images.src(d.icon):AtelierGallery.identicon("nftdraft");art.alt="";plate.prepend(art);
+        note(box,d.icon?"Tap to replace. This exact image is sealed on-chain.":"Tap the plate to choose an image.");
+        if(d.icon && images.mime(d.icon)==="image/svg+xml")note(box,"Vector plate — sealed as SVG, razor-sharp at every size.");
+        else if(d.icon)box.append(btn("Open the plate room — crop · rotate · tone",()=>plateRoom(d,null)));
+      }else{
+        field(box,"Image URL","iconUrl",d,{hint:"https://… or ipfs://…"});
+        hosted(box,d,"iconUrl","Upload artwork to hosting");
+      }
+      field(box,"Title","name",d,{max:60,hint:"Nocturne 04"});
+      field(box,"Description","description",d,{max:1000,hint:"Optional"});
+      field(box,"Artist / owner","creator",d,{max:128,hint:"Your name in the record"});
+      field(box,"Editions","amount",d,{max:20,hint:"1"});
+      field(box,"External URL (optional)","external",d,{hint:"https://…"});
+      hosted(box,d,"external","Upload full-res photo to hosting","*/*");
+      field(box,"Web validate URL (optional)","webvalidate",d,{hint:"https://…/validate"});
+      const sig=node("span",I18N.t("Signed as creator ✓ — always"));sig.className="as-signed";box.append(sig);
+      pairs(box,d,"traits");section(box,"Before the seal");
+      const summary=node("div");summary.className="as-before-seal";
+      const image=node("img");image.alt="";image.src=mode==="embed"&&d.icon?images.src(d.icon):AtelierGallery.identicon("nftdraft");
+      if(mode==="url"&&d.iconUrl)window.mcd.tokenIcon(d.iconUrl).then(src=>{if(image.isConnected && /^data:image\//.test(src||""))image.src=src;}).catch(()=>{});
+      const lines=node("div");c.previewName=node("strong");c.previewEdition=node("small");lines.append(c.previewName,c.previewEdition);
+      summary.append(image,lines,node("b","NFT"));box.append(summary);
+      c.record=node("pre");c.record.className="as-record";box.append(c.record);
+    }
     function editor(kind) {
-      if(c.closed)return;c.kind=kind;const d=row(kind).value;head(kindLabel(kind),async()=>{await c.flush();shelf();});meter=null;
-      const layout=node("div"),fields=node("div"),canvas=node("div"),record=node("aside");layout.className="atelier-studio-layout";fields.className="atelier-studio-fields";canvas.className="atelier-studio-proof";record.className="atelier-studio-record";layout.append(fields,canvas,record);view.append(layout);
-      field(fields,"Name","name",d,{max:kind===COLLECTION?40:60});field(fields,"Description","description",d,{type:"textarea",max:kind===COLLECTION?200:1000});
-      if(kind===COLLECTION) {
-        field(fields,"Image mode","mode",d,{choices:[["url","Hosted URLs"],["embed","Embed on-chain"]],onChange:()=>editor(kind)});
-        const count=field(fields,"Editions","size",d,{type:"number",min:2,max:20});count.onchange=()=>editor(kind);
-        if(d.mode==="url") {
-          field(fields,"Base URL","base",d);field(fields,"Extension","ext",d);
-          pick(canvas,"Upload plates in edition order",files=>upload(files,d),"image/*",true);
-          if(c.receipts.Collection)canvas.append(btn("Restore uploaded base URL",()=>{const r=c.receipts.Collection;Object.assign(d,{base:r.base,ext:r.ext,size:String(r.size)});changed();editor(kind);}));
-          const indices=node("div");indices.className="atelier-proof-sheet";canvas.append(indices);
-          canvas.append(btn("Preview plates",async()=>{
-            if(!d.base.toLowerCase().startsWith("https://"))throw Error("Enter an HTTPS base URL.");
-            for(const [i,cell] of Array.from(indices.children).entries()){
-              if(c.closed || !cell.isConnected)break;
-              const src=await window.mcd.tokenIcon(d.base+(i+1)+d.ext);
-              if(src && src.startsWith("data:image/")){const img=node("img");img.src=src;img.alt=I18N.t("Plate {n}",{n:i+1});cell.querySelector("img")?.remove();cell.append(img);}
-            }
-          }));
-          for(let i=0;i<Math.min(20,Number(d.size));i++){const cell=node("article");cell.append(node("strong",I18N.t("Plate {n}",{n:i+1})),node("code",(d.base||"…/")+(i+1)+(d.ext||".jpg")));indices.append(cell);}
-        }else proofSheet(d,canvas);
-        field(fields,"Automatic web validation","wvauto",d,{type:"checkbox"});
-      } else {
-        field(fields,kind==="NFT"?"Editions":"Supply","amount",d,{max:20});
-        if(kind==="Token"){field(fields,"Decimals","decimals",d,{type:"number",min:0,max:16});field(fields,"Ticker","ticker",d,{max:24});pairs(fields,d,"fields");}
-        else {field(fields,"Artist / owner","creator",d,{max:128});pairs(fields,d,"traits");}
-      }
-      field(fields,kind==="NFT"?"Artwork URL":"Icon URL","iconUrl",d);field(fields,"External URL","external",d);field(fields,"Web-validation URL","webvalidate",d);
-      for(const [slot,key] of [["iconUrl",kind==="NFT"?"Host artwork":"Host icon"],...(kind==="Token"?[]:[["external","Host full-resolution artwork"]])]){
-        pick(fields,key,async([file])=>{
-          if(file.size>60*1024*1024)throw Error("The upload exceeds 60 MB.");
-          changed();await c.flush();
-          const bytes=new Uint8Array(await file.arrayBuffer());
-          d[slot]=await api.uploadAsset(options.walletId,kind,slot,{name:file.name,mime:file.type||"application/octet-stream",bytes});
-          changed();editor(kind);
-        },slot==="iconUrl"?"image/*":"*/*");
-      }
-      const media=kind===COLLECTION?record:canvas;
-      if(d.icon){const cover=node("img");cover.className="atelier-studio-cover";cover.src=images.src(d.icon);cover.alt=I18N.t("Artwork");media.append(cover);
-        if(kind==="NFT"&&images.mime(d.icon)!=="image/svg+xml")media.append(btn("Plate room",()=>plateRoom(d,null)));
-        media.append(btn("Clear artwork",()=>{d.icon="";changed();editor(kind);}));
-      }
-      pick(media,kind==="NFT"?"Choose artwork":"Choose icon",async files=>{d.icon=await images.picked(files[0],kind!=="NFT");d.iconUrl="";changed();editor(kind);});
-      record.append(node("h3",I18N.t("Signed record")));meter=node("output");record.append(meter);budget();
-      record.append(btn("Save draft",async()=>{changed();await c.flush();msg.textContent=I18N.t("Draft saved");}),btn("Review mint",async()=>{
+      if(c.closed)return;
+      c.kind=kind;const d=row(kind).value;
+      head(({Collection:"New Collection",NFT:"New NFT",Token:"New Token"})[kind],async()=>{await c.flush();shelf();});
+      const form=node("div");form.className="as-form";view.append(form);
+      meter=null;c.record=c.previewName=c.previewEdition=null;
+      if(kind===COLLECTION)collection(form,d);else if(kind==="NFT")nft(form,d);else token(form,d);
+      const mint=btn(({Collection:"Mint collection",NFT:"Seal this NFT",Token:"Mint token"})[kind],async()=>{
         changed();await c.flush();
         const {options:fit,notes}=await model.fit(model.mintOptions(d),images);
         const r=await api.mint(options.walletId,kind,c.rows[kind].revision,fit);
         if(r?.cancelled){msg.textContent=I18N.t("Cancelled");return;}
         await refresh();msg.textContent=r.job?I18N.t("Mint job {n} queued",{n:r.job}):I18N.t("Mint submitted");
         if(notes.length)msg.textContent+=" · "+I18N.t(notes.includes("drop")?"Icon removed to fit":"Icon resized to fit");
-      }));
-      record.lastElementChild.dataset.reviewMint="true";
+      });
+      mint.className="as-primary";mint.dataset.reviewMint="true";form.append(mint);
+      if(kind===COLLECTION)note(form,"The engine runs create → gather → split → stamp while the app is open, and resumes if interrupted.");
+      const extra=node("details");extra.className="as-extra";extra.append(node("summary",I18N.t("More options")));
+      if(kind==="Token"){field(extra,"External URL","external",d,{hint:"https://…"});field(extra,"Web-validation URL","webvalidate",d,{hint:"https://…/validate"});}
+      if(kind===COLLECTION && d.mode==="url"){
+        const previews=node("div");previews.className="as-hosted-preview";
+        extra.append(btn("Preview plates",async()=>{
+          previews.replaceChildren();
+          if(!d.base.toLowerCase().startsWith("https://"))throw Error("Enter an HTTPS base URL.");
+          const urls=Array.from({length:Math.min(20,Math.max(0,Number(d.size)||0))},(_,i)=>d.base+(i+1)+d.ext);
+          for(const [i,url] of urls.entries()){
+            if(c.closed || !previews.isConnected)break;
+            const item=node("figure"),caption=node("figcaption",I18N.t("Plate {n}",{n:i+1}));item.append(caption);previews.append(item);
+            const src=await window.mcd.tokenIcon(url);
+            if(src?.startsWith("data:image/")){const image=node("img");image.src=src;image.alt="";item.prepend(image);}
+          }
+        }),previews);
+      }
+      extra.append(btn("Save draft",async()=>{changed();await c.flush();msg.textContent=I18N.t("Draft saved");}));
+      meter=node("output");extra.append(meter);form.append(extra);budget();
     }
     c.keys=e=>{
       if (!(e.metaKey||e.ctrlKey) || e.repeat || document.querySelector("dialog[open],#confirmOv")) return;
@@ -414,7 +504,7 @@ const AtelierStudio=(()=>{
         if(review && !review.disabled){e.preventDefault();review.click();}
       }
     };
-    c.pagehide=()=>c.flush().catch(()=>{});view.addEventListener("keydown",c.keys);window.addEventListener("pagehide",c.pagehide);
+    c.pagehide=()=>c.flush().catch(()=>{});mount.addEventListener("keydown",c.keys);window.addEventListener("pagehide",c.pagehide);
     try{await refresh();if(!c.closed && model.lanes.includes(options.lane))editor(options.lane);}
     catch(e){view.replaceChildren(node("p",e.message),btn("Back",options.onClose));}
   }

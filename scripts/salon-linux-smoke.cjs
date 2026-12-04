@@ -70,6 +70,16 @@ app.whenReady().then(async()=>{
   assert(await js('mcd.fixtureCalls().includes("beaconStatus") && !mcd.fixtureCalls().includes("publish")'));
   await js('mcd.fixtureStage("draft");document.querySelector("[data-sl=home]").click();true');await until('document.querySelector("[data-sl=publish]")');
   await js('document.querySelector("[data-sl=edit]").click();true');await until('document.querySelector("[data-salon-edit]")');
+  assert.deepEqual(await js('[...document.querySelectorAll(".sl-ed-card h3")].map(h=>h.textContent)'),[
+    "You","Verify (prove it's you)","Links","Gallery — photos, video, music","Posts","Showcase — proven holdings"
+  ]);
+  assert.equal(await js('document.querySelector("[name=webvalidate]").placeholder'),"https://eurobuddha.com/salon.txt");
+  await js('document.querySelector("[data-edit=link]").click();true');
+  await until('document.activeElement.name==="linkLabel"');
+  assert.equal(await js('document.activeElement.placeholder'),"My blog");
+  await js('document.querySelector("[name=linkLabel]").value="Studio";document.querySelector("[name=linkUrl]").value="https://studio.example";document.querySelector("dialog form").requestSubmit();true');
+  await until('!document.querySelector("dialog[open]") && document.activeElement.dataset.edit==="link"');
+  assert(await js('[...document.querySelectorAll("[data-edit=editLink]")].some(b=>b.textContent==="Studio")'));
   await js('document.querySelector("input[name=bio]").value="Edited in Linux";document.querySelector("[data-edit=save]").click();true');await until('document.querySelector(".sl-status")?.textContent.includes("Draft saved")');
   await take("salon-editor");await js('document.querySelector("[data-edit=back]").click();true');await until('document.querySelector(".sl-profile-head")?.textContent.includes("Edited in Linux")');
   nativeTheme.themeSource="dark";await until('matchMedia("(prefers-color-scheme: dark)").matches');
@@ -88,18 +98,22 @@ app.whenReady().then(async()=>{
   await take("salon-dark-profile");
   await js('document.querySelector("[data-sl=tip]").click();true');await until('document.querySelector("input[name=amount]")');
   await js('document.querySelectorAll("[data-money=amount]")[1].click();true');await until('document.querySelector("input[name=amount]").value==="5"');
-  await take("salon-tip");await js('document.querySelector("input[name=amount]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}));true');await until('document.querySelector(".sl-status")?.textContent==="submitted"');
-  await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=messages]")');
+  await take("salon-tip");await js('document.querySelector("input[name=amount]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",ctrlKey:true,bubbles:true}));true');await until('document.querySelector("dialog .sl-status")?.textContent==="submitted"');
+  await js('document.querySelector("[data-money=back]").click();true');await until('document.activeElement.dataset.sl==="tip" && !document.querySelector("dialog[open]")');
   await js('document.querySelector("[data-sl=messages]").click();true');await until('document.querySelector("[data-money=thread]")');
   await js('document.querySelector("[data-money=thread]").click();true');await until('document.querySelector("textarea[name=body]")');
+  await js('document.querySelector("textarea[name=body]").value="Remember this message";document.querySelector("textarea[name=body]").dispatchEvent(new Event("input",{bubbles:true}));document.querySelector("[data-sl=settings]").click();true');
+  await until('document.querySelector("[data-sl=keepalive]")');
+  await js('document.querySelector("[data-sl=messages]").click();true');await until('document.querySelector("[data-money=thread]")');
+  await js('document.querySelector("[data-money=thread]").click();true');await until('document.querySelector("textarea[name=body]")?.value==="Remember this message"');
   await js('document.querySelector("textarea[name=body]").value="Private fixture note";document.querySelector("textarea[name=body]").dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",metaKey:true,bubbles:true}));true');
   await until('document.querySelector(".sl-post")?.textContent.includes("Private fixture note")');
-  await take("salon-thread");await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=settings]")');
+  await take("salon-thread");await js('document.querySelector("[data-money=list]").click();true');await until('document.querySelector("[data-money=thread]")');
   await js('document.querySelector("[data-sl=settings]").click();true');await until('document.querySelector("[data-sl=moneySettings]")');
-  await js('document.querySelector("[data-sl=quickBlossom]").click();true');await until('document.querySelector(".sl-status")?.textContent.includes("Blossom is ready")');
+  assert(await js('document.querySelector("[data-sl=exportBackup][data-key=account]") && document.querySelector("[data-sl=restoreHosted]")'));
   await js('document.querySelector("[data-sl=moneySettings]").click();true');await until('document.querySelector("[data-money=export]")');
-  await take("salon-backup-settings");await js('document.querySelector("[data-money=back]").click();true');await until('document.querySelector("[data-sl=feed]")');
-  w.setSize(520,840);await js('document.querySelector("[data-sl=feed]").click();true');await until('document.querySelector(".sl-content")?.textContent.includes("No posts")');
+  await take("salon-backup-settings");
+  w.setSize(520,840);await js('document.querySelector("[data-sl=feed]").click();true');await until('document.querySelector(".sl-content")?.textContent.includes("Your feed is quiet")');
   assert(await js('document.querySelector(".sl-content").scrollWidth<=document.querySelector(".sl-content").clientWidth+1'));await take("salon-narrow-feed");
   await js('selectTab("minimall");true');await until('document.querySelector("#view-minimall.view--active")');w.destroy();
   // Load the generic preview generated by build.js, without a fixture preload.

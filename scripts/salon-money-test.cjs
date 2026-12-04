@@ -125,3 +125,21 @@ test("unread counts are durable and peer-specific, duplicate scans leave the bad
   assert.equal(await restart().unreadCount(),1);await api.scan(own);assert.deepEqual(state.badges,[1]);assert.equal((await api.inbox(own,contact.peer)).rows.length,1);
   const rev=(await api.status()).revision;await api.readThread(own,contact.peer);assert.equal(await restart().unreadCount(),0);assert.deepEqual(state.badges,[1,0]);assert.equal((await api.status()).revision,rev);
 });
+
+test("Salon photo links round-trip through the Android-compatible sealed envelope, including incoming mesh photos",async t=>{
+  const {api,state,peer,peerKeys}=await fixture(t);
+  const photo="https://media.example/photo.jpg";
+  await api.peerContact(own,peerToken);
+  await api.dm(own,peer,{body:"",media:photo,mime:"image/jpeg"});
+  const saved=api.internal.store.load(own).messages[0];
+  const opened=await C.open(peerKeys,saved.seal);assert.equal(opened.valid,true);
+  const sent=JSON.parse(Buffer.from(opened.plaintext));assert.equal(sent.media,photo);assert.equal(sent.mime,"image/jpeg");
+  await api.scan(own);
+  const self=await derive(vector.recipient);
+  const received={v:1,id:"android-photo",ts:1700000000,from:"peer",addr:foreign,body:"",media:"mx1:fixture-photo",mime:"image/jpeg"};
+  const sealed=await C.seal(peerKeys,self.publicId,Buffer.from(JSON.stringify(received)));
+  state.walletCoins=[{coinid:token,address:receive,state:{99:"0x"+sealed}}];await api.scan(own);
+  const rows=(await api.inbox(own,peer)).rows;
+  assert.match(rows[0].src,/^salonmedia:\/\/profile\//);
+  assert.equal(rows[1].media,received.media);assert.equal(rows[1].src,"");
+});

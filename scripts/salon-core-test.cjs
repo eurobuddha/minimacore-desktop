@@ -42,6 +42,45 @@ test("adoption hydrates only the selected, held token and keeps the hosted page 
   assert.equal((await api.status()).identity.tokenid,token);assert.equal((await api.status()).candidates.length,0);
   state.wallet="0x"+"a".repeat(64);await assert.rejects(api.publish(key,a.revision),/wallet changed/);
 });
+test("an adopted Salon binds its default destination before replacing the public profile",async t=>{
+  const {restart,state,hosting,count}=fixture(t);
+  const assets=Array.from({length:7},(_,i)=>({
+    name:"Collection "+(i+1),tokenid:"0x"+String(i+1).repeat(64),coinid:"0x"+String(i+2).repeat(64)
+  }));
+  state.profile.nfts=assets;
+  state.balance=[coin()];
+  state.square=[sq()];
+  let api=restart(),failOnce=true;
+  const put=hosting.putSalonDocument;
+  let serveStale=true;
+  hosting.verify=(href,type,expected)=>require("../main/hosting/verify").verifyUrl(href,type,async()=>{
+    const body=serveStale?Buffer.from(JSON.stringify({...state.profile,nfts:assets.slice(0,5)})):state.files.get("art/profile.json");
+    return {status:200,body};
+  },undefined,expected);
+  hosting.putSalonDocument=async(id,name,bytes)=>{
+    assert.deepEqual(await api.readSalonOwner(),{handle:"art",hostId:id,url});
+    if(name==="profile.json" && failOnce){failOnce=false;throw Error("Interrupted upload");}
+    await put(id,name,bytes);
+  };
+  const adopted=await api.status();
+  assert.equal(adopted.hostId,"");
+  await assert.rejects(api.publish(key,adopted.revision),/Interrupted upload/);
+  assert.equal(count("send "),0);
+  api=restart();
+  const retry=await api.status();
+  assert.equal(retry.hostId,"host");
+  state.files.set("art/profile.json",Buffer.from(JSON.stringify({...state.profile,nfts:assets.slice(0,5)})));
+  const listed=hosting.list()[0];
+  hosting.list=()=>[{...listed,id:"different",def:true},{...listed,def:false}];
+  await assert.rejects(api.publish(key,retry.revision),/public URL is not serving/);
+  assert.equal((await api.status()).publication,"draft");
+  serveStale=false;
+  const published=await api.publish(key,(await api.status()).revision);
+  assert.equal(published.publication,"published");
+  assert.deepEqual(JSON.parse(state.files.get("art/profile.json")).nfts.map(x=>x.name),assets.map(x=>x.name));
+  assert.equal(count("tokencreate "),0);
+});
+
 test("object and array square states agree, malformed entries do not reach the discovery list",()=>{
   assert.deepEqual(D.entries([sq()]),D.entries([sq(true)]));assert.deepEqual(D.entries([sq(),sq(true)]).length,1);
   assert.deepEqual(D.entries([{state:{0:token,1:"not encoded",2:D.hex("art")}}]),[]);
@@ -146,4 +185,146 @@ test("Keets quick setup requires consent and a readiness check; repeated Blossom
   const b=await api.quickHost(key,"blossom");assert.equal(b.id,"blossom-id");assert.equal(rows[0].blossom.endpoint,"https://blossom.primal.net");assert.equal(reads,0);
   await api.quickHost(key,"blossom");assert.equal(save,1);state.consent=true;await api.quickHost(key,"keets");assert.equal(save,2);assert.equal(reads,1);
   assert.equal((await api.status()).hostId,"keets-id");assert.equal(count("send "),0);
+});
+
+test("Publish refreshes its revision after an upload failure and keeps the actionable error visible",async t=>{
+  const {render,leave}=require("../renderer/salon/view");
+  const host={innerHTML:"",querySelectorAll:()=>[],contains:()=>true,addEventListener(){},removeEventListener(){}};
+  const account={wallet:key,revision:5,identity:{tokenid:token,handle:"art"},url,profile:D.projectProfile({handle:"art",name:"Artist"}),follows:[]};
+  const args=[];
+  const api={slnHosts:{list:async()=>[]},salon:async(method,w,revision)=>{
+    if(method==="status")return structuredClone(account);
+    assert.equal(method,"publish");assert.equal(w,key);args.push(revision);
+    if(revision!==account.revision)throw Error("The profile changed. Review it again.");
+    account.revision++;
+    if(args.length===1)throw Error("Upload could not be verified.");
+    account.publication="published";
+  }};
+  const doc=global.document;
+  global.document={hidden:true,addEventListener(){},removeEventListener(){}};
+  t.after(()=>{leave();if(doc)global.document=doc;else delete global.document;});
+  render(host,api,true);await new Promise(resolve=>setImmediate(resolve));
+  const event={target:{closest:()=>({dataset:{sl:"publish"}})}};
+  await host.onclick(event);
+  assert.match(host.innerHTML,/Upload could not be verified\./);
+  await host.onclick(event);
+  assert.deepEqual(args,[5,6]);assert.match(host.innerHTML,/>Published</);
+});
+
+test("moving an adopted Salon resumes the same create-only bytes across restart, clock and language changes",async t=>{
+  const {restart,state,hosting,count}=fixture(t);
+  const oldUrl="https://previous.example/art/profile.json";
+  state.balance=[coin(token,"art",oldUrl)];state.square=[sq()];
+  let time=100_000,lang="en",visible=false;
+  const prefs={now:()=>time,language:()=>lang};
+  hosting.verify=async(href,type,bytes)=>{
+    assert.equal(href,url);assert.equal(type,"webdav");
+    if(!visible)throw Error("Public copy is stale");
+    assert.deepEqual(bytes,state.files.get("art/profile.json"));
+  };
+  hosting.putSalonDocument=async()=>assert.fail("Unchanged bytes must never require a replacement");
+  let api=restart(prefs);
+  await assert.rejects(api.publish(key,(await api.status()).revision),/stale/);
+  const original=Buffer.from(state.files.get("art/profile.json"));
+  assert.equal(JSON.parse(original).updated,"100");
+  assert.equal((await api.status()).url,oldUrl);assert.equal(count("send "),0);
+  visible=true;time+=9000;lang="uk";api=restart(prefs);
+  const result=await api.publish(key,(await api.status()).revision);
+  assert.equal(result.publication,"published");assert.equal(result.url,url);
+  assert.deepEqual(state.files.get("art/index.html"),page("en"));
+  assert.deepEqual(state.files.get("art/profile.json"),original);
+  assert.deepEqual(result.profile.updated,"100");
+});
+
+test("a moved Salon publishes edits only after verifying its original upload, and recovers a stale edited response",async t=>{
+  const {restart,state,hosting,count}=fixture(t);
+  const oldUrl="https://previous.example/art/profile.json";
+  state.balance=[coin(token,"art",oldUrl)];
+  let time=100_000,checks=0,updates=0,api;
+  const prefs={now:()=>time};
+  hosting.verify=async(href,type,bytes)=>{
+    checks++;
+    assert.equal(href,url);assert.deepEqual(bytes,state.files.get("art/profile.json"));
+    if(checks===1 || checks===3)throw Error("Public copy is stale");
+  };
+  const put=hosting.putSalonDocument;
+  hosting.putSalonDocument=async(id,name,bytes)=>{
+    updates++;assert.equal(name,"profile.json");
+    assert.deepEqual(await api.readSalonOwner(),{handle:"art",hostId:id,url});
+    await put(id,name,bytes);
+  };
+  api=restart(prefs);
+  await assert.rejects(api.publish(key,(await api.status()).revision),/stale/);
+  time+=10_000;
+  const me=await api.status();
+  const edited=await api.save(key,me.revision,{...me.profile,bio:"Edited after the failed upload"});
+  await assert.rejects(api.publish(key,edited.revision),/stale/);
+  const publicBytes=Buffer.from(state.files.get("art/profile.json"));
+  assert.equal(JSON.parse(publicBytes).bio,"Edited after the failed upload");
+  assert.equal(count("send "),0);assert.equal(updates,1);
+  assert.equal((await api.status()).url,oldUrl);
+  assert.equal((await api.readSalonOwner()).url,oldUrl);
+  api=restart(prefs);time+=10_000;state.beacon={status:true};
+  const result=await api.publish(key,(await api.status()).revision);
+  assert.equal(result.url,url);assert.equal(count("send "),1);assert.equal(updates,1);
+  assert.deepEqual(state.files.get("art/profile.json"),publicBytes);
+  assert.equal(result.profile.updated,JSON.parse(publicBytes).updated);
+});
+
+test("a relocation cannot reuse evidence from another destination, route, public URL or wallet, or overwrite different public bytes",async t=>{
+  const {restart,state,hosting,count}=fixture(t);
+  const oldUrl="https://previous.example/art/profile.json",otherKey="0x"+"8".repeat(64);
+  state.balance=[coin(token,"art",oldUrl)];
+  const originalHost=hosting.list()[0];
+  let host=originalHost,time=100_000,api;
+  hosting.list=()=>[host];
+  let error=true;
+  hosting.verify=async()=>{if(error)throw Error("Public copy is stale");};
+  hosting.putSalonDocument=async()=>assert.fail("Unverified bytes must never be replaced");
+  const prefs={now:()=>time};
+  api=restart(prefs);
+  await assert.rejects(api.publish(key,(await api.status()).revision),/stale/);
+  const original=Buffer.from(state.files.get("art/profile.json"));
+  const originalCreate=hosting.putFile;
+  hosting.putFile=async(app,id,entry)=>originalCreate(app,"host",entry);
+  error=false;time+=60_000;
+  for(const target of [{...originalHost,id:"second"},{...originalHost,webdav:{...originalHost.webdav,endpoint:"https://different.example/dav"}},{...originalHost,webdav:{urlPrefix:"https://another.example"}}]){
+    host=target;
+    const a=await api.status();
+    if(a.hostId!==host.id)await api.save(key,a.revision,{...a.profile,hostId:host.id});
+    await assert.rejects(api.publish(key,(await api.status()).revision),/Already exists/);
+    assert.equal((await api.status()).url,oldUrl);assert.equal(count("send "),0);
+    assert.deepEqual(state.files.get("art/profile.json"),original);
+  }
+  host=originalHost;state.wallet=otherKey;
+  await assert.rejects(api.publish(otherKey,(await api.status()).revision),/Already exists/);
+  assert.equal(count("send "),0);
+  state.wallet=key;
+  const foreign=Buffer.from('{"handle":"art","name":"Foreign"}');
+  state.files.set("art/profile.json",foreign);
+  await assert.rejects(api.publish(key,(await api.status()).revision),/Already exists/);
+  assert.deepEqual(state.files.get("art/profile.json"),foreign);assert.equal(count("send "),0);
+});
+
+test("an interrupted pre-upgrade upload can resume only when its complete saved profile matches",async t=>{
+  const {restart,state,hosting,count,dir}=fixture(t);
+  const oldUrl="https://old.example/art/profile.json";
+  state.balance=[coin(token,"art",oldUrl)];state.square=[sq()];
+  let time=20_000,fail=true;
+  const prefs={now:()=>time},store=createStore(dir,vault,"linux");
+  hosting.verify=async(href,type,expected)=>{
+    if(fail)throw Error("Interrupted");
+    assert.deepEqual(expected,state.files.get("art/profile.json"));
+  };
+  hosting.putSalonDocument=async()=>assert.fail("A matching legacy upload needs no replacement");
+  let api=restart(prefs);
+  await assert.rejects(api.publish(key,(await api.status()).revision),/Interrupted/);
+  const legacy=store.load(key);
+  // State as saved by the old version: hostId, local keys, receiving address and attempted profile.
+  delete legacy.pendingMoves;store.save(key,legacy);
+  const original=Buffer.from(state.files.get("art/profile.json"));
+  time+=30_000;fail=false;api=restart(prefs);
+  const result=await api.publish(key,(await api.status()).revision);
+  assert.equal(result.publication,"published");assert.equal(result.profile.updated,"20");
+  assert.deepEqual(state.files.get("art/profile.json"),original);assert.equal(count("send "),0);
 });

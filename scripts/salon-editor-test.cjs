@@ -56,3 +56,82 @@ test("bare public-domain profile links use the phone's http default and round-tr
   assert.equal(D.webLink("https://art.example/path"),"https://art.example/path");
   for(const value of ["localhost:9001","192.168.0.1","file:///tmp/photo","site.local/profile"])assert.equal(D.webLink(value),"");
 });
+test("Salon keeps collection and proof indices in published order, showing numbered editions in collection order",()=>{
+  const {createProfiles}=require("../main/salon/profiles");
+  const service=createProfiles({});
+  const entries=["Edition #20","Cover","Edition #17","Edition #2","Edition #100000000000000000000000","Edition #99999999999999999999999"];
+  const holdings=["Second collection","First collection"].map(name=>({...item,name,editions:entries.map((caption,i)=>({url:"https://example.org/"+i+".jpg",caption}))}));
+  const saved=D.projectProfile({nfts:holdings}), pictured=service.display(saved);
+  assert.deepEqual(pictured.nfts.map(x=>x.name),holdings.map(x=>x.name));
+  assert.deepEqual(pictured.nfts[0].editions.map(e=>e.caption),[entries[3],entries[2],entries[0],entries[5],entries[4],entries[1]]);
+  assert.deepEqual(saved.nfts[0].editions.map(e=>e.caption),entries);
+  const tokenRow={tokenid:token,name:{base:"https://example.org/edition-",ext:".jpg"}};
+  const captures=H.editions(tokenRow,Array.from({length:200},(_,i)=>({...chainCoin,state:{0:String(200-i)}})));
+  assert.equal(captures[0].caption,"Edition #1");assert.equal(captures.at(-1).caption,"Edition #120");
+});
+test("Android inline collection covers and sealed coin editions use the same scoped raster viewer",async()=>{
+  const {createProfiles}=require("../main/salon/profiles");
+  const service=createProfiles({request:()=>{throw Error("Unexpected network access");}});
+  const b64="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aXCEAAAAASUVORK5CYII=";
+  const embedded="data:image/png;base64,"+b64;
+  const plates=H.editions({tokenid:token,name:{}},[{...chainCoin,state:{0:"12",1:"["+b64+"]"}}]);
+  const saved=D.projectProfile({nfts:[{...item,image:embedded,editions:plates}]});
+  assert.deepEqual(saved.nfts[0].editions,[{url:embedded,caption:"Edition #12"}]);
+  const displayed=service.display(saved),src=displayed.nfts[0].src;
+  assert.match(src,/^salonmedia:\/\/profile\/[a-f0-9]{64}$/);assert.equal(displayed.nfts[0].editions[0].src,src);
+  const response=await service.serve(new Request(src));
+  assert.equal(response.headers.get("Content-Type"),"image/png");assert.deepEqual(Buffer.from(await response.arrayBuffer()),Buffer.from(b64,"base64"));
+  assert.equal(service.mediaSrc("data:image/svg+xml;base64,PHN2Zy8+","image"),"");
+  assert.equal(service.mediaSrc(embedded,"audio"),"");
+  const disguised=service.mediaSrc("data:image/png;base64,PHN2Zy8+","image");
+  assert.equal((await service.serve(new Request(disguised))).status,404);
+});
+test("expanding a legacy owned holding reads its editions without signing or modifying the proof",async()=>{
+  const saved={identity:{tokenid:salon},profile:{nfts:[item]}}, calls=[];
+  const editor=createEditor({same:async w=>assert.equal(w,"fixture-wallet"),store:{load:()=>saved},profiles:{mediaSrc:url=>"preview:"+url},cmd:async command=>{
+    calls.push(command);
+    if(command.startsWith("tokens "))return {tokenid:token,name:{base:"https://example.org/",ext:".png"}};
+    if(command.startsWith("coins "))return [chainCoin];
+    throw Error("Unexpected command");
+  }},{});
+  assert.deepEqual(await editor.heldEditions("fixture-wallet",token,0),[]);
+  assert.deepEqual(await editor.heldEditions("fixture-wallet",salon,1),[]);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(await editor.heldEditions("fixture-wallet",salon,0),[{caption:"Edition #3",src:"preview:https://example.org/3.png"}]);
+  assert.deepEqual(calls,["tokens tokenid:"+token,"coins relevant:true tokenid:"+token]);
+  assert.equal(saved.profile.nfts[0],item);
+});
+
+test("chat photos require the original wallet, Salon, contact, eligible default host and explicit disclosure",async t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),"sln-chat-photo-"));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const file=path.join(dir,"photo.jpg");fs.writeFileSync(file,Buffer.from("ffd8ff","hex"));
+  const peer="0x"+"4b".repeat(64);
+  const account={revision:3,profile:{handle:"art"},identity:{tokenid:salon},hostId:"profile-host",contacts:{[peer]:{address:addr}}};
+  const host={id:"chat-host",type:"sftp",label:"My server",revision:"r1",def:true};
+  let wallet=key,destination=null,consent=()=>false,beforeTransfer=()=>{},picks=0,uploads=0;
+  const api=createEditor({
+    withWrite:async(cb,original)=>{if(original && original!==wallet)throw Error("Wallet changed");return cb(wallet,account);},
+    same:async original=>{if(original!==wallet)throw Error("Wallet changed");},
+    cmd:async()=>[{tokenid:salon,confirmed:"1",token:{salon:"1",handle:"art",url:"https://host.example/art/profile.json"}}],
+    hosting:{list:()=>destination?[destination]:[],putFile:async(scope,id,entry,authorize)=>{
+      assert.equal(scope,"salon");assert.equal(id,host.id);assert.equal(entry.mime,"image/jpeg");
+      beforeTransfer();await authorize({...host});uploads++;return "https://host.example/art/media/photo.jpg";
+    }}
+  },{pickFile:()=>{picks++;return file;},resizeJpeg:b=>b,confirm:async(title,detail,params)=>{
+    assert.match(title,/Upload this chat photo/);assert.match(detail,/Anyone with the photo URL/);assert.equal(params.host,"My server");return consent();
+  }});
+  const upload=()=>api.uploadChatPhoto(key,salon,peer);
+  await assert.rejects(upload(),/private-photo host/);
+  destination={...host,type:"keets"};await assert.rejects(upload(),/private-photo host/);
+  destination=host;
+  await assert.rejects(api.uploadChatPhoto(undefined,salon,peer),/wallet changed/);
+  await assert.rejects(api.uploadChatPhoto(key,token,peer),/wallet changed/);
+  await assert.rejects(api.uploadChatPhoto(key,salon,"0x"+"2a".repeat(64)),/contact/);
+  assert.equal(picks,0);
+  assert.equal(await upload(),null);
+  consent=()=>{wallet=coin;return true;};await assert.rejects(upload(),/Wallet changed/);
+  wallet=key;consent=()=>{destination={...host,revision:"r2"};return true;};await assert.rejects(upload(),/destination changed/);
+  destination=host;consent=()=>true;beforeTransfer=()=>{wallet=coin;};await assert.rejects(upload(),/Wallet changed/);
+  assert.equal(uploads,0);wallet=key;beforeTransfer=()=>{};
+  assert.equal((await upload()).url,"https://host.example/art/media/photo.jpg");assert.equal(uploads,1);
+});

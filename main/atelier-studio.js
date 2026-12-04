@@ -21,7 +21,7 @@ function validateDraft(kind,data) {
     if (typeof value==="string" && value.length>(key==="icon"?20000:4096)) throw Error("Studio draft field is too large.");
   }
   const image=v=>!v || (typeof v==="string" && v.length<=20000 && /^[A-Za-z0-9+/]+={0,2}$/.test(v));
-  if (!image(out.icon) || !out.images.every(image) || !["url","embed"].includes(out.mode))throw Error("Invalid Studio artwork draft.");
+  if (!image(out.icon) || !out.images.every(image) || !["url","embed"].includes(out.mode) || !["","url","embed"].includes(out.nftSource))throw Error("Invalid Studio artwork draft.");
   const pair=(v,left)=>v && typeof v[left]==="string" && typeof v.value==="string" && v[left].length<=100 && v.value.length<=512;
   if(out.traits.length>12 || out.fields.length>10 || !out.traits.every(v=>pair(v,"trait_type")) || !out.fields.every(v=>pair(v,"key")))
     throw Error("Invalid Studio draft attributes.");

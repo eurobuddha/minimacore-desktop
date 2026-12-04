@@ -77,6 +77,17 @@ const fields = {name:128,bio:1024,about:8192};
 function mediaUrl(v) {
   return remoteUrl(v) || (typeof v==="string" && v.length<=4096 && /^(?:mx1|relay1):[^\s\x00-\x1f]+$/i.test(v) ? v : "");
 }
+function inlineArtwork(value) {
+  if(typeof value!=="string" || value.length>1_000_000)return "";
+  return require("../../renderer/apps-act").shop.imageIn(value);
+}
+function editionOrder(left,right) {
+  const index=entry=>/^Edition #(\d{1,24})$/i.exec(entry.caption)?.[1];
+  const a=index(left),b=index(right);
+  if(!a || !b)return a?-1:b?1:0;
+  const x=BigInt(a),y=BigInt(b);
+  return x<y?-1:x>y?1:0;
+}
 function projectProfile(source) {
   if (!plain(source)) throw Error("The hosted profile is unavailable.");
   const profile = {v:"1",handle:HANDLE.test(source.handle || "") ? source.handle : "",name:text(source.name,128),bio:text(source.bio,1024),about:text(source.about,8192),
@@ -93,7 +104,11 @@ function projectProfile(source) {
   });
   profile.nfts=(Array.isArray(source.nfts)?source.nfts:[]).slice(0,300).filter(plain).filter(x=>TOKEN(x.tokenid) && TOKEN(x.coinid)).map(x=>{
     const row={}; for (const k of ["tokenid","coinid","coinproof","script","publickey","sig","name","image"]) row[k]=text(x[k],(k==="sig" || k==="coinproof")?1048576:16384);
-    if (Array.isArray(x.editions)) row.editions=x.editions.slice(0,120).filter(plain).filter(e=>typeof e.url==="string" && e.url.length<1024 && mediaUrl(e.url)).map(e=>({url:e.url,caption:text(e.caption,256)}));
+    row.image=inlineArtwork(x.image) || row.image;
+    if (Array.isArray(x.editions)) row.editions=x.editions.slice(0,120).filter(plain).flatMap(e=>{
+      const url=inlineArtwork(e.url) || (typeof e.url==="string" && e.url.length<1024 && mediaUrl(e.url));
+      return url?[{url,caption:text(e.caption,256)}]:[];
+    });
     return row;
   });
   return profile;
@@ -119,4 +134,4 @@ function createCommand(claim, signer) {
   if (parsed.error || parsed.verb!=="tokencreate" || names.join(",")!=="name,amount,decimals,signtoken") throw Error("The identity metadata cannot be used in a node command.");
   return cmd;
 }
-module.exports={SQUARE,DUST,ID,TOKEN,HANDLE,plain,text,meta,hex,unhex,webLink,remoteUrl,mediaUrl,httpUrl,state,entries,identities,projectProfile,claimFields,announceCommand,createCommand,fields};
+module.exports={SQUARE,DUST,ID,TOKEN,HANDLE,plain,text,meta,hex,unhex,webLink,remoteUrl,mediaUrl,httpUrl,state,entries,identities,projectProfile,claimFields,announceCommand,createCommand,fields,inlineArtwork,editionOrder};

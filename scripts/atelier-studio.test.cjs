@@ -23,6 +23,21 @@ test("wallet drafts survive reopening, compare revisions, and default drafts nev
   assert.deepEqual((await f.svc.read(wallet)).drafts.Collection,{revision:clear,value:null});
   f.switch();await assert.rejects(f.svc.read(wallet),/Wallet changed/);
 });
+test("APK studio defaults and NFT source choices survive draft storage, including old drafts",async()=>{
+  assert.equal(M.empty("Collection").size,"12");
+  assert.equal(M.empty("Token").amount,"1000000");
+  const f=fixture(),d={...M.empty("NFT"),name:"Edition",icon:"aGVsbG8=",iconUrl:"https://gallery.example.test/art.jpg"};
+  delete d.nftSource;
+  let rev=await f.svc.save(wallet,"NFT","",d);
+  assert.equal(M.mintOptions((await f.svc.read(wallet)).drafts.NFT.value).icon,d.iconUrl);
+  for(const source of ["embed","url"]){
+    rev=await f.svc.save(wallet,"NFT",rev,{...d,nftSource:source});
+    const restored=(await f.svc.read(wallet)).drafts.NFT.value;
+    assert.equal(restored.icon,d.icon);assert.equal(restored.iconUrl,d.iconUrl);
+    assert.equal(M.mintOptions(restored).icon,source==="embed"?d.icon:d.iconUrl);
+  }
+  assert.throws(()=>f.svc.save(wallet,"NFT",rev,{...d,nftSource:"unknown"}),/Invalid Studio/);
+});
 test("signed envelope gives plates room by resizing then dropping icons, preserves vectors, and counts wire bytes",async()=>{
   const base={...M.mintOptions({...draft(),mode:"embed",images:["a".repeat(8000),"b".repeat(4000)],icon:"i".repeat(6000)}),name:"🌱/版"};
   const n=M.length({...base,icon:""});assert.ok(n>JSON.stringify(M.metadata({...base,icon:""})).length);

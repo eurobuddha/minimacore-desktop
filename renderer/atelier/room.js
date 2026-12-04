@@ -9,7 +9,9 @@ function roomActivateKey(event) {
 function tell(type, detail = {}) { if (roomPort) roomPort.postMessage({type, ...detail}); }
 function toast(message) { $("notice").textContent = roomText(message, roomLanguage); }
 function show() {} // The standalone editor calls these hooks when handing off flattened art.
-function studioShow(mode) { if (mode === "art") showLane("photo"); }
+function studioShow(mode) {
+  if (mode === "art") { showLane("photo"); tell("lane", {lane:"photo"}); }
+}
 function artStudioEnter() {}
 function nftArtShow() { tell("nft", {image:NFT_ART}); }
 function downloadBlob(name, data, mime) {
@@ -56,6 +58,14 @@ function roomPaintBudget() {
   const sample = artCollection(ART_SEED, artPreviewCount(), cfg);
   return sample.error ? roomBudget : plateRoom(sample.items);
 }
+function clearSheet() {
+  roomPlates = null;
+  $("art-sheet").hidden = true;
+  $("handoff").disabled = true;
+  $("art-pv-stats").textContent = "";
+  $("plate-count").textContent = "";
+  $("art-preview-grid").replaceChildren();
+}
 function artRenderPreview() {
   const count = artPreviewCount();
   ART_PHOTO_MAXRAW = Math.max(1, Math.floor((roomBudget - 8) * 3 / 4));
@@ -66,19 +76,20 @@ function artRenderPreview() {
     set = artCollection(ART_SEED, count, ART_CFG); budget = plateRoom(set.items);
   }
   roomPlates = set;
+  $("art-sheet").hidden = !set.items.length;
+  $("plate-count").textContent = set.items.length ? set.items.length + " " + roomText("plates", roomLanguage) : "";
+  if (set.error) toast(set.error);
   $("art-pv-n").value = count;
   const grid = $("art-preview-grid"); grid.replaceChildren();
   for (const item of set.items) grid.appendChild(artCard(item));
   const needPhoto = ART_STUDIO.style === "photo" && !ART_PHOTO_SRC;
   const largest = Math.max(0, ...set.items.map(item => b64bytes(item.bytes)));
   $("art-pv-stats").textContent = set.error || (needPhoto ? roomText("Choose a photo to use these editions", roomLanguage) :
-    roomText("Largest plate", roomLanguage) + " " + largest.toLocaleString() + " / " + budget.toLocaleString() + " B");
+    (largest > budget ? roomText("Largest plate", roomLanguage) + " " + largest.toLocaleString() + " / " + budget.toLocaleString() + " B" : ""));
   $("handoff").disabled = !!set.error || needPhoto || largest > budget;
 }
 function handoff() {
-  // Regenerate from the current sliders, even if their redraw debounce is pending.
-  artRenderPreview();
-  if ($("handoff").disabled) return;
+  if (!roomPlates || $("handoff").disabled) return;
   const images = roomPlates.items.map(it => btoa(it.svg));
   const items = roomPlates.items, traits = editionTraits(items), largest = Math.max(...images.map(image => image.length));
   const fits = icon => icon.length <= ICON_BUDGET && largest <= plateRoom(items, icon);
@@ -89,11 +100,12 @@ function handoff() {
 function showLane(lane) {
   const editor = lane === "filtr";
   $("studio").hidden = editor; $("view-filtr").classList.toggle("hidden", !editor);
-  $("heading").textContent = roomText(editor ? "FILTR" : "Generative studio", roomLanguage);
+  document.body.dataset.lane = lane;
   if (editor) { filtrEnter(); return; }
   if (lane === "photo") artActivateStyle("photo");
   $("art-seed").value = ART_SEED;
-  artRenderStylePicker(); artRenderSlots(); artRenderPreview();
+  $("art-pv-n").value = artPreviewCount();
+  artRenderStylePicker(); artRenderSlots(); clearSheet();
 }
 function askValue(label, value, apply) {
   const dialog = $("room-input"), field = $("input-value"); $("input-label").textContent = roomText(label, roomLanguage);
@@ -123,11 +135,18 @@ window.addEventListener("message", event => {
       !["generative", "photo", "filtr"].includes(msg.lane) || event.ports.length !== 1) return;
   roomPort = event.ports[0]; roomPort.start();
   roomLanguage = ["en", "ru", "uk", "zh"].includes(msg.language) ? msg.language : "en";
-  document.documentElement.lang = roomLanguage; document.documentElement.dataset.theme = msg.theme === "dark" ? "dark" : "light";
+  document.documentElement.lang = roomLanguage; document.documentElement.dataset.theme = "light";
   if (Number.isInteger(msg.imageBudget) && msg.imageBudget >= 0 && msg.imageBudget <= 16000) roomBudget = msg.imageBudget;
   restoreDraft(msg.draft); setupFiltrDialogs(); showLane(msg.lane); roomTranslate(roomLanguage);
+  if (roomLanguage === "en") {
+    const intro = document.querySelector(".native-intro");
+    const [first,last] = intro.textContent.split("byte-for-byte");
+    const phrase = document.createElement("span");
+    phrase.style.whiteSpace = "nowrap";
+    phrase.textContent = "byte-for-byte";
+    intro.replaceChildren(first, phrase, last);
+  }
 });
-$("back").onclick = () => tell("close");
 $("art-regen").onclick = artRenderPreview;
-$("art-pv-n").onchange = function () { ART_STUDIO.preview = Number(this.value) || 12; artSaveStudio(); artRenderPreview(); };
+$("art-pv-n").oninput = function () { ART_STUDIO.preview = Number(this.value) || 12; artSaveStudio(); clearSheet(); };
 $("handoff").onclick = handoff;

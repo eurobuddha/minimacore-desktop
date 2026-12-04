@@ -9,11 +9,12 @@ const AtelierStudioModel=(()=>{
   }
   function empty(kind) {
     if(!lanes.includes(kind))throw Error("Unknown Studio lane.");
-    return {kind,name:"",description:"",mode:"url",size:"2",base:"",ext:".jpg",icon:"",iconUrl:"",images:[],itemtraits:{},
-      external:"",webvalidate:"",wvauto:false,amount:"1",decimals:"0",ticker:"",creator:"",traits:[],fields:[]};
+    return {kind,name:"",description:"",mode:"url",size:"12",base:"",ext:".jpg",icon:"",iconUrl:"",images:[],itemtraits:{},
+      external:"",webvalidate:"",wvauto:false,nftSource:"",amount:kind==="Token"?"1000000":"1",decimals:"0",ticker:"",creator:"",pairName:"",pairValue:"",traits:[],fields:[]};
   }
   function mintOptions(d) {
     const o={kind:d.kind,name:d.name.trim(),description:d.description.trim(),icon:d.iconUrl.trim()||d.icon,external:d.external.trim(),webvalidate:d.webvalidate.trim()};
+    if(d.kind==="NFT" && d.nftSource)o.icon=d.nftSource==="embed"?d.icon:d.iconUrl.trim();
     if(d.kind===COLLECTION) Object.assign(o,{mode:d.mode,size:Number(d.size),base:d.base.trim(),ext:d.ext.trim()||".jpg",images:Array.from({length:Math.min(20,Math.max(0,Number(d.size)||0))},(_,i)=>d.images[i]||""),itemtraits:Object.fromEntries(Object.entries(d.itemtraits).filter(([key])=>Number(key)<=Number(d.size))),wvauto:d.wvauto===true});
     else {
       Object.assign(o,{amount:d.amount.trim(),decimals:d.kind==="NFT"?0:Number(d.decimals)});

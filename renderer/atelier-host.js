@@ -83,6 +83,9 @@ const AtelierArt = (() => {
       if (closed || !data || typeof data !== "object") return;
       switch (data.type) {
         case "close": close(); if (options.onClose) options.onClose(); break;
+        case "lane":
+          if (data.lane === "photo" && options.onLane) options.onLane("photo");
+          break;
         case "draft":
           if (typeof data.json === "string" && data.json.length <= 180000) {
             try { const draft = JSON.parse(data.json); if (draft && typeof draft.seed === "string" && draft.cfgs) localStorage.setItem(draftKey, data.json); } catch {}
