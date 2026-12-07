@@ -1,7 +1,7 @@
 {
   "name": "minimacore-desktop",
   "productName": "minimaCore",
-  "version": "0.20.60",
+  "version": "0.20.63",
   "description": "Cross-platform (macOS/Windows/Linux) wrapper for the minimaCore node — runs the bundled minima.jar locally, with the native-styled self-custody wallet UI over the node's RPC.",
   "author": "eurobuddha",
   "license": "MIT",
@@ -228,8 +228,8 @@
       },
       "jars": {
         "dir": "resources-pandamonium",
-        "parlonsNode": "0.2.165-chatonly-rpc8-keets-shared-r2-boards",
-        "parlonsNodeSha256": "7d4499393130d699c967acddc6dcda91736bb2e50933f032cd725dd112550c55",
+        "parlonsNode": "0.2.168-chatonly-replies",
+        "parlonsNodeSha256": "6a711fe49b1299d455f7cf3d274c5c4b7fc00a82586a9bf68847ab3d467f2bdc",
         "minima": "1.1.2.31-euro14-chatonly",
         "minimaSha256": "dea0a6c7b4568fcd15576dafd421bad28da79310b76d2265d2ebadf707f350dd"
       },
