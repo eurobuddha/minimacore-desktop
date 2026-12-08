@@ -39,10 +39,23 @@ function timeoutFor(command) {   // the verb read as the node reads it, in every
 const notSent = (e) => { e.notSent = true; return e; };
 function neverSent(e) { return !!(e && e.notSent === true); }
 
-/** Run one node command. Resolves with the parsed JSON reply (status may be false — caller inspects). */
-function rpcCall(port, secret, command, timeoutMs = timeoutFor(command)) {
+// A node being rebuilt or stopped by a command (main/node-manager.js holdRpc): from that command until its process has exited,
+// nothing else is sent to it, from any caller (7 Dec 2026: the app's balance / coins / getaddress reopened the databases of a node
+// that a megammrsync was saving and resetting, and its cascade broke for good). port → why; only the holder passes (opts.throughHold).
+const holds = new Map();
+/** Hold the node on `port`: every other command is refused, not sent, with `why`. → the release (once). */
+function holdNode(port, why) {
+  const token = {}; holds.set(port, { token, why: String(why || "The node is busy.") });
+  return () => { const h = holds.get(port); if (h && h.token === token) holds.delete(port); };
+}
+/** Why the node on `port` takes no commands now ("" = it does). */
+function heldWhy(port) { const h = holds.get(port); return h ? h.why : ""; }
+
+/** Run one node command. Resolves with the parsed JSON reply (status may be false — caller inspects). opts.throughHold: the holder's own command. */
+function rpcCall(port, secret, command, timeoutMs = timeoutFor(command), opts) {
   return new Promise((resolve, reject) => {
     { const unsafe = V.refuse("", command); if (unsafe) { reject(notSent(new Error(unsafe))); return; } }   // 0.18.317: one command, under every caller (main/cmdverb.js refuse)
+    if (holds.has(port) && !(opts && opts.throughHold)) { reject(Object.assign(notSent(new Error(holds.get(port).why)), { held: true })); return; }
     const auth = "Basic " + Buffer.from("minima:" + secret).toString("base64");
     const ascii = ASCII.test(command), path = "/" + encodeURIComponent(command);
     const usePost = ascii && command.length > GET_MAX;
@@ -105,4 +118,4 @@ function oneCommand(command) {
 /** Does this text sign or change something (send, txn…, vault…): the commands that wait the long write timeout. */
 function isWrite(command) { return timeoutFor(command) === WRITE_TIMEOUT_MS; }
 
-module.exports = { rpcCall, oneCommand, isWrite, neverSent, _timeoutFor: timeoutFor };
+module.exports = { rpcCall, holdNode, heldWhy, oneCommand, isWrite, neverSent, _timeoutFor: timeoutFor };

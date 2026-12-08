@@ -222,7 +222,7 @@ ipcMain.handle("mcd:cmd", async (_e, command) => {
   const ready = await require("./cmdgate").checkCommand(command, { take: cmdGate.take, running: () => { requireRunning(); return true; }, pin: (c) => pinMinimaSend(run, c) });
   // quit, a megammrsync / archive / mysql / reset resync or import, megammr import, restore, vault resetkeys: the node stops at the end (0.18.223)
   const quits = require("./cmdverb").parts(ready).some(p => require("./cmdverb").is(p, "quit"));
-  const reply = require("./stopguard").stopsNode(ready) ? await stopping(() => run(ready), quits) : await run(ready);
+  const reply = require("./stopguard").stopsNode(ready) ? await stopping(() => node.runStopping(ready), quits) : await run(ready);   // a stopping one holds the node until it has stopped or started again (node-manager runStopping, 0.18.384)
   return require("./cmdgate").scrubReply(reply, command);   // no secret of the typed command comes back to the window (0.18.222)
 });
 
@@ -245,6 +245,24 @@ ipcMain.handle("mcd:pickFolder", async () => {
 
 ipcMain.handle("mcd:nodeStatus", () => node.snapshot());
 ipcMain.handle("mcd:nodeStart", async () => { await node.start(); return node.snapshot(); });
+/** Rebuild the chain from the MegaMMR node `host` (config megammrHost by default) with the node off: the node's own boot rescue
+ *  (node.rescueChain). The Node tab's button, Settings' Resync with the node off, and Rescue node (below). */
+async function rebuildChain(host) {
+  host = String(host == null || host === "" ? config.load().megammrHost : host).trim();
+  if (!/^[\w.-]+:\d+$/.test(host)) throw new Error("MegaMMR host must be host:port.");
+  const r = await node.rescueChain(host);
+  if (r.result === "complete") config.save({ megammrHost: host });
+  return { ok: r.result === "complete" || r.result === "notneeded", rescue: node.snapshot().rescue };
+}
+ipcMain.handle("mcd:rebuildChain", (_e, host) => rebuildChain(host));
+// RESCUE NODE (node settings, on unless switched off): a node that stops because its chain does not load is rebuilt from the
+// MegaMMR node by itself, the data folder copied aside first, as the Node tab's button does. Once per such stop: a rebuild that
+// fails leaves the node off with its reason and the button (no retry loop; the next Start tries again).
+node.on("brokenExit", () => {
+  if (config.load().rescueAuto === false) return;
+  node.log("[app] the node's chain does not load and Rescue node is on: rebuilding it from " + config.load().megammrHost);
+  rebuildChain().catch((e) => node.log("[app] Rescue node could not rebuild the chain: " + ((e && e.message) || e)));
+});
 // Stop whatever node holds our port/data folder (an earlier launch's), then start. Same reclaim as every start.
 ipcMain.handle("mcd:nodeReclaim", () => stopping(async () => { await node.stop(); await node.start(); return node.snapshot(); }));
 ipcMain.handle("mcd:nodeStop", () => stopping(async () => { await node.stop(); return node.snapshot(); }));

@@ -64,7 +64,7 @@ test("main: every stop or restart handler asks the guard before the node is touc
     assert.ok(g > 0 && g < touch, n + ": the guard comes first (CHANGED on purpose, 0.18.257: through stopping(), which releases the hold if the operation fails)");
   }
   assert.ok(/\{ label: "Restart node", click: \(\) => \{ stopping\(\(\) => node\.restart\(\)\)\.catch\(\(\) => \{\}\); \} \}/.test(main), "the tray asks too");
-  assert.ok(/const reply = require\("\.\/stopguard"\)\.stopsNode\(ready\) \? await stopping\(\(\) => run\(ready\), quits\) : await run\(ready\);/.test(main), "a Terminal command that stops the node asks before it is sent");
+  assert.ok(/const reply = require\("\.\/stopguard"\)\.stopsNode\(ready\) \? await stopping\(\(\) => node\.runStopping\(ready\), quits\) : await run\(ready\);/.test(main), "a Terminal command that stops the node asks before it is sent (0.18.384: and holds the node through runStopping)");
   assert.equal(main.split("\n").filter(l => !/^\s*\/\//.test(l)).join("\n").match(/node\.(stop|restart)\(\)/g).length, 8, "no other stop: the six handlers, the tray, and the quit (before-quit stops the node as the app goes)");
   // run mcd:nodeRestart with the guard refusing and allowing: the patch is saved only once the guard let it go
   const src = main.slice(main.indexOf('ipcMain.handle("mcd:nodeRestart"'), main.indexOf("\n", main.indexOf('ipcMain.handle("mcd:nodeRestart"')));
@@ -197,7 +197,7 @@ test("stopping() releases only its own hold, with its stamp; a refused, busy or 
   await assert.rejects(make(5)(async () => { throw new Error("Wrong password"); })); assert.deepEqual(released, [5], "its own stamp");
   await make(true)(async () => ({ status: false })); assert.deepEqual(released, [5, 0], "no hold taken (the node was not running): stamp 0, which releases nothing");
   await assert.rejects(make(6)(async () => { throw new Error("socket hang up"); }, true)); assert.deepEqual(released, [5, 0], "quit: a cut connection keeps the hold");
-  assert.ok(/const quits = require\("\.\/cmdverb"\)\.parts\(ready\)\.some\(p => require\("\.\/cmdverb"\)\.is\(p, "quit"\)\);/.test(main) && main.includes("await stopping(() => run(ready), quits)"), "the Terminal's quit keeps it");
+  assert.ok(/const quits = require\("\.\/cmdverb"\)\.parts\(ready\)\.some\(p => require\("\.\/cmdverb"\)\.is\(p, "quit"\)\);/.test(main) && main.includes("await stopping(() => node.runStopping(ready), quits)"), "the Terminal's quit keeps it");
   // the real guard: another request's hold is never ended by a stale stamp
   const g = S.stopGuard({ running: () => true, gather: async () => ({ atomix: { ready: true, swaps: ["0x1"] }, pools: [] }), log: () => {}, ask: async () => true });
   const a = await g.pass(); g.release(a); const b = await g.pass(); g.release(a); assert.equal(await g.pass(), "busy", "a's stamp does not end b's hold"); g.release(b); assert.ok(Number.isInteger(await g.pass()));

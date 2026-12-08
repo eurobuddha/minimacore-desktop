@@ -1,7 +1,7 @@
 {
   "name": "minimacore-desktop",
   "productName": "minimaCore",
-  "version": "0.18.383",
+  "version": "0.18.384",
   "description": "Cross-platform (macOS/Windows/Linux) wrapper for the minimaCore node — runs the bundled minima.jar locally, with the native-styled self-custody wallet UI over the node's RPC.",
   "author": "eurobuddha",
   "license": "MIT",
@@ -44,7 +44,7 @@
     "test:test-node": "node --test scripts/test-node-test.cjs",
     "test:cmdgate": "node --test scripts/cmdgate-test.cjs",
     "test:inject": "node --test scripts/inject-test.cjs scripts/engine-inject.test.cjs",
-    "test:stopguard": "node --test scripts/stopguard-test.cjs"
+    "test:stopguard": "node --test scripts/stopguard-test.cjs scripts/rescue-test.cjs"
   },
   "devDependencies": {
     "electron": "^33.0.0",

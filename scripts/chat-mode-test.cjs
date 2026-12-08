@@ -27,7 +27,7 @@ test("the node reports the launched Keets setting until restart, then uses the n
   }
   node.proc = null;
   assert.equal(node.keetsEnabled(), true);
-  assert.match(manager, /this\.keetsAtStart = config\.load\(\)\.params\.keets === true && require\("\.\/keets-mode"\)\.enabledInArgs\(args\);[\s\S]*?\bspawn\(/);
+  assert.match(manager, /this\.keetsAtStart = config\.load\(\)\.params\.keets === true && require\("\.\/keets-mode"\)\.enabledInArgs\(args\);[\s\S]*?\bspawn(?:Fn)?\(/);
   assert.match(manager, /keetsEnabled: this\.keetsEnabled\(\)/);
 });
 
