@@ -41,7 +41,7 @@ test("M1: while an import or a resync runs, Stop, Restart, Start, the node kind,
   for (const n of ["mcd:nodeRestart", "mcd:nodeStop", "mcd:nodeReclaim", "mcd:setNodeKind", "mcd:chatApplyBackup"]) assert.ok(/await mayStop\(/.test(calls[n]) && !/guardStop/.test(calls[n]), n);
   assert.ok(/notBusy\(\); await node\.start\(\)/.test(calls["mcd:nodeStart"]), "Start");
   assert.ok(calls["mcd:cmd"].includes("if (restore.isResync(command)) { await mayStop();") && calls["mcd:cmd"].includes("if (stops) await mayStop();"), "the Terminal's resync, reset, quit and import");
-  assert.ok(/run: async \(c\) => \{ await guardStop\(\); return held\(\(\) => runResync\(c\)\); \}/.test(calls["mcd:restoreBackup"]), "the restore inside its own exclusive");
+  assert.ok(calls["mcd:restoreBackup"].includes("run: async (c) => { await guardStop(); return held(() => copyFirst((own) => runResync(c, own))); }"), "the restore inside its own exclusive (CHANGED on purpose, 0.20.65: the data folder copied aside first)");
   assert.ok(/mayStop: \(\) => guardStop\(\)/.test(decl.megafile), "the import inside its own exclusive");
   assert.ok(/label: lang\.t\("Restart node"\), click: \(\) => \{ mayStop\(\)/.test(read("main/main.js")), "the tray's Restart node");
 });

@@ -5538,7 +5538,6 @@
   "This command builds further commands from its values, and one of them holds white space, a colon, a quote or a backslash escape that would change those commands. Nothing was run.": "Эта команда строит из своих значений другие команды, а одно из значений содержит пробел, двоеточие, кавычку или escape-последовательность с обратной косой чертой, которые изменили бы эти команды. Ничего не было запущено.",
   "Each multisig public key, and the root key, must be 0x followed by 64 hexadecimal digits. Nothing was run.": "Каждый открытый ключ мультиподписи и корневой ключ должны быть 0x и 64 шестнадцатеричные цифры. Ничего не было запущено.",
   "The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.": "Узел восстановления должен быть в виде host:port (имя или IP-адрес, двоеточие, номер порта). Ничего не сохранено.",
-  "-rescuenode is set in Startup Params, not in the extra arguments.": "-rescuenode задаётся в параметрах запуска, а не в дополнительных аргументах.",
   "A file on another computer (a path that starts with \\\\ or //) is not used: the node would connect to it. Copy the file to this computer first. Nothing was run.": "Файл на другом компьютере (путь, начинающийся с \\\\ или //) не используется: узел подключился бы к нему. Сначала скопируйте файл на этот компьютер. Ничего не было запущено.",
   "This command holds characters outside plain ASCII and is too long for the node's command line (over 65,536 characters once encoded). Shorten it, or write those characters in plain ASCII. Nothing was sent.": "Эта команда содержит символы вне простого ASCII и слишком длинна для командной строки узла (более 65,536 символов после кодирования). Сократите её или запишите эти символы в простом ASCII. Ничего не отправлено.",
   "The data: of this command must be 0x hex holding a transaction whose id is plain letters, digits, \".\", \"-\" or \"_\": the node pastes that id into the commands it runs itself. Nothing was run.": "Значение data: этой команды должно быть шестнадцатеричным 0x с транзакцией, id которой состоит только из букв, цифр, \".\", \"-\" или \"_\": узел вставляет этот id в команды, которые выполняет сам. Ничего не было запущено.",
@@ -5673,7 +5672,6 @@
   "This command builds further commands from its values, and one of them holds white space, a colon, a quote or a backslash escape that would change those commands. Nothing was run.",
   "Each multisig public key, and the root key, must be 0x followed by 64 hexadecimal digits. Nothing was run.",
   "The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.",
-  "-rescuenode is set in Startup Params, not in the extra arguments.",
   "A file on another computer (a path that starts with \\\\ or //) is not used: the node would connect to it. Copy the file to this computer first. Nothing was run.",
   "This command holds characters outside plain ASCII and is too long for the node's command line (over 65,536 characters once encoded). Shorten it, or write those characters in plain ASCII. Nothing was sent.",
   "The data: of this command must be 0x hex holding a transaction whose id is plain letters, digits, \".\", \"-\" or \"_\": the node pastes that id into the commands it runs itself. Nothing was run.",
@@ -7868,4 +7866,46 @@
 }, { review: [
   "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.",
   "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again."
+] });
+
+// 0.20.65: -rescuenode and MDS are the app's alone (review R1): refused from a -conf file and from the start command
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "The config file given with -conf turns MiniDapps (MDS) on with {key}, and this app never runs MDS. Remove that line from the file.": "Файл конфигурации, заданный через -conf, включает MiniDapps (MDS) через {key}, а это приложение никогда не запускает MDS. Удалите эту строку из файла.",
+  "The node was not started: its start command holds -{name}, which only the app sets (-rescuenode for the one start that rebuilds the chain from the network; MiniDapps (MDS) never). Remove it from Startup Params.": "Узел не запущен: его команда запуска содержит -{name}, а это задаёт только приложение (-rescuenode только для единственного запуска, который восстанавливает цепочку из сети; MiniDapps (MDS) никогда). Удалите это в параметрах запуска."
+}, { review: [
+  "The config file given with -conf turns MiniDapps (MDS) on with {key}, and this app never runs MDS. Remove that line from the file.",
+  "The node was not started: its start command holds -{name}, which only the app sets (-rescuenode for the one start that rebuilds the chain from the network; MiniDapps (MDS) never). Remove it from Startup Params."
+] });
+
+// 0.20.65: vault resetkeys leaves the node held until it is restarted, and says so (review C9)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "The wallet's keys were reset (vault resetkeys), and the node has stopped working until it is restarted: nothing is sent to it until then. Restart the node: Restart node on the Node tab, or stop and start it.": "Ключи кошелька были сброшены (vault resetkeys), и узел перестал работать до перезапуска: до тех пор ему ничего не отправляется. Перезапустите узел: «Перезапустить узел» на вкладке «Узел», или остановите и запустите его.",
+  "Restart required": "Требуется перезапуск"
+}, { review: [
+  "The wallet's keys were reset (vault resetkeys), and the node has stopped working until it is restarted: nothing is sent to it until then. Restart the node: Restart node on the Node tab, or stop and start it.",
+  "Restart required"
+] });
+
+// 0.20.65: the data folder copied aside before a command that rewrites the chain or the wallet (main.js copyFirst)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "The node's data folder could not be copied aside first ({error}).": "Не удалось сначала скопировать папку данных узла в сторону ({error}).",
+  "There is not enough free disk space to copy the node's data folder aside first: the copy needs {need} (the folder and a margin), and {free} is free. Free some disk space, then try again.": "Недостаточно свободного места на диске, чтобы сначала скопировать папку данных узла в сторону: для копии нужно {need} (папка и запас), а свободно {free}. Освободите место на диске и попробуйте снова.",
+  "Nothing was run: {why}": "Ничего не было выполнено: {why}",
+  "The node's data folder was copied aside to {backup}, but the node did not start again, so nothing was run: {why}": "Папка данных узла скопирована в {backup}, но узел не запустился снова, поэтому ничего не было выполнено: {why}"
+}, { review: [
+  "The node's data folder could not be copied aside first ({error}).",
+  "There is not enough free disk space to copy the node's data folder aside first: the copy needs {need} (the folder and a margin), and {free} is free. Free some disk space, then try again.",
+  "Nothing was run: {why}",
+  "The node's data folder was copied aside to {backup}, but the node did not start again, so nothing was run: {why}"
+] });
+
+// 0.20.65: copyFirst holds the node throughout, its stop is never forced, and a rebuild record that cannot be cleared stops the start (review N2, N4, R4)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "The node is being stopped, copied aside and started again before a command that rewrites its chain or its wallet: nothing else is sent to it, starts it, stops it or rebuilds it until that command has been sent.": "Узел останавливается, копируется в сторону и запускается снова перед командой, которая переписывает его цепочку или кошелёк: пока эта команда не отправлена, ему ничего не отправляется и ничто другое не запускает, не останавливает и не перестраивает его.",
+  "The node was told to quit and has not stopped after {min} minutes (it may still be saving), so nothing was copied and nothing was run. It was not forced to stop: wait until it has stopped by itself (the Node tab), then try again.": "Узлу было сказано завершиться, но он не остановился через {min} мин. (возможно, он ещё сохраняет данные), поэтому ничего не скопировано и ничего не выполнено. Его не останавливали принудительно: дождитесь, пока он остановится сам (вкладка «Узел»), и попробуйте снова.",
+  "The record of the last rebuild from the network could not be cleared from the app's settings ({error}), so the node was not started: started now, it would rebuild its chain from {host} again. Free some disk space, or make the app's settings folder writable, then start the node.": "Запись о последнем восстановлении цепочки из сети не удалось удалить из настроек приложения ({error}), поэтому узел не запущен: если запустить его сейчас, он снова перестроит свою цепочку с {host}. Освободите место на диске или сделайте папку настроек приложения доступной для записи, затем запустите узел."
+}, { review: [
+  "The node is being stopped, copied aside and started again before a command that rewrites its chain or its wallet: nothing else is sent to it, starts it, stops it or rebuilds it until that command has been sent.",
+  "The node was told to quit and has not stopped after {min} minutes (it may still be saving), so nothing was copied and nothing was run. It was not forced to stop: wait until it has stopped by itself (the Node tab), then try again.",
+  "The record of the last rebuild from the network could not be cleared from the app's settings ({error}), so the node was not started: started now, it would rebuild its chain from {host} again. Free some disk space, or make the app's settings folder writable, then start the node."
 ] });

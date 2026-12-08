@@ -394,7 +394,7 @@ test("M2: a Resync node that ended well clears the marker and releases the engin
   cfg.megammrImport = { stage: "importing" }; nd.walletCheck = { held: true }; await mf.resynced(); assert.deepEqual(did.slice(-1), ["marker null"], "cleared, not released under a restore");
   cfg.megammrImport = { stage: "catchup" }; nd.walletCheck = null; nd.replacingWallet = true; await mf.keep(); assert.deepEqual(did.slice(-1), ["marker null"]);
   const main = fs.readFileSync(path.join(ROOT, "main", "main.js"), "utf8");
-  assert.ok(main.includes("const r = await node.runResync(c); if (r && r.status === true && restore.isResync(c)) await megafile.resynced(); return r; };"), "every Resync node, from any screen or the Terminal");
+  assert.ok(main.includes("const r = await node.runResync(c, own); if (r && r.status === true && restore.isResync(c)) await megafile.resynced(); return r; };"), "every Resync node, from any screen or the Terminal (CHANGED on purpose, 0.20.65: with copyFirst's hold, review N2)");
   assert.ok(/node\.onEnginesRelease = \(\) => \{ if \(freeze\.isFrozen\("dexicon"\) \|\| megafile\.holdsEngines\(\) \|\| \(node\.walletCheck && node\.walletCheck\.held\)\) return;/.test(main), "no release of the engines while the marker is set, whoever asks");
   const boot = main.slice(main.indexOf("app.whenReady().then(() => {"));
   const at = boot.indexOf('if (require("./megammrfile").holds(c.megammrImport)) {');

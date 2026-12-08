@@ -183,7 +183,7 @@ function create(d) {
   /** true / false, or null: the status could not be read, and nothing is decided on an unknown. */
   const keeps = async () => { const st = await Promise.resolve().then(d.status).catch(() => null); return st && st.status === true && st.response ? !!st.response.megammr : null; };
   async function nodeUp(ms) { for (const end = Date.now() + ms; Date.now() < end; await d.sleep(1000)) { if (node.state === "running") return true; if (node.state === "error") return false; } return false; }
-  const brief = (e) => String((e && (e.error || e.message)) || e || "no answer").replace(/\s+/g, " ").trim().slice(0, 300);
+  const brief = (e) => require("./cuttext").cutAtWord(String((e && (e.error || e.message)) || e || "no answer").replace(/[\r\n\t]+/g, " ").trim(), 300);   // never through an identifier or a path; spaces inside a path kept (0.20.65, review N7)
   // Only the one setting: config.save merges params (main/config.js), so nothing else the user saved meanwhile is written over.
   const setMegammr = (v) => d.config.save({ params: { megammr: v } });
 
@@ -249,7 +249,7 @@ function create(d) {
           .then(r => { if (r && r.status === true) target = d.imports.confirm("megammr", shown); return r; })
           .catch(e => ({ status: false, error: brief(e) })).finally(() => wc.stop());
         if (!chk || chk.status !== true || !target) {
-          const why = brief(chk && chk.error).split(" @ ")[0];   // "INVALID Coin proof! @ {the coin's JSON}": the reason, not the coin
+          const why = brief(chk && chk.error).replace(/ @ [{[][\s\S]*$/, "");   // "INVALID Coin proof! @ {the coin's JSON}": the reason, not the coin; a path holding " @ " is kept whole (review N7)
           d.log("[app] MegaMMR file import: the file was refused (" + why + "); nothing imported" + (turnedOn ? ", MegaMMR set back as it was and the node restarted" : ""));
           if (turnedOn) setMegammr(was);
           if (turnedOn || (chk && chk.unanswered) || node.state !== "running") await node.restart();

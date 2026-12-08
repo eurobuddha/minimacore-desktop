@@ -647,7 +647,7 @@ test("a stop the guard let go that failed with the node still running ends the h
   const mayStop = async (ack, action) => { if (!await stopGuard.pass(ack, action)) throw new Error("The node keeps running: nothing was stopped."); };
   const at = main.indexOf("async function held(op"); assert.ok(at > 0, "main has held()");
   const held = new Function("stopGuard", "node", main.slice(at, main.indexOf("\n}\n", at) + 2) + "\nreturn held;")(stopGuard, node);
-  new Function("ipcMain", "cmdverb", "restore", "requireRunning", "seedgate", "secretGate", "walletWork", "runResync", "rpc", "node", "config", "pinMinimaSend", "mayStop", "held", h)(
+  new Function("ipcMain", "cmdverb", "restore", "requireRunning", "seedgate", "secretGate", "walletWork", "runResync", "rpc", "node", "config", "pinMinimaSend", "mayStop", "held", "copyFirst = (command) => command()", h)(
     { handle: (n, f) => { hs[n] = f; } }, V, R, () => {}, G, { take: () => true }, async () => [], async () => ({}), { rpcCall: async () => reply },
     node, { rpcSecret: () => "" }, async (run, c) => c, mayStop, held);
   const cmd = "archive action:import file:/Users/me/a.raw";   // ends by stopping the node: asked first
@@ -705,7 +705,7 @@ test("keyuses: one signature at most 262143; a figure given to every key at most
   const main = SRC("main/main.js"), h = main.slice(main.indexOf('ipcMain.handle("mcd:cmd", async'), main.indexOf("// Clipboard writes"));
   for (const [mode, tipReply] of [["classic", null], ["block", { status: true, response: { block: "2400000" } }], ["block", null]]) {
     const hs = {}, sent = [];
-    new Function("ipcMain", "cmdverb", "restore", "requireRunning", "seedgate", "secretGate", "walletWork", "runResync", "rpc", "node", "config", "pinMinimaSend", "mayStop", "held", h)(
+    new Function("ipcMain", "cmdverb", "restore", "requireRunning", "seedgate", "secretGate", "walletWork", "runResync", "rpc", "node", "config", "pinMinimaSend", "mayStop", "held", "copyFirst = (command) => command()", h)(
       { handle: (n, f) => { hs[n] = f; } }, V, R, () => {}, G, { take: () => true }, async () => [], async (c) => { sent.push(c); return { status: true }; },
       { rpcCall: async (p, s, c) => { if (c === "block") { if (tipReply) return tipReply; throw new Error("timed out"); } sent.push(c); return { status: true }; } },
       { rpcPort: () => 0 }, { rpcSecret: () => "", load: () => ({ keyMode: mode }) }, async (run, c) => c, async () => {}, (op) => op());
@@ -728,7 +728,7 @@ test("a quit or import whose connection is cut keeps the stop guard's hold; the 
   const mayStop = async (ack, action) => { if (!await stopGuard.pass(ack, action)) throw new Error("The node keeps running: nothing was stopped."); };
   const at = main.indexOf("async function held(op"); assert.ok(at > 0);
   const held = new Function("stopGuard", "node", main.slice(at, main.indexOf("\n}\n", at) + 2) + "\nreturn held;")(stopGuard, node);
-  new Function("ipcMain", "cmdverb", "restore", "requireRunning", "seedgate", "secretGate", "walletWork", "runResync", "rpc", "node", "config", "pinMinimaSend", "mayStop", "held", h)(
+  new Function("ipcMain", "cmdverb", "restore", "requireRunning", "seedgate", "secretGate", "walletWork", "runResync", "rpc", "node", "config", "pinMinimaSend", "mayStop", "held", "copyFirst = (command) => command()", h)(
     { handle: (n, f) => { hs[n] = f; } }, V, R, () => {}, G, { take: () => true }, async () => [], async () => ({}), { rpcCall: async () => answer() },
     node, { rpcSecret: () => "" }, async (run, c) => c, mayStop, held);
   await assert.rejects(hs["mcd:cmd"](null, "quit"), /socket hang up/); assert.equal(asked, 1);

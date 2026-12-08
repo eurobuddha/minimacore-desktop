@@ -73,7 +73,7 @@ function markBlockFolder(dir) {
 function startFlags(mode) { return mode === "block" ? ["-blockaskeyuses", "true", "-lowram", "true"] : []; }
 
 const KEY_FLAGS = PARAMS.KEY_MODE_FLAGS;
-const APP_OWNED = PARAMS.MANAGED.concat(["conf"], PARAMS.KEETS_OWNED);   // set by the app (conf: by its own parameter only), never by hand; 0.19.442: nor the Keets setting's flags from a -conf file
+const APP_OWNED = PARAMS.MANAGED.concat(["conf"], PARAMS.KEETS_OWNED);   // set by the app (conf: by its own parameter only), never by hand; 0.19.442: nor the Keets setting's flags from a -conf file; 0.20.65: nor -rescuenode (MANAGED)
 /** "-Name", "--name", "-name=x" → "name"; anything that does not start with a dash → "". */
 const flagName = (tok) => (String(tok).charAt(0) === "-" ? String(tok).replace(/^-+/, "").split("=")[0].toLowerCase() : "");
 
@@ -112,9 +112,12 @@ function confProblem(file) {
   catch (e) { return "The config file given with -conf could not be read, so it could not be checked: " + file + ". The node was not started."; }
   if (/blockaskeyuses|lowram/i.test(text))
     return "The config file given with -conf sets -blockaskeyuses or -lowram. The wallet's key mode sets them, so they cannot be passed by hand. Remove them from that file.";
-  for (const line of text.split(/\r?\n/)) {
+  // every line end the node reads (java.nio Files.lines: \n, \r and \r\n, review N1): a line after a bare \r is a line of its own
+  for (const line of text.split(/\r\n|\r|\n/)) {
     const key = line.split("=")[0].trim().replace(/^-+/, "").toLowerCase();
     if (APP_OWNED.includes(key)) return "The config file given with -conf sets " + key + ", which the app sets itself. Remove that line from the file.";
+    // 0.20.65 (review R1): MDS is never on here (0.19.291), from a -conf file neither: a MiniDapp's command would run past the app's hold
+    if (/^mds/.test(key)) return "The config file given with -conf turns MiniDapps (MDS) on with " + key + ", and this app never runs MDS. Remove that line from the file.";
   }
   return "";
 }
@@ -126,8 +129,9 @@ function confProblem(file) {
  * must be exactly the ones the recorded mode needs, every -data / -basefolder must be this install's own
  * folder, and every -conf file is read and checked.
  */
-function argvProblem(argv, mode, dataDir) {
+function argvProblem(argv, mode, dataDir, rescueHost) {
   const toks = nodeTokens(argv), found = [];
+  let rescues = 0;
   for (let i = 0; i < toks.length; i++) {
     const name = flagName(toks[i]);
     if (KEY_FLAGS.includes(name)) found.push(toks[i] + " " + (i + 1 < toks.length ? toks[i + 1] : ""));
@@ -137,6 +141,11 @@ function argvProblem(argv, mode, dataDir) {
       if (toks[i] !== "-Dparlons.node.data=" + dataDir) return "The node was not started: it would be pointed at a folder other than this install's data folder.";
     } else if (name === "dparlons.node.conf") return "The node was not started: a config file was given outside the app's own -conf parameter.";
     else if (name === "conf") { const why = confProblem(toks[i + 1] == null ? "" : toks[i + 1]); if (why) return why; }
+    // 0.20.65 (review R1): -rescuenode only as the app's own, once, for the start that rebuilds the chain; MDS never
+    else if (name === "rescuenode" || /^mds/.test(name)) {
+      if (name !== "rescuenode" || !rescueHost || toks[i] !== "-rescuenode" || toks[i + 1] !== rescueHost || ++rescues > 1)
+        return "The node was not started: its start command holds -" + name + ", which only the app sets (-rescuenode for the one start that rebuilds the chain from the network; MiniDapps (MDS) never). Remove it from Startup Params.";
+    }
   }
   const want = mode === "block" ? ["-blockaskeyuses true", "-lowram true"] : [];
   if (found.join("\n") !== want.join("\n"))

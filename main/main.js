@@ -236,7 +236,7 @@ let setupMayBegin = false;
 // Once a wallet-replacing megammrsync (phrase: or file:) has been sent in this launch, the first-run seed step is closed for
 // good (0.19.201): flipping walletMode from restore back to new would otherwise show the RESTORED wallet's seed, ungated.
 // A Resync node that ended well also ends what an unfinished MegaMMR file import owed (main/megammrfile.js resynced: its marker, the held engines).
-const runResync = async (c) => { if (restore.replacesWalletFromPhrase(c) || restore.loadsBackupFile(c)) firstRunOpen = false; const r = await node.runResync(c); if (r && r.status === true && restore.isResync(c)) await megafile.resynced(); return r; };
+const runResync = async (c, own) => { if (restore.replacesWalletFromPhrase(c) || restore.loadsBackupFile(c)) firstRunOpen = false; const r = await node.runResync(c, own); if (r && r.status === true && restore.isResync(c)) await megafile.resynced(); return r; };
 // Decided from facts of THIS launch (0.19.220), not from config the window can write: the node first started on a data
 // folder with no node data (node.freshAtFirstStart), no wallet-replacing command has been sent since, and the wallet step
 // has not been finished (walletDone set true in this launch only closes it; setting it back opens nothing).
@@ -262,11 +262,12 @@ ipcMain.handle("mcd:cmd", async (_e, command) => {
   await seedgate.checkCommand(command, { take: secretGate.take, running: requireRunning, walletWork, keyMode: () => config.load().keyMode,
     tip: async () => { const r = await rpc.rpcCall(node.rpcPort(), config.rpcSecret(), "block"); return parseInt(r && r.response && (r.response.block != null ? r.response.block : r.response), 10); } });
   // megammrsync ends by shutting the node down: run it with that expected, then start the node again (guarded).
-  if (restore.isResync(command)) { await mayStop(); return seedgate.scrubReply(await held(() => runResync(command)), command); }   // secret parameters never echoed back (0.19.282)   // it ends by stopping the node: main's own question when anything is in flight (0.19.268)
+  if (restore.isResync(command)) { await mayStop(); return seedgate.scrubReply(await held(() => copyFirst((own) => runResync(command, own))), command); }   // the data folder copied aside first, under one hold (copyFirst, 0.20.65)   // secret parameters never echoed back (0.19.282)   // it ends by stopping the node: main's own question when anything is in flight (0.19.268)
   // quit, an archive / mysql / reset resync or import, megammr import: the node stops at the end (0.19.283): the same guard as every other stop
   const stops = restore.stopsNode(command); if (stops) await mayStop();
+  const quits = cmdverb.parts(command).some((p) => cmdverb.is(p, "quit"));   // all but quit rewrite the chain or the wallet: the data folder copied aside first, under one hold (copyFirst, 0.20.65)
   // ...and nothing else reaches the node from that command until it has stopped or started again (node-manager runStopping, 0.20.64)
-  const run = (c) => (stops ? (f) => held(f, true) : (f) => f())(() => stops ? node.runStopping(c) : rpc.rpcCall(node.rpcPort(), config.rpcSecret(), c));   // a stop the node refused ends its hold (0.19.319); no answer does not (0.19.326)
+  const run = (c) => (stops ? (f) => held(f, true) : (f) => f())(() => !stops ? rpc.rpcCall(node.rpcPort(), config.rpcSecret(), c) : quits ? node.runStopping(c) : copyFirst((own) => node.runStopping(c, own)));   // a stop the node refused ends its hold (0.19.319); no answer does not (0.19.326)
   // Shared-node fund-safety: a MINIMA `send` (wallet Send/Split) must not auto-select anyone-can-spend beacon dust
   // (PandaPools etc.) as its input → KeyRow.getPrivateKey() null. Pin it to a signable coin. Non-send cmds pass through.
   const pinned = await pinMinimaSend(run, command, { minCoinage: 3 });   // it reads the verb as the node does (main/cmdverb.js) and passes anything that is not a MINIMA send unchanged; never a coin too young to spend
@@ -388,7 +389,7 @@ const megafile = require("./megammrfile").create({ node, config, status: () => r
 // Restore from a backup FILE (main/restore.js): the backup's key mode must be this install's recorded one.
 ipcMain.handle("mcd:restoreBackup", (_e, o) => megafile.exclusive("restore", async () => {
   const r = await restore.restoreBackup(o, { keyMode: config.load().keyMode, supported: node.blockKeysSupported(), picked: (shown) => imports.confirm("backup", shown),
-    running: node.state === "running", run: async (c) => { await guardStop(); return held(() => runResync(c)); }, work: walletWork });   // the stop guard right before the node gets it (0.19.294)
+    running: node.state === "running", run: async (c) => { await guardStop(); return held(() => copyFirst((own) => runResync(c, own))); }, work: walletWork });   // copied aside first, under one hold (copyFirst, 0.20.65)   // the stop guard right before the node gets it (0.19.294)
   if (r && r.status === true) imports.forget("backup");   // restored: a later restore chooses its file again (a refused one, a wrong password, keeps it for the retry)
   return r;
 }));
@@ -442,25 +443,29 @@ ipcMain.handle("mcd:pickFolder", async () => {
 ipcMain.handle("mcd:nodeStatus", () => node.snapshot());
 ipcMain.handle("mcd:nodeStart", async () => { notBusy(); await node.start(); return node.snapshot(); });
 // REBUILD THE CHAIN FROM THE NETWORK (0.20.64): Resync node, and the Node tab's one button for a broken cascade or MegaMMR, whether the
-// node runs or not. Running: the ordinary megammrsync (the stop guard, then node-manager runResync). Off, crashed or refusing to boot:
-// node-manager rescueChain (the data folder copied aside, -rescuenode for one start, cleared after). A node that came up with nothing to
-// rebuild is then resynced as asked. → { how: "resync" | "rescue", ok, reply?, rescue? }
-/** Rebuild the chain from the MegaMMR node `host` (config megammrHost by default): Resync node on a running node, the node's own
- *  boot rescue (node.rescueChain) on one that is off. The Node tab's button, Resync node with the node off, and Rescue node (below). */
+// node runs or not, and Rescue node. Every way in copies the data folder aside first (0.20.65, review R3): a running node is stopped
+// (the stop guard first), then node-manager rescueChain (the copy, -rescuenode for one start). A node that came up with nothing to
+// rebuild is then resynced as asked: the copy was made moments before. → { how: "resync" | "rescue", ok, reply?, rescue? }
+/** Rebuild the chain from the MegaMMR node `host` (config megammrHost by default): the node's own boot rescue (node.rescueChain), on a
+ *  node stopped for it when it runs. The Node tab's button, Resync node, and Rescue node (below). */
 async function rebuildChain(host) {
   host = String(host == null || host === "" ? config.load().megammrHost : host).trim();
   if (!/^[\w.-]+:\d+$/.test(host)) throw new Error("MegaMMR host must be host:port.");
-  const resync = async () => {
+  let r;
+  if (node.state === "running") {
+    // the hold first, then the stop, then the rebuild under that hold, as copyFirst (0.20.65, review N2, R6); the stop is never forced (N4)
+    await mayStop();
+    let own = null;
+    try { await held(async () => { own = await node.beginCopy(); await stopForCopy(); }); r = await node.rescueChain(host, own); }
+    finally { node.endCopy(own); }
+  } else { notBusy(); r = await node.rescueChain(host); }
+  if (r.result === "notneeded" && node.state === "running") {
     const c = "megammrsync action:resync host:" + host;
     await mayStop();
     const reply = await held(() => runResync(c));
     if (reply && reply.status === true) config.save({ megammrHost: host });
-    return { how: "resync", ok: !!(reply && reply.status === true), reply: seedgate.scrubReply(reply, c) };
-  };
-  if (node.state === "running") return resync();
-  notBusy();
-  const r = await node.rescueChain(host);
-  if (r.result === "notneeded" && node.state === "running") return resync();
+    return { how: "resync", ok: !!(reply && reply.status === true), reply: seedgate.scrubReply(reply, c), rescue: node.snapshot().rescue };
+  }
   if (r.result === "complete") { config.save({ megammrHost: host }); await megafile.resynced(); }
   return { how: "rescue", ok: r.result === "complete", rescue: node.snapshot().rescue };
 }
@@ -494,13 +499,44 @@ const stopGuard = inflight.stopGuard({ running: () => node.state === "running", 
     const r = await dialog.showMessageBox(win && !win.isDestroyed() ? win : undefined, { type: "warning", buttons: [lang.t("Stop the node anyway"), lang.t("Keep it running")], defaultId: 1, cancelId: 1, noLink: true, title: flavor.windowTitle, message: w.title, detail: w.message });
     return r.response === 0;
   } });
+/**
+ * Before a command that rewrites the chain or the wallet (a resync with a seed, a file or keys, a restore, an archive / mysql / reset
+ * resync or import, megammr import, vault resetkeys), from any route (the Terminal, Resync with a seed, Restore from file, the first
+ * run's restore): the node is stopped, its data folder copied aside whole (node.copyBeforeResync: links checked, the room checked,
+ * renamed only once complete) and the node started again (0.20.65, as minimaCore Desktop 0.18.385, review C3). Not copied, or not
+ * running again: nothing is run, and the reason is said. The caller has asked the stop guard (mayStop) and runs it under held().
+ */
+// 0.20.65 (review N2, N4, N9): ONE hold from before the stop until `command(hold)` has taken it over (node.beginCopy / adoptHold), so nothing
+// starts, stops, rebuilds or reaches the node in between; the stop is `quit` waited for, never a signal (a node that does not stop runs
+// nothing); every start in it is the process that was stopped, exactly (node.lastSpawn), never settings saved since. Every refusal is
+// notSent: nothing reached the node (held() then ends the stop guard's hold).
+const notSentErr = (m) => Object.assign(new Error(m), { notSent: true });
+/** The stop before a copy (copyFirst, and rebuildChain's of a running node): `quit` and a wait, never a signal; still there, nothing more. */
+async function stopForCopy() {
+  await node.stop({ noSignal: true });
+  if (node.proc) throw notSentErr(node.COPY_NOT_STOPPED.replace("{min}", String(Math.round(node.stopTimes.ceilingMs / 60000))));
+}
+async function copyFirst(command) {
+  const own = await node.beginCopy(), as = node.lastSpawn;
+  try {
+    await stopForCopy();
+    let backup;
+    try { backup = await node.copyBeforeResync(); }
+    catch (e) { await node.start({ owner: own, argv: as }).catch(() => {}); throw notSentErr(node.COPY_NOTHING_RUN.replace("{why}", (e && e.message) || String(e))); }
+    await node.start({ owner: own, argv: as });
+    const up = await node.until(() => node.state === "running" || (!node.proc && !node.starting), 30 * 60_000);
+    if (!up || node.state !== "running") throw notSentErr(node.COPY_NOT_UP.replace("{backup}", backup).replace("{why}", node.lastError || "it has not come up yet"));
+  } catch (e) { node.endCopy(own); throw e; }
+  // the command takes the hold over (runStopping / performResync adoptHold); one that ends before it does lets it go here
+  try { return await command(own); } finally { node.endCopy(own); }
+}
 async function mayStop(ack, action) { notBusy(); return guardStop(ack, action); }
 async function guardStop(ack, action) { if (!await stopGuard.pass(ack, action)) throw Object.assign(new Error("The node keeps running: nothing was stopped."), { declined: true }); }
 // While a MegaMMR file import, a restore, a MegaMMR switch or a resync runs, nothing else stops, restarts or resets the node, nor
 // changes how it starts: Stop, Restart, Start, the node kind, Startup Params, Resync, Rebuild, the Terminal's stopping commands and the
 // Web Wallet's MegaMMR switch all come through mayStop (or saveConfigPatch / nodeStart), refused with the plain reason. A restart in the
 // middle of an import cuts it after the node reset its chain; a start without -megammr deletes the MegaMMR it is writing.
-const nodeBusy = () => megafile.busy() || !!node.resyncing || !!node.rescueRun;
+const nodeBusy = () => megafile.busy() || !!node.resyncing || !!node.rescueRun || !!node.copyOwner;   // copyOwner: copyFirst owns the node (0.20.65, review N2)
 // The other apps' background loops (Mail, miniMall, Vestr, Future Cash Next) while a MegaMMR file import (or a restore, a
 // MegaMMR switch) runs: the node's chain and balance are being replaced. Not for the life of a marker: only the trading engines wait for that. Stopped when the import holds the engines; their start sites refuse meanwhile
 // and start them again at the first node status after (main/freeze.js paused, the Future Cash Next site below).
@@ -524,7 +560,7 @@ node.on("status", (s) => stopGuard.seen(s && s.state));   // a stop that happene
 async function held(op, answerOnly) {
   const mine = stopGuard.holding();   // the hold this yes opened (0.19.322): ended only by its own failure, never another request's
   try { const r = await op(); if (r && r.status === false && node.state === "running") stopGuard.release(mine); return r; }
-  catch (e) { if (!answerOnly && node.state === "running") stopGuard.release(mine); throw e; }
+  catch (e) { if ((!answerOnly || (e && e.notSent)) && node.state === "running") stopGuard.release(mine); throw e; }   // notSent: nothing reached the node (0.20.65)
 }
 // The Apps tab's Freeze (main/freeze.js): what each app's background work is, and the list kept in the config.
 const whenRunning = (fn) => () => { if (node.state === "running") return fn(); };   // the start's own promise goes back: main/freeze.js runs one start at a time and remembers a failed one

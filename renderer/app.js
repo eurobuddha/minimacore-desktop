@@ -733,15 +733,15 @@ function renderBackup() {
     if (!await showConfirm(title, warning, okLabel, built.resetsWallet)) return;
     const btn = $(btnId), st = $("bkStatus"); btn.disabled = true; btn.textContent = label + "…"; st.textContent = "";
     try {
-      // Resync node with the node off, crashed or refusing to boot: rebuilt without its commands (main.js mcd:rebuildChain)
-      if (built.hostOnly && !running) {
+      // Resync node, the node on or off: the data folder copied aside first, then rebuilt (main.js mcd:rebuildChain, 0.20.65)
+      if (built.hostOnly) {
         const r = await api.rebuildChain(built.host);
         if (!r || !r.ok) throw new Error(rebuildFailure(r));
         CFG = await api.getConfig().catch(() => CFG);
         st.textContent = r.how === "rescue" ? t("Chain rebuilt from {host}. The node is running.", { host: built.host }) : t("Resync complete");
         btn.disabled = false; btn.textContent = btn.dataset.label; return;
       }
-      if (!built.hostOnly) await ensureNodeUp();   // a node that is off is started first
+      await ensureNodeUp();   // a node that is off is started first
       const attempt = async () => { if (built.exec) { const j = await built.exec(); if (!j || j.status !== true) throw new Error((j && j.error) || "the node refused the restore"); } else await cmd(built.cmd); };
       try { await attempt(); } catch (e) { if (!await offerWithoutDexicon(e, !!built.importing)) throw e; await attempt(); }
       CFG = await api.saveConfig({ megammrHost: built.host });
@@ -749,10 +749,6 @@ function renderBackup() {
       // The node shut itself down at the end and the main process started it again, through every start check.
       const after = await api.nodeStatus();
       if (after.state === "error") { st.textContent = t("{label} finished, but the node was not started again. {lastError}", { label: label, lastError: MainSaid.say(after.lastError || "") }); btn.disabled = false; btn.textContent = btn.dataset.label; return; }
-      if (built.hostOnly) {
-        if (BK_PAGE === "resync") paintHostProgress(after);
-        return;
-      }
       toast(t("{label} complete ✓ The node is restarting.", { label: label }), "ok"); bkOpen("");
     } catch (e) { st.textContent = t("{label} not completed. {e}", { label: label, e: ipcError(e) }); btn.disabled = false; btn.textContent = btn.dataset.label; }
   };
@@ -772,8 +768,7 @@ function renderBackup() {
       `<button class="btn btn--primary ps-btn ps-btn--main ps-btn--go" id="bkGo" data-label="${th("Resync")}">${th("Resync")}</button><div class="bk-status" id="bkStatus" role="status"></div>` + recoveryLogPane();
     paintHostProgress(LAST_STATUS);
     $("bkGo").onclick = () => { const h = $("bkHost").value.trim(); run("bkGo", t("Resync"), {...built({ host: h }), hostOnly:true}, t("Resync this node?"),
-      running ? t("Minima will rebuild its chain data from {h}.\n\n• Your wallet and seed phrase are not touched.\n• Any transaction still waiting to be mined is dropped.\n\nThis can take a while on a slow connection.", { h: h })
-        : t(REBUILD_NOTE, { host: h }), t("Resync")); };   // the node off: rebuilt without it (main.js mcd:rebuildChain), its data folder copied aside first
+      t(REBUILD_NOTE, { host: h }), t("Resync")); };   // rebuilt through main.js mcd:rebuildChain, its data folder copied aside first (0.20.65)
     return;
   }
 
@@ -3768,6 +3763,7 @@ function renderNode(s) {
     ${row(t("Network"), esc(CFG.network))}
     ${row(t("RPC port"), esc(s.rpcPort || CFG.basePort + 4))}
     ${s.lastError ? `<div class="home-row"><span class="home-row__k">${th("Error")}</span><span class="home-row__v" style="color:var(--red)">${esc(MainSaid.say(s.lastError))}</span></div>` : ""}
+    ${s.restartRequired ? `<div class="home-row"><span class="home-row__k">${th("Restart required")}</span><span class="home-row__v" role="status" style="color:var(--red)">${esc(MainSaid.say(s.restartRequired))}</span></div>` : ""}
     ${s.rescue && s.rescue.result !== "notneeded" ? `<div class="home-row"><span class="home-row__k">${th("Rebuild chain from the network")}</span><span class="home-row__v" role="status"${s.rescue.result === "failed" ? ' style="color:var(--red)"' : ""}>${esc(rescueWords(s.rescue))}</span></div>` : ""}
     ${s.rescue && s.rescue.backup ? `<div class="home-row"><span class="home-row__k">${th("Copy of the data folder before the rebuild")}</span><span class="home-row__v bk-mono" style="overflow-wrap:anywhere">${esc(s.rescue.backup)}</span></div><button class="btn btn--outline" data-copy="${esc(s.rescue.backup)}">${th("Copy full path")}</button>` : ""}
     ${s.megammrBroken && s.state !== "error" ? `<div class="home-row"><span class="home-row__k">${th("This node's MegaMMR does not fit its chain")}</span><span class="home-row__v" style="color:var(--red);white-space:pre-wrap">${th(MEGAMMR_BROKEN_NOTE)}</span></div>` : ""}

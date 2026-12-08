@@ -171,6 +171,9 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     ["KM_CONF_UNREADABLE", I18N.N_("The config file given with -conf could not be read, so it could not be checked: {file}. The node was not started.")],
     ["KM_CONF_KEYFLAGS", I18N.N_("The config file given with -conf sets -blockaskeyuses or -lowram. The wallet's key mode sets them, so they cannot be passed by hand. Remove them from that file.")],
     ["KM_CONF_OWNED", I18N.N_("The config file given with -conf sets {key}, which the app sets itself. Remove that line from the file.")],
+    ["KM_CONF_MDS", I18N.N_("The config file given with -conf turns MiniDapps (MDS) on with {key}, and this app never runs MDS. Remove that line from the file.")],   // 0.20.65 (review R1)
+    ["KM_ARGV_APP_ONLY", I18N.N_("The node was not started: its start command holds -{name}, which only the app sets (-rescuenode for the one start that rebuilds the chain from the network; MiniDapps (MDS) never). Remove it from Startup Params.")],   // 0.20.65 (review R1)
+    ["NODE_RESCUE_HOST", I18N.N_("The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.")],   // 0.20.65: node-manager rescueChain (no longer a saved parameter)
     ["KM_ARGV_FOLDER", I18N.N_("The node was not started: -{name} would point it at a folder other than this install's data folder. Remove it from the extra arguments in Startup Params.")],
     ["KM_ARGV_PARLONS_DATA", I18N.N_("The node was not started: it would be pointed at a folder other than this install's data folder.")],
     ["KM_ARGV_PARLONS_CONF", I18N.N_("The node was not started: a config file was given outside the app's own -conf parameter.")],
@@ -187,8 +190,6 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     ["KM_RECORD_UNSUPPORTED", I18N.N_("The node in this version of the app cannot run a block key wallet.")],
     ["KM_KIND_UNSUPPORTED", I18N.N_("This wallet uses block key uses, and that node cannot run it.")],
     ["KM_CFG_ARG", I18N.N_("{arg} cannot be set in the extra arguments. The wallet's key mode sets it.")],
-    ["KM_CFG_RESCUE", I18N.N_("The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.")],
-    ["KM_CFG_RESCUE_EXTRA", I18N.N_("-rescuenode is set in Startup Params, not in the extra arguments.")],
     ["KM_CFG_MDS", I18N.N_("{arg} cannot be set in the extra arguments: this app never turns MiniDapps (MDS) on.")],
     ["KM_CFG_OWNED", I18N.N_("{arg} cannot be set in the extra arguments. The app sets it itself.")],
     ["KM_CFG_UNKNOWN", I18N.N_("Unknown key mode.")],
@@ -221,6 +222,16 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     ["NODE_RESCUE_NO_RESTART", I18N.N_("The chain was rebuilt, but the node did not start again: {why}"), { nest: { why: { sub: ["NODE_EXITED", "NODE_CASCADE_BROKEN", "NODE_MEGAMMR_BROKEN", "NODE_HINT_PORT", "NODE_HINT_DB", "NODE_JAVA", "NODE_PORT_IN_USE", "NODE_OLD_STUCK"], value: true } } }],
     ["NODE_RESCUE_SLOW", I18N.N_("The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.")],
     ["NODE_RESCUE_COPY_FAILED", I18N.N_("The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.")],
+    // the data folder copied aside before a command that rewrites the chain or the wallet (main.js copyFirst, 0.20.65)
+    ["NODE_RESYNC_COPY_FAILED", I18N.N_("The node's data folder could not be copied aside first ({error})."), { top: false }],
+    ["NODE_RESYNC_NO_SPACE", I18N.N_("There is not enough free disk space to copy the node's data folder aside first: the copy needs {need} (the folder and a margin), and {free} is free. Free some disk space, then try again."), { top: false }],
+    ["NODE_COPY_NOTHING_RUN", I18N.N_("Nothing was run: {why}"), { nest: { why: { sub: ["NODE_RESYNC_COPY_FAILED", "NODE_RESYNC_NO_SPACE", "NODE_RESCUE_BUSY"] } } }],
+    ["NODE_COPY_NOT_UP", I18N.N_("The node's data folder was copied aside to {backup}, but the node did not start again, so nothing was run: {why}"), { nest: { why: { sub: ["NODE_EXITED", "NODE_CASCADE_BROKEN", "NODE_MEGAMMR_BROKEN", "NODE_HINT_PORT", "NODE_HINT_DB", "NODE_JAVA", "NODE_PORT_IN_USE", "NODE_OLD_STUCK"], value: true } } }],
+    // copyFirst's one hold, its stop never forced, and a rebuild's record that could not be cleared (main/node-manager.js, 0.20.65, review N2, N4, R4)
+    ["NODE_HOLD_COPY", I18N.N_("The node is being stopped, copied aside and started again before a command that rewrites its chain or its wallet: nothing else is sent to it, starts it, stops it or rebuilds it until that command has been sent.")],
+    ["NODE_COPY_NOT_STOPPED", I18N.N_("The node was told to quit and has not stopped after {min} minutes (it may still be saving), so nothing was copied and nothing was run. It was not forced to stop: wait until it has stopped by itself (the Node tab), then try again.")],
+    ["NODE_EPISODE_STUCK", I18N.N_("The record of the last rebuild from the network could not be cleared from the app's settings ({error}), so the node was not started: started now, it would rebuild its chain from {host} again. Free some disk space, or make the app's settings folder writable, then start the node.")],
+    ["NODE_RESTART_REQUIRED", I18N.N_("The wallet's keys were reset (vault resetkeys), and the node has stopped working until it is restarted: nothing is sent to it until then. Restart the node: Restart node on the Node tab, or stop and start it.")],   // 0.20.65 (review C9)
     ["NODE_HOLD_STOPPING", I18N.N_("The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.")],
     ["NODE_RESCUE_NO_SPACE", I18N.N_("There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again.")],
     ["NODE_RESCUE_BUSY", I18N.N_("The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs.")],
