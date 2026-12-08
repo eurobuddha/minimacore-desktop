@@ -147,7 +147,7 @@ test("every megammrsync screen confirms first, and a replaced wallet drops the o
 
 test("the seed phrase is read only on request, shown only on its screen, and never stored or logged", () => {
   const body = source("renderBackup");
-  assert.ok(/\$\("bkShow"\)\.onclick = \(\) => secretAsk\("seed", [\s\S]*?await api\.revealSeed\(typed\)/.test(body), "the seed is read when Show seed phrase is pressed, through the gate (0.19.176)");
+  assert.ok(/\$\("bkShow"\)\.onclick = async \(\) => \{ try \{ await ensureNodeUp\(\); \} catch \(e\) \{ toast\(ipcError\(e\), "err"\); return; \} secretAsk\("seed", [\s\S]*?await api\.revealSeed\(typed\)/.test(body), "the seed is read when Show seed phrase is pressed, through the gate (0.19.176)");
   assert.ok(app.includes('if (activeView === "backup" && view !== "backup") el("backupBody").innerHTML = "";'), "leaving the screen removes the words from the page");
   assert.ok(!/console\.\w+\([^)]*(phrase|seed|pw\b|password)/i.test(app), "nothing logs a phrase or a password");
   assert.ok(!/saveConfig\(\{[^}]*(phrase|seed|password)/i.test(app), "nothing saves one");
@@ -390,5 +390,5 @@ test("M2: after megammrsync the node is restarted by the main process, and every
   assert.ok(h.saved.some(p => p.walletDone === true), "the wallet IS restored, so it is marked done either way");
   const main = fs.readFileSync(path.join(ROOT, "main", "main.js"), "utf8");
   // CHANGED on purpose (0.19.201): through main.js runResync, which closes the first-run seed step and then calls node.runResync
-  assert.ok(main.includes("if (restore.isResync(command)) { await mayStop(); return seedgate.scrubReply(await held(() => runResync(command)), command); }") && main.includes("run: async (c) => { await guardStop(); return held(() => runResync(c)); }") && main.includes("firstRunOpen = false; const r = await node.runResync(c);"), "every megammrsync, from any screen or the Terminal, goes through runResync");
+  assert.ok(main.includes("if (restore.isResync(command)) { await mayStop(); return seedgate.scrubReply(await held(() => copyFirst((own) => runResync(command, own))), command); }") && main.includes("run: async (c) => { await guardStop(); return held(() => copyFirst((own) => runResync(c, own))); }") && main.includes("firstRunOpen = false; const r = await node.runResync(c, own);"), "every megammrsync, from any screen or the Terminal, goes through runResync (CHANGED on purpose, 0.20.65: after copyFirst)");
 });

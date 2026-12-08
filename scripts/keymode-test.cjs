@@ -139,7 +139,10 @@ test("only recordKeyMode writes the mode, and every renderer save goes through c
     if (f !== "config.js") assert.ok(!/config\.json/.test(src) || f === "node-manager.js" || !/writeFileSync\([^)]*config\.json/.test(src), f + " does not write config.json itself");
   }
   const cfg = fs.readFileSync(path.join(dir, "config.js"), "utf8");
-  assert.equal((cfg.match(/writeFileSync\(configPath\(\)/g) || []).length, 6, "only the six reviewed config writers can persist node settings");
+  // 0.20.65 (review R7): config.json is written by writeConfig alone (a file beside it, flushed, renamed over it); the reviewed writers call
+  // it: save, recordKeyMode, setFcGrant, setAtomixStoreMoveOwed, setRescueEpisode, setSetupSnapshotAllowed, setMegammrImport
+  assert.equal((cfg.match(/writeFileSync\(configPath\(\)/g) || []).length, 0, "config.json is never written in place");
+  assert.equal((cfg.match(/\bwriteConfig\((?!obj\))/g) || []).length, 7, "only the seven reviewed config writers can persist node settings");
   freshInstall();
   config.recordKeyMode("block");
   for (const allowed of [true,false]) {
@@ -232,7 +235,7 @@ function fakeJava(m) {
   m.spawnFn = (cmd, args, opts) => { calls.push({ cmd, args, opts }); const p = new EventEmitter(); p.stdout = new EventEmitter(); p.stderr = new EventEmitter(); p.pid = 0; p.kill = (sig) => { calls.killed = sig; }; calls.proc = p; return p; };
   m.startHealth = () => {}; m.reclaimStaleNode = async () => "";
   calls.realHealth = () => { m.startHealth = real.startHealth; };
-  calls.restore = () => { m.stopHealth(); delete m.rpc; Object.assign(m, real); m.proc = null; m.state = "stopped"; m.keyModeAlert = ""; m.keyModeChecked = false; };
+  calls.restore = () => { m.stopHealth(); delete m.rpc; Object.assign(m, real); m.proc = null; m.state = "stopped"; m.keyModeAlert = ""; m.keyModeChecked = false; m.releaseRpc(); };   // its process is gone, and with it any hold on it
   return calls;
 }
 const KINDS = ["minima", "parlons"];
@@ -512,6 +515,10 @@ test("a wallet-replacing megammrsync calls onWalletReplaced after the old node i
     let n = calls.length; m.rpc = async () => { throw new Error("RPC timeout"); };
     await assert.rejects(m.runResync('megammrsync action:resync host:megammr.example:9001 phrase:"ONE TWO THREE"'), /may still be resyncing/);
     assert.equal(seen.length, 1); assert.equal(calls.length, n);
+    // that unanswered resync holds the node until its process ends (0.20.65, review R6): another is refused, never sent, nothing reset
+    await assert.rejects(m.runResync('megammrsync action:resync host:megammr.example:9001 phrase:"ONE TWO THREE"'), { held: true, notSent: true });
+    assert.equal(seen.length, 1);
+    calls.proc.emit("exit", 1, null); assert.equal(require("../main/rpc").heldWhy(m.rpcPort()), "", "released with its process"); await m.start();
     // no answer and the node gone: reset BEFORE it is started again
     seen.length = 0; n = calls.length; m.rpc = async () => { calls.proc.emit("exit", 1, null); throw new Error("socket hang up"); };
     await assert.rejects(m.runResync('megammrsync action:resync host:megammr.example:9001 phrase:"ONE TWO THREE"'), /result is not known/);
@@ -716,10 +723,13 @@ test("M2: the restart is refused like any start when the start command is wrong;
   m.rpc = async () => { throw new Error("RPC timeout"); };
   await assert.rejects(m.runResync("megammrsync action:resync host:megammr.example:9001"), /may still be resyncing/);
   assert.equal(calls.length, 1); assert.ok(m.proc);
+  // ...and holds it until its process ends (0.20.65, review R6): a second resync is refused, never sent
+  await assert.rejects(m.runResync("megammrsync action:resync host:megammr.example:9001"), { held: true, notSent: true });
+  calls.proc.emit("exit", 1, null); await m.start(); assert.equal(calls.length, 2);
   // no answer and the node gone: started again, and the unknown result is said
   m.rpc = async () => { calls.proc.emit("exit", 1, null); throw new Error("socket hang up"); };
   await assert.rejects(m.runResync("megammrsync action:resync host:megammr.example:9001"), /result is not known\. It was started again/);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 3);
   calls.restore();
 });
 
@@ -1021,17 +1031,15 @@ test("0.19.224: no keys seen: the node stays starting through the health polls; 
   } finally { calls.restore(); }
 });
 
-// ---- 0.19.301: MDS never reaches the node through saved settings; -rescuenode is host:port only ----
-test("saved settings: an mds* param never reaches the node, and -rescuenode takes host:port only (the node pastes it into a command)", () => {
+// ---- 0.19.301: MDS never reaches the node through saved settings; 0.20.65 (review R1): -rescuenode never does either ----
+test("saved settings: an mds* param never reaches the node, and neither does -rescuenode: the app sets it for one start only", () => {
   freshInstall();
   fs.writeFileSync(path.join(USERDATA, "config.json"), JSON.stringify({ params: { mdsenable: true, mdspassword: "x", rescuenode: "h.example:9001 phrase:a b c" } }));
   const p = config.effectiveParams();
-  assert.equal(Object.keys(p).some(k => /^mds/i.test(k)), false); assert.equal(p.rescuenode, undefined, "an unsafe rescue node is never passed");
-  for (const bad of ["h.example:9001 phrase:a", "h.example", "h:9001;quit", '"h:1"']) assert.throws(() => config.save({ params: { rescuenode: bad } }), /must be host:port/, bad);
-  config.save({ params: { rescuenode: "megammr.example:9001" } }); assert.equal(config.effectiveParams().rescuenode, "megammr.example:9001");
-  assert.throws(() => config.save({ extraArgs: '-test "-rescuenode" h:1' }), /-rescuenode is set in Startup Params/);
+  assert.equal(Object.keys(p).some(k => /^mds/i.test(k)), false); assert.equal(p.rescuenode, undefined, "a stored rescue node is never passed");
+  for (const v of ["h.example:9001 phrase:a", "megammr.example:9001"]) { config.save({ params: { rescuenode: v } }); assert.equal(config.effectiveParams().rescuenode, undefined, v); assert.equal(stored().params.rescuenode, undefined, "not even stored: " + v); }
+  assert.throws(() => config.save({ extraArgs: '-test "-rescuenode" h:1' }), /-rescuenode cannot be set in the extra arguments\. The app sets it itself\./);
 });
-
 
 test("host resync keeps connection and proof evidence across log rotation, restart and refusal", async () => {
   const {EventEmitter} = require("node:events");

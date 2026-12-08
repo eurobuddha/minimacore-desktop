@@ -89,6 +89,7 @@ contextBridge.exposeInMainWorld("mcd", {
   // node lifecycle
   nodeStatus: () => ipcRenderer.invoke("mcd:nodeStatus"),
   nodeStart: () => ipcRenderer.invoke("mcd:nodeStart"),
+  rebuildChain: (host) => ipcRenderer.invoke("mcd:rebuildChain", host),
   nodeStop: (ack) => ipcRenderer.invoke("mcd:nodeStop", ack),
   freezeList: () => ipcRenderer.invoke("mcd:freezeList"),   // the frozen apps' ids (Apps tab)
   freezeSet: (id, on) => ipcRenderer.invoke("mcd:freezeSet", id, on),   // rejects with the reason when the app may not be frozen

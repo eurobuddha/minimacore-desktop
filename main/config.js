@@ -27,6 +27,19 @@ for (const g of PARAMS.GROUPS) for (const it of g.items) if (it.type === "secret
 const MANAGED = new Set(PARAMS.MANAGED);
 
 function configPath() { return path.join(app.getPath("userData"), "config.json"); }
+/**
+ * config.json written whole or not at all (0.20.65, review R7): into a file beside it, flushed, then renamed over it. A full disk or a
+ * crash half-way leaves the old file as it was; written in place, a cut file read back as no config at all (the data folder lost).
+ */
+function writeConfig(obj) {
+  fs.mkdirSync(app.getPath("userData"), { recursive: true });
+  const file = configPath(), tmp = file + ".tmp";
+  try {
+    const fd = fs.openSync(tmp, "w");
+    try { fs.writeFileSync(fd, JSON.stringify(obj, null, 2)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  } catch (e) { try { fs.unlinkSync(tmp); } catch (x) { /* nothing was left */ } throw e; }
+}
 function secretFilePath() { return path.join(app.getPath("userData"), "rpc.secret"); }
 
 // --- on-disk secret fallback (only used when the Keychain is unavailable) ---
@@ -66,6 +79,8 @@ const DEFAULTS = {
   // duty. A hardcoded address that moves silently breaks seed RESTORE for every new install, and the
   // user cannot tell a moved host from a broken restore. DNS lets the host move without a release.
   megammrHost: "eurobuddha.com:9001",  // megammrsync host for a seed RESTORE (app concept, not a jar param)
+  rescueAuto: true,          // Rescue node (Startup Params, 0.20.64): a chain that does not load at boot is rebuilt from megammrHost by
+                             // itself (main.js brokenExit). On for every install, an upgraded one too, until switched off.
   basePort: flavor.basePort, // -port. The released app: 12001 (avoids 9001 jar / 11001 android / 14001 classic / 16001 desktop).
                              // Another flavour has its own default (main/flavor.js), so both can run at once.
   contribute: false,         // "Contribute to the network": -server role + UPnP/NAT-PMP port mapping
@@ -163,12 +178,10 @@ function save(patch) {
   if (arg) throw new Error(arg + " cannot be set in the extra arguments. The wallet's key mode sets it.");
   const owned = PARAMS.reservedArg(cfg.extraArgs);
   if (owned) throw new Error(owned + " cannot be set in the extra arguments. The app sets it itself.");
-  // -rescuenode: the node pastes it into "megammrsync action:resync host:" + it and runs that (Main.java): host:port only (0.19.301)
-  if (cfg.params && PARAMS.rescueProblem(cfg.params.rescuenode)) throw new Error("The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.");
-  if (/(^|\s)["']?-+rescuenode\b/i.test(String(cfg.extraArgs || ""))) throw new Error("-rescuenode is set in Startup Params, not in the extra arguments.");
   const mds = PARAMS.mdsArg(cfg.extraArgs);
   if (mds) throw new Error(mds + " cannot be set in the extra arguments: this app never turns MiniDapps (MDS) on.");   // 0.19.291
-  if (cfg.params) { cfg.params = Object.assign({}, cfg.params); for (const f of PARAMS.KEY_MODE_FLAGS) delete cfg.params[f]; }
+  // never stored: the key mode's flags, and -rescuenode (0.20.65, review R1: the app sets it for one start only, node-manager rescueLaunch)
+  if (cfg.params) { cfg.params = Object.assign({}, cfg.params); for (const f of PARAMS.KEY_MODE_FLAGS.concat("rescuenode")) delete cfg.params[f]; }
   const cur = load();
   // Route secret params (passwords / DSNs) to the Keychain; store only a boolean "set" marker in config.
   if (cfg.params) {
@@ -182,8 +195,7 @@ function save(patch) {
     cfg.params = Object.assign({}, cur.params, cfg.params);
   }
   const merged = Object.assign(cur, cfg);
-  fs.mkdirSync(app.getPath("userData"), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(merged, null, 2));
+  writeConfig(merged);
   return merged;
 }
 
@@ -202,8 +214,7 @@ function recordKeyMode(mode) {
     if (mode === "block") keymode.markBlockFolder(cur.dataFolder || defaultDataFolder());   // the folder says so before the config does
     cur.keyMode = mode;
   }
-  fs.mkdirSync(app.getPath("userData"), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cur, null, 2));
+  writeConfig(cur);
   return mode;
 }
 
@@ -220,7 +231,6 @@ function effectiveParams() {
   for (const [k, v] of Object.entries(p)) {
     if (MANAGED.has(k)) continue;
     if (/^mds/i.test(k)) continue;   // never MDS (0.19.301): load() keeps only the manifest's flags, which has none; this is the second line
-    if (k === "rescuenode" && PARAMS.rescueProblem(v)) continue;   // pasted by the node into a command it runs (Main.java): host:port only
     if (SECRET_FLAGS.has(k)) {
       if (v === true) { const s = keychainGet("param-" + k); if (s) out[k] = s; }   // resolve secret
       else if (typeof v === "string" && v.trim()) out[k] = v.trim();
@@ -245,16 +255,22 @@ function setFcGrant(walletKey, at, safe) {
   const cur = load(), g = all ? {} : Object.assign({}, cur.fcGrant && typeof cur.fcGrant === "object" ? cur.fcGrant : {});
   if (all) {} else if (at) g[walletKey] = { at: Number(at), safe: String(safe) }; else delete g[walletKey];
   cur.fcGrant = g;
-  fs.mkdirSync(app.getPath("userData"), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cur, null, 2));
+  writeConfig(cur);
   return g;
 }
 /** The old AtomiX store owed a move aside after a wallet replacement (0.19.267, main/atomix.js): never from a patch (save()
  *  drops a key DEFAULTS does not name), only here, so the window cannot clear it. */
 function setAtomixStoreMoveOwed(v) {
   const cur = load(); if (v) cur.atomixStoreMoveOwed = v && typeof v === "object" ? { ino: v.ino, birth: v.birth } : true; else delete cur.atomixStoreMoveOwed;   // which file (0.19.286)
-  fs.mkdirSync(app.getPath("userData"), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cur, null, 2));
+  writeConfig(cur);
+}
+/** A rebuild from the network that has not ended (node-manager rescueBackup / rescueEnd): { host, stamp, backup }. Written before its copy
+ *  of the data folder is made and cleared when it ends, so a start after the app or the computer stopped in the middle carries the same
+ *  rebuild on with the same copy (0.20.65, review R4). Never from a patch (save() drops a key DEFAULTS does not name), only here. */
+function setRescueEpisode(v) {
+  const cur = load();
+  if (v && typeof v === "object") cur.rescueEpisode = { host: String(v.host || ""), stamp: String(v.stamp || ""), backup: String(v.backup || "") }; else delete cur.rescueEpisode;
+  writeConfig(cur);
 }
 /** A MegaMMR file import that has not finished (main/megammrfile.js): written right before the node is given the import and cleared only
  *  when it is known to have ended well (or to have stopped before the node reset anything). While it is there the trading engines stay
@@ -262,13 +278,11 @@ function setAtomixStoreMoveOwed(v) {
 function setSetupSnapshotAllowed(allowed) {
   const cur=load();
   if (allowed) cur.setupSnapshotAllowed=true; else delete cur.setupSnapshotAllowed;
-  fs.mkdirSync(app.getPath("userData"),{recursive:true});
-  fs.writeFileSync(configPath(),JSON.stringify(cur,null,2));
+  writeConfig(cur);
 }
 function setMegammrImport(v) {
   const cur = load(); if (v && typeof v === "object") cur.megammrImport = JSON.parse(JSON.stringify(v)); else delete cur.megammrImport;
-  fs.mkdirSync(app.getPath("userData"), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cur, null, 2));
+  writeConfig(cur);
 }
 /** The grant for this wallet, { at, safe }, or null. */
 const fcGranted = (walletKey) => { const g = load().fcGrant, r = g && typeof g === "object" ? g[walletKey] : null; return r && typeof r === "object" && Number(r.at) > 0 && typeof r.safe === "string" && r.safe ? { at: Number(r.at), safe: r.safe } : null; };
@@ -341,4 +355,4 @@ function deleteSecret(account) { keychainDelete(account); try { fs.unlinkSync(se
  *  and the window's own colours follow it. */
 function themeSource(v) { return v === "light" || v === "dark" ? v : "system"; }
 
-module.exports = { keetsChatOnlySupported, themeSource, load, save, recordKeyMode, setFcGrant, fcGranted, setAtomixStoreMoveOwed, setMegammrImport, setSetupSnapshotAllowed, DEFAULTS, defaultDataFolder, rpcSecret, forgetRpcSecret, effectiveParams, getSecret, setSecret, deleteSecret };
+module.exports = { keetsChatOnlySupported, themeSource, load, save, recordKeyMode, setFcGrant, fcGranted, setAtomixStoreMoveOwed, setMegammrImport, setRescueEpisode, setSetupSnapshotAllowed, DEFAULTS, defaultDataFolder, rpcSecret, forgetRpcSecret, effectiveParams, getSecret, setSecret, deleteSecret };

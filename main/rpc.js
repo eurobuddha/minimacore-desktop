@@ -51,9 +51,35 @@ function timeoutFor(command) {   // the verb read as the node reads it, in every
  *  connection (ECONNREFUSED) or by the node's password check. Every other failure (a timeout, a reset, a cut or unreadable
  *  reply) may have been run: a write's outcome is unknown. Mail reads it (main/mail.js neverReached). */
 const notSent = (e) => { e.notSent = true; return e; };
-/** One HTTP round trip to the node, ungated. Only rpcCall below may call this. */
-function rawCall(port, secret, command) {
-  return new Promise((resolve, reject) => {
+// THE NODE IS BEING REBUILT (0.20.64). While a command that shuts the node's insides down runs (megammrsync, a restore, a MegaMMR import:
+// main/node-manager.js performResync), or the node rebuilds its chain by itself at boot (-rescuenode), NOTHING ELSE is sent to that node,
+// from any caller: on 7 Dec 2026 balance, coins and getaddress kept arriving while megammrsync was saving ("SqlDB requires re-open",
+// "The object is already closed"), reopened its databases after "All saved..", and the node never booted again ("Your Cascade is
+// BROKEN"). A held port refuses here, before anything is sent: notSent (it never reached the node) and dropped (the signing queue is
+// not held for it). Only the holder's own commands pass (opts.throughHold: that hold's key, which only its owner has).
+// 0.20.65 (review R5, R6): a hold is OWNED. A second holder's commands do not pass the first one's hold (holdNode's key, not a flag), and
+// whatever was already sent when the hold began is waited for (drained) before the holder sends its own command.
+const holds = new Map();      // RPC port -> the hold's key { why }: nothing else is sent
+const inflight = new Map();   // RPC port -> the commands sent to that node and not yet answered
+/**
+ * Hold a node's port: every command but the holder's own (opts.throughHold === release.key) is refused, before it is sent, until
+ * release() runs. release.drained() resolves once every command already sent when the hold began has its answer (or its failure):
+ * each is bounded by its own timeout (timeoutFor), so the wait is too.
+ */
+function holdNode(port, why) {
+  const key = { why: String(why) }, before = [...(inflight.get(port) || [])]; holds.set(port, key);
+  const release = () => { if (holds.get(port) === key) holds.delete(port); };
+  release.key = key;
+  release.drained = () => Promise.all(before.map((p) => p.then(() => {}, () => {})));
+  return release;
+}
+/** Why the node on this port takes no command now, or "". */
+const heldWhy = (port) => (holds.get(port) || {}).why || "";
+/** One HTTP round trip to the node. Only rpcCall and rpcRead below may call this. */
+function rawCall(port, secret, command, through) {
+  const hold = holds.get(port);
+  if (hold && hold !== through) return Promise.reject(Object.assign(notSent(new Error(hold.why)), { dropped: true, held: true }));
+  const sent = new Promise((resolve, reject) => {
     if (/[;\r\n\u0000]/.test(String(command))) { reject(notSent(new Error(V.UNSAFE))); return; }   // the backstop under rpcRead too (0.19.418)
     const auth = "Basic " + Buffer.from("minima:" + secret).toString("base64");
     const ascii = ASCII.test(command), path = "/" + encodeURIComponent(command);
@@ -101,6 +127,10 @@ function rawCall(port, secret, command) {
     if (usePost) req.write(command);
     req.end();
   });
+  // in flight until it settles: a hold that begins meanwhile waits for it (holdNode drained)
+  const set = inflight.get(port) || new Set(); inflight.set(port, set); set.add(sent);
+  const done = () => { set.delete(sent); }; sent.then(done, done);
+  return sent;
 }
 
 // ONE signing queue per node (keyed by RPC port), under every caller. Minima signs with one-time Winternitz leaves:
@@ -125,7 +155,7 @@ function rpcCall(port, secret, command, opts) {
   if (unsafe) return Promise.reject(notSent(new Error(unsafe)));
   let r = runners.get(port);
   if (!r) { r = createNodeRunner(null, { lost, minHoldMs }); runners.set(port, r); }
-  const raw = (c) => rawCall(port, secret, c);
+  const raw = (c) => rawCall(port, secret, c, opts && opts.throughHold);
   return r.run(command, (c) => reserve.guard(opts && opts.owner, c, raw, opts), opts);
 }
 // oneCommand: main/cmdverb.js (0.19.194), re-exported here where the released desktop has it
@@ -134,4 +164,4 @@ const { oneCommand } = V;
 const rpcRead = (port, secret, command) => rawCall(port, secret, command);
 
 let minHoldMs = 60 * 1000;   // a lost signer's minimum hold (main/noderun.js, 0.19.225); tests shorten it before their first call
-module.exports = { rpcCall, rpcRead, oneCommand, _timeoutFor: timeoutFor, _setMinHold: (ms) => { minHoldMs = ms; } };
+module.exports = { rpcCall, rpcRead, oneCommand, holdNode, heldWhy, _timeoutFor: timeoutFor, _setMinHold: (ms) => { minHoldMs = ms; } };

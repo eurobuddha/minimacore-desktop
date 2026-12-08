@@ -5525,7 +5525,6 @@
   "This command builds further commands from its values, and one of them holds white space, a colon, a quote or a backslash escape that would change those commands. Nothing was run.": "此命令会用它的值构造更多命令，而其中一个值含有空白、冒号、引号或反斜杠转义，会改变那些命令。未运行任何命令。",
   "Each multisig public key, and the root key, must be 0x followed by 64 hexadecimal digits. Nothing was run.": "每个多签公钥以及根密钥都必须是 0x 后跟 64 位十六进制数字。未运行任何命令。",
   "The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.": "救援节点必须是 host:port（名称或 IP 地址、冒号、端口号）。未保存任何内容。",
-  "-rescuenode is set in Startup Params, not in the extra arguments.": "-rescuenode 在启动参数中设置，而不是在额外参数中。",
   "A file on another computer (a path that starts with \\\\ or //) is not used: the node would connect to it. Copy the file to this computer first. Nothing was run.": "不会使用另一台计算机上的文件（以 \\\\ 或 // 开头的路径）：节点会去连接它。请先把文件复制到这台计算机。未运行任何命令。",
   "This command holds characters outside plain ASCII and is too long for the node's command line (over 65,536 characters once encoded). Shorten it, or write those characters in plain ASCII. Nothing was sent.": "此命令包含非纯 ASCII 字符，且对节点的命令行来说太长（编码后超过 65,536 个字符）。请缩短它，或将这些字符写成纯 ASCII。未发送任何内容。",
   "The data: of this command must be 0x hex holding a transaction whose id is plain letters, digits, \".\", \"-\" or \"_\": the node pastes that id into the commands it runs itself. Nothing was run.": "此命令的 data: 必须是 0x 十六进制，其中的交易 id 只能是字母、数字、\".\"、\"-\" 或 \"_\"：节点会把这个 id 粘贴进它自己运行的命令中。未运行任何命令。",
@@ -5660,7 +5659,6 @@
   "This command builds further commands from its values, and one of them holds white space, a colon, a quote or a backslash escape that would change those commands. Nothing was run.",
   "Each multisig public key, and the root key, must be 0x followed by 64 hexadecimal digits. Nothing was run.",
   "The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.",
-  "-rescuenode is set in Startup Params, not in the extra arguments.",
   "A file on another computer (a path that starts with \\\\ or //) is not used: the node would connect to it. Copy the file to this computer first. Nothing was run.",
   "This command holds characters outside plain ASCII and is too long for the node's command line (over 65,536 characters once encoded). Shorten it, or write those characters in plain ASCII. Nothing was sent.",
   "The data: of this command must be 0x hex holding a transaction whose id is plain letters, digits, \".\", \"-\" or \"_\": the node pastes that id into the commands it runs itself. Nothing was run.",
@@ -7782,3 +7780,110 @@
   "Re-post your beacon every few hours while the desktop node is running so people can find you in Discover.": "桌面节点运行时，每隔几小时重新发布一次信标，让其他人可以在“发现”中找到你。",
   "Claim your Salon first to send messages.": "请先认领你的 Salon，然后再发送消息。"
 });
+
+// 0.20.64: rebuild the chain from the network with the node off (main/node-manager.js rescueChain), and nothing sent to a node being rebuilt
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Rebuild chain from the network": "从网络重建链",
+  "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.": "应用会先把节点的数据文件夹完整复制到一旁（钱包、密钥和链），并保留这份副本。然后节点从 {host} 重建它的链，应用再重新启动它。\n\n• 您的钱包、密钥和资金不会被更改。\n• 仍在等待打包的交易会被丢弃。",
+  "Copying the node's data folder aside…": "正在把节点的数据文件夹复制到一旁…",
+  "Starting the node to rebuild its chain…": "正在启动节点以重建它的链…",
+  "Chain rebuilt from {host}. The node is running.": "已从 {host} 重建链。节点正在运行。",
+  "Rebuild chain from the network?": "从网络重建链？",
+  "Rebuilding the chain from {host}…": "正在从 {host} 重建链…",
+  "The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again.": "节点无法加载它的链。请先从网络重建（“重新同步节点”，或节点标签页上的按钮），然后再试一次。",
+  "The node did not start. Start it from the Node tab, then try again.": "节点没有启动。请在节点标签页启动它，然后再试一次。",
+  "The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.": "节点已关闭。这里的每个操作都会先启动它；即使节点无法启动，“重新同步节点”也能重建链。",
+  "Copy of the data folder before the rebuild": "重建前数据文件夹的副本",
+  "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.": "此节点的链文件彼此不匹配（节点报告 \"Your Cascade is BROKEN\"），因此节点每次启动都会停止。您的钱包、密钥和资金没有被更改。请在此节点标签页点击“从网络重建链”：应用会把节点的数据文件夹复制到一旁，从您的 MegaMMR 节点重建链，然后重新启动节点。",
+  "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.": "节点正在重新同步：在重新同步完成并且节点重新启动之前，不会向它发送任何内容。",
+  "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.": "节点正在从网络重建它的链：在它完成并重新启动之前，不会向它发送任何内容。",
+  "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.": "节点停止了，但没有说明重建的结果。其他内容都没有被更改：请查看日志，然后再次点击“从网络重建链”。",
+  "The node stopped before the rebuild began: {why}": "节点在重建开始之前就停止了：{why}",
+  "The chain was rebuilt, but the node did not start again: {why}": "链已重建，但节点没有重新启动：{why}",
+  "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.": "{min} 分钟后节点仍在重建。应用已不再等待它，但没有停止它：请查看日志。",
+  "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.": "重建前无法把节点的数据文件夹复制到一旁（{error}），因此节点没有启动，也没有更改任何内容。",
+  "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs.": "节点没有关闭（状态为 {state}）：只有在节点停止时，才会以这种方式从网络重建链。节点运行时请使用“重新同步节点”。"
+}, { review: [
+  "Rebuild chain from the network",
+  "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.",
+  "Copying the node's data folder aside…",
+  "Starting the node to rebuild its chain…",
+  "Chain rebuilt from {host}. The node is running.",
+  "Rebuild chain from the network?",
+  "Rebuilding the chain from {host}…",
+  "The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again.",
+  "The node did not start. Start it from the Node tab, then try again.",
+  "The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.",
+  "Copy of the data folder before the rebuild",
+  "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.",
+  "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.",
+  "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.",
+  "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.",
+  "The node stopped before the rebuild began: {why}",
+  "The chain was rebuilt, but the node did not start again: {why}",
+  "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.",
+  "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.",
+  "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs."
+] });
+
+// 0.20.64: Rescue node in Startup Params (on by default: a chain that does not load is rebuilt from the MegaMMR node by itself)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Rescue node": "救援节点",
+  "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.": "开启（默认）：当节点因链文件无法加载而停止时，应用会自动把节点的数据文件夹复制到一旁，从下面的 MegaMMR 节点重建链，然后重新启动节点。关闭：节点标签页会改为提供“从网络重建链”。“重新同步节点”也使用这个 MegaMMR 节点。",
+  "The MegaMMR node must be host:port (a name or IP address, a colon, a port number).": "MegaMMR 节点必须是 host:port（名称或 IP 地址、冒号、端口号）。"
+}, { review: [
+  "Rescue node",
+  "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.",
+  "The MegaMMR node must be host:port (a name or IP address, a colon, a port number)."
+] });
+
+// 0.20.64: a Terminal command that stops the node holds it; no room for the data folder copy before a rebuild
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.": "节点正在运行一个会让它停止或重写其链的命令：在它停止或重新启动之前，不会向它发送任何其他内容。",
+  "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again.": "磁盘可用空间不足，无法在重建前把节点的数据文件夹复制到一旁：副本需要 {need}（文件夹加上余量），而可用空间为 {free}。没有复制任何内容，节点没有启动，也没有更改任何内容。请释放一些磁盘空间，然后再次点击“从网络重建链”。"
+}, { review: [
+  "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.",
+  "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again."
+] });
+
+// 0.20.65: -rescuenode and MDS are the app's alone (review R1): refused from a -conf file and from the start command
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The config file given with -conf turns MiniDapps (MDS) on with {key}, and this app never runs MDS. Remove that line from the file.": "通过 -conf 指定的配置文件用 {key} 打开了 MiniDapps（MDS），而本应用从不运行 MDS。请从文件中删除这一行。",
+  "The node was not started: its start command holds -{name}, which only the app sets (-rescuenode for the one start that rebuilds the chain from the network; MiniDapps (MDS) never). Remove it from Startup Params.": "节点没有启动：它的启动命令包含 -{name}，而这只能由应用设置（-rescuenode 仅用于从网络重建链的那一次启动；MiniDapps（MDS）从不开启）。请在启动参数中删除它。"
+}, { review: [
+  "The config file given with -conf turns MiniDapps (MDS) on with {key}, and this app never runs MDS. Remove that line from the file.",
+  "The node was not started: its start command holds -{name}, which only the app sets (-rescuenode for the one start that rebuilds the chain from the network; MiniDapps (MDS) never). Remove it from Startup Params."
+] });
+
+// 0.20.65: vault resetkeys leaves the node held until it is restarted, and says so (review C9)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The wallet's keys were reset (vault resetkeys), and the node has stopped working until it is restarted: nothing is sent to it until then. Restart the node: Restart node on the Node tab, or stop and start it.": "钱包的密钥已被重置（vault resetkeys），节点在重启之前已停止工作：在此之前不会向它发送任何内容。请重启节点：在“节点”标签页点击“重启节点”，或先停止再启动它。",
+  "Restart required": "需要重启"
+}, { review: [
+  "The wallet's keys were reset (vault resetkeys), and the node has stopped working until it is restarted: nothing is sent to it until then. Restart the node: Restart node on the Node tab, or stop and start it.",
+  "Restart required"
+] });
+
+// 0.20.65: the data folder copied aside before a command that rewrites the chain or the wallet (main.js copyFirst)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The node's data folder could not be copied aside first ({error}).": "节点的数据文件夹无法先被复制到一旁（{error}）。",
+  "There is not enough free disk space to copy the node's data folder aside first: the copy needs {need} (the folder and a margin), and {free} is free. Free some disk space, then try again.": "磁盘空间不足，无法先将节点的数据文件夹复制到一旁：复制需要 {need}（文件夹加上余量），而可用空间为 {free}。请释放一些磁盘空间，然后重试。",
+  "Nothing was run: {why}": "未运行任何内容：{why}",
+  "The node's data folder was copied aside to {backup}, but the node did not start again, so nothing was run: {why}": "节点的数据文件夹已被复制到 {backup}，但节点没有再次启动，因此未运行任何内容：{why}"
+}, { review: [
+  "The node's data folder could not be copied aside first ({error}).",
+  "There is not enough free disk space to copy the node's data folder aside first: the copy needs {need} (the folder and a margin), and {free} is free. Free some disk space, then try again.",
+  "Nothing was run: {why}",
+  "The node's data folder was copied aside to {backup}, but the node did not start again, so nothing was run: {why}"
+] });
+
+// 0.20.65: copyFirst holds the node throughout, its stop is never forced, and a rebuild record that cannot be cleared stops the start (review N2, N4, R4)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "The node is being stopped, copied aside and started again before a command that rewrites its chain or its wallet: nothing else is sent to it, starts it, stops it or rebuilds it until that command has been sent.": "节点正在被停止、复制到一旁并重新启动，然后才运行一条会改写其链或钱包的命令：在该命令发出之前，不会有任何其他内容发送给它，也不会有其他操作启动、停止或重建它。",
+  "The node was told to quit and has not stopped after {min} minutes (it may still be saving), so nothing was copied and nothing was run. It was not forced to stop: wait until it has stopped by itself (the Node tab), then try again.": "节点已被告知退出，但 {min} 分钟后仍未停止（它可能仍在保存），因此没有复制任何内容，也没有运行任何内容。它没有被强制停止：请等它自行停止（见“节点”标签页），然后重试。",
+  "The record of the last rebuild from the network could not be cleared from the app's settings ({error}), so the node was not started: started now, it would rebuild its chain from {host} again. Free some disk space, or make the app's settings folder writable, then start the node.": "上一次从网络重建的记录无法从应用的设置中清除（{error}），因此节点没有启动：如果现在启动，它会再次从 {host} 重建其链。请释放一些磁盘空间，或让应用的设置文件夹可写，然后启动节点。"
+}, { review: [
+  "The node is being stopped, copied aside and started again before a command that rewrites its chain or its wallet: nothing else is sent to it, starts it, stops it or rebuilds it until that command has been sent.",
+  "The node was told to quit and has not stopped after {min} minutes (it may still be saving), so nothing was copied and nothing was run. It was not forced to stop: wait until it has stopped by itself (the Node tab), then try again.",
+  "The record of the last rebuild from the network could not be cleared from the app's settings ({error}), so the node was not started: started now, it would rebuild its chain from {host} again. Free some disk space, or make the app's settings folder writable, then start the node."
+] });

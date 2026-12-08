@@ -5538,7 +5538,6 @@
   "This command builds further commands from its values, and one of them holds white space, a colon, a quote or a backslash escape that would change those commands. Nothing was run.": "Ця команда будує з власних значень інші команди, а одне зі значень містить пробіл, двокрапку, лапки або escape-послідовність зі зворотною скісною рискою, які змінили б ці команди. Нічого не запущено.",
   "Each multisig public key, and the root key, must be 0x followed by 64 hexadecimal digits. Nothing was run.": "Кожен відкритий ключ мультипідпису і кореневий ключ мають бути 0x і 64 шістнадцяткові цифри. Нічого не запущено.",
   "The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.": "Вузол відновлення має бути у вигляді host:port (назва або IP-адреса, двокрапка, номер порту). Нічого не збережено.",
-  "-rescuenode is set in Startup Params, not in the extra arguments.": "-rescuenode задається в параметрах запуску, а не в додаткових аргументах.",
   "A file on another computer (a path that starts with \\\\ or //) is not used: the node would connect to it. Copy the file to this computer first. Nothing was run.": "Файл на іншому комп’ютері (шлях, що починається з \\\\ або //) не використовується: вузол підключився б до нього. Спершу скопіюйте файл на цей комп’ютер. Нічого не запущено.",
   "This command holds characters outside plain ASCII and is too long for the node's command line (over 65,536 characters once encoded). Shorten it, or write those characters in plain ASCII. Nothing was sent.": "Ця команда містить символи поза простим ASCII і задовга для командного рядка вузла (понад 65,536 символів після кодування). Скоротіть її або запишіть ці символи простим ASCII. Нічого не надіслано.",
   "The data: of this command must be 0x hex holding a transaction whose id is plain letters, digits, \".\", \"-\" or \"_\": the node pastes that id into the commands it runs itself. Nothing was run.": "Значення data: цієї команди має бути шістнадцятковим 0x із транзакцією, id якої складається лише з літер, цифр, \".\", \"-\" або \"_\": вузол вставляє цей id у команди, які виконує сам. Нічого не запущено.",
@@ -5673,7 +5672,6 @@
   "This command builds further commands from its values, and one of them holds white space, a colon, a quote or a backslash escape that would change those commands. Nothing was run.",
   "Each multisig public key, and the root key, must be 0x followed by 64 hexadecimal digits. Nothing was run.",
   "The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.",
-  "-rescuenode is set in Startup Params, not in the extra arguments.",
   "A file on another computer (a path that starts with \\\\ or //) is not used: the node would connect to it. Copy the file to this computer first. Nothing was run.",
   "This command holds characters outside plain ASCII and is too long for the node's command line (over 65,536 characters once encoded). Shorten it, or write those characters in plain ASCII. Nothing was sent.",
   "The data: of this command must be 0x hex holding a transaction whose id is plain letters, digits, \".\", \"-\" or \"_\": the node pastes that id into the commands it runs itself. Nothing was run.",
@@ -7804,3 +7802,110 @@
   "Re-post your beacon every few hours while the desktop node is running so people can find you in Discover.": "Поки настільний вузол працює, він кожні кілька годин повторює ваш сигнал, щоб вас могли знайти в розділі пошуку.",
   "Claim your Salon first to send messages.": "Щоб надсилати повідомлення, спочатку зареєструйте свій Salon."
 });
+
+// 0.20.64: rebuild the chain from the network with the node off (main/node-manager.js rescueChain), and nothing sent to a node being rebuilt
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Rebuild chain from the network": "Відновити ланцюжок із мережі",
+  "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.": "Спочатку застосунок повністю копіює теку даних вузла вбік (гаманець, ключі та ланцюжок) і зберігає цю копію. Потім вузол відновлює свій ланцюжок із {host}, і застосунок знову запускає його.\n\n• Гаманець, ключі та кошти не зачіпаються.\n• Транзакції, які ще чекають на майнінг, відкидаються.",
+  "Copying the node's data folder aside…": "Копіювання теки даних вузла вбік…",
+  "Starting the node to rebuild its chain…": "Запуск вузла для відновлення ланцюжка…",
+  "Chain rebuilt from {host}. The node is running.": "Ланцюжок відновлено з {host}. Вузол працює.",
+  "Rebuild chain from the network?": "Відновити ланцюжок із мережі?",
+  "Rebuilding the chain from {host}…": "Відновлення ланцюжка з {host}…",
+  "The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again.": "Вузол не може завантажити свій ланцюжок. Спочатку відновіть його з мережі («Синхронізація вузла» або кнопка на вкладці «Вузол»), потім спробуйте знову.",
+  "The node did not start. Start it from the Node tab, then try again.": "Вузол не запустився. Запустіть його на вкладці «Вузол», потім спробуйте знову.",
+  "The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.": "Вузол вимкнено. Кожна дія тут спершу запускає його; «Синхронізація вузла» відновлює ланцюжок, навіть якщо вузол не може запуститися.",
+  "Copy of the data folder before the rebuild": "Копія теки даних до відновлення",
+  "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.": "Файли ланцюжка цього вузла не збігаються між собою (вузол повідомляє \"Your Cascade is BROKEN\"), тому вузол зупиняється під час кожного запуску. Гаманець, ключі та кошти не зачеплено. Натисніть «Відновити ланцюжок із мережі» на цій вкладці «Вузол»: застосунок скопіює теку даних вузла вбік, відновить ланцюжок із вашого вузла MegaMMR і знову запустить вузол.",
+  "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.": "Вузол синхронізується заново: йому нічого не надсилається, доки синхронізація не завершиться й вузол знову не запуститься.",
+  "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.": "Вузол відновлює свій ланцюжок із мережі: йому нічого не надсилається, доки він не закінчить і знову не запуститься.",
+  "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.": "Вузол зупинився, не повідомивши, як пройшло відновлення. Більше нічого не змінено: перегляньте журнали, потім знову натисніть «Відновити ланцюжок із мережі».",
+  "The node stopped before the rebuild began: {why}": "Вузол зупинився до початку відновлення: {why}",
+  "The chain was rebuilt, but the node did not start again: {why}": "Ланцюжок відновлено, але вузол не запустився знову: {why}",
+  "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.": "Через {min} хв вузол усе ще відновлюється. Застосунок більше не чекає на нього, але й не зупиняє його: стежте за журналами.",
+  "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.": "Перед відновленням не вдалося скопіювати теку даних вузла вбік ({error}), тому вузол не запущено й нічого не змінено.",
+  "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs.": "Вузол не вимкнено (його стан: {state}): так ланцюжок відновлюється з мережі, лише поки вузол зупинено. Поки він працює, використовуйте «Синхронізація вузла»."
+}, { review: [
+  "Rebuild chain from the network",
+  "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.",
+  "Copying the node's data folder aside…",
+  "Starting the node to rebuild its chain…",
+  "Chain rebuilt from {host}. The node is running.",
+  "Rebuild chain from the network?",
+  "Rebuilding the chain from {host}…",
+  "The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again.",
+  "The node did not start. Start it from the Node tab, then try again.",
+  "The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.",
+  "Copy of the data folder before the rebuild",
+  "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.",
+  "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.",
+  "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.",
+  "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.",
+  "The node stopped before the rebuild began: {why}",
+  "The chain was rebuilt, but the node did not start again: {why}",
+  "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.",
+  "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.",
+  "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs."
+] });
+
+// 0.20.64: Rescue node in Startup Params (on by default: a chain that does not load is rebuilt from the MegaMMR node by itself)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Rescue node": "Рятувальний вузол",
+  "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.": "Увімк. (за замовчуванням): коли вузол зупиняється, бо файли його ланцюжка не завантажуються, застосунок сам копіює теку даних вузла вбік, відновлює ланцюжок із вказаного нижче вузла MegaMMR і знову запускає вузол. Вимк.: вкладка «Вузол» натомість пропонує «Відновити ланцюжок із мережі». Цей самий вузол MegaMMR використовує «Синхронізація вузла».",
+  "The MegaMMR node must be host:port (a name or IP address, a colon, a port number).": "Вузол MegaMMR має бути у вигляді host:port (імʼя або IP-адреса, двокрапка, номер порту)."
+}, { review: [
+  "Rescue node",
+  "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.",
+  "The MegaMMR node must be host:port (a name or IP address, a colon, a port number)."
+] });
+
+// 0.20.64: a Terminal command that stops the node holds it; no room for the data folder copy before a rebuild
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.": "Вузол виконує команду, яка зупиняє його або перезаписує його ланцюжок: нічого іншого йому не надсилається, доки він не зупиниться або знову не запуститься.",
+  "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again.": "Недостатньо вільного місця на диску, щоб скопіювати теку даних вузла вбік перед відновленням: для копії потрібно {need} (тека та запас), а вільно {free}. Нічого не скопійовано, вузол не запущено й нічого не змінено. Звільніть місце на диску, потім знову натисніть «Відновити ланцюжок із мережі»."
+}, { review: [
+  "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.",
+  "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again."
+] });
+
+// 0.20.65: -rescuenode and MDS are the app's alone (review R1): refused from a -conf file and from the start command
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The config file given with -conf turns MiniDapps (MDS) on with {key}, and this app never runs MDS. Remove that line from the file.": "Файл конфігурації, заданий через -conf, вмикає MiniDapps (MDS) через {key}, а цей застосунок ніколи не запускає MDS. Видаліть цей рядок із файлу.",
+  "The node was not started: its start command holds -{name}, which only the app sets (-rescuenode for the one start that rebuilds the chain from the network; MiniDapps (MDS) never). Remove it from Startup Params.": "Вузол не запущено: його команда запуску містить -{name}, а це задає лише застосунок (-rescuenode лише для єдиного запуску, що відновлює ланцюжок із мережі; MiniDapps (MDS) ніколи). Видаліть це в параметрах запуску."
+}, { review: [
+  "The config file given with -conf turns MiniDapps (MDS) on with {key}, and this app never runs MDS. Remove that line from the file.",
+  "The node was not started: its start command holds -{name}, which only the app sets (-rescuenode for the one start that rebuilds the chain from the network; MiniDapps (MDS) never). Remove it from Startup Params."
+] });
+
+// 0.20.65: vault resetkeys leaves the node held until it is restarted, and says so (review C9)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The wallet's keys were reset (vault resetkeys), and the node has stopped working until it is restarted: nothing is sent to it until then. Restart the node: Restart node on the Node tab, or stop and start it.": "Ключі гаманця було скинуто (vault resetkeys), і вузол перестав працювати до перезапуску: доти йому нічого не надсилається. Перезапустіть вузол: «Перезапустити вузол» на вкладці «Вузол», або зупиніть і запустіть його.",
+  "Restart required": "Потрібен перезапуск"
+}, { review: [
+  "The wallet's keys were reset (vault resetkeys), and the node has stopped working until it is restarted: nothing is sent to it until then. Restart the node: Restart node on the Node tab, or stop and start it.",
+  "Restart required"
+] });
+
+// 0.20.65: the data folder copied aside before a command that rewrites the chain or the wallet (main.js copyFirst)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The node's data folder could not be copied aside first ({error}).": "Не вдалося спершу скопіювати теку даних вузла вбік ({error}).",
+  "There is not enough free disk space to copy the node's data folder aside first: the copy needs {need} (the folder and a margin), and {free} is free. Free some disk space, then try again.": "Недостатньо вільного місця на диску, щоб спершу скопіювати теку даних вузла вбік: для копії потрібно {need} (тека і запас), а вільно {free}. Звільніть місце на диску і спробуйте знову.",
+  "Nothing was run: {why}": "Нічого не було виконано: {why}",
+  "The node's data folder was copied aside to {backup}, but the node did not start again, so nothing was run: {why}": "Теку даних вузла скопійовано до {backup}, але вузол не запустився знову, тому нічого не було виконано: {why}"
+}, { review: [
+  "The node's data folder could not be copied aside first ({error}).",
+  "There is not enough free disk space to copy the node's data folder aside first: the copy needs {need} (the folder and a margin), and {free} is free. Free some disk space, then try again.",
+  "Nothing was run: {why}",
+  "The node's data folder was copied aside to {backup}, but the node did not start again, so nothing was run: {why}"
+] });
+
+// 0.20.65: copyFirst holds the node throughout, its stop is never forced, and a rebuild record that cannot be cleared stops the start (review N2, N4, R4)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The node is being stopped, copied aside and started again before a command that rewrites its chain or its wallet: nothing else is sent to it, starts it, stops it or rebuilds it until that command has been sent.": "Вузол зупиняється, копіюється вбік і запускається знову перед командою, яка переписує його ланцюг або гаманець: доки цю команду не надіслано, йому нічого не надсилається і ніщо інше його не запускає, не зупиняє і не перебудовує.",
+  "The node was told to quit and has not stopped after {min} minutes (it may still be saving), so nothing was copied and nothing was run. It was not forced to stop: wait until it has stopped by itself (the Node tab), then try again.": "Вузлу було сказано завершитися, але він не зупинився через {min} хв (можливо, він ще зберігає дані), тому нічого не скопійовано і нічого не виконано. Його не зупиняли примусово: дочекайтеся, доки він зупиниться сам (вкладка «Вузол»), і спробуйте знову.",
+  "The record of the last rebuild from the network could not be cleared from the app's settings ({error}), so the node was not started: started now, it would rebuild its chain from {host} again. Free some disk space, or make the app's settings folder writable, then start the node.": "Запис про останнє відновлення ланцюга з мережі не вдалося видалити з налаштувань застосунку ({error}), тому вузол не запущено: якщо запустити його зараз, він знову перебудує свій ланцюг з {host}. Звільніть місце на диску або зробіть теку налаштувань застосунку доступною для запису, потім запустіть вузол."
+}, { review: [
+  "The node is being stopped, copied aside and started again before a command that rewrites its chain or its wallet: nothing else is sent to it, starts it, stops it or rebuilds it until that command has been sent.",
+  "The node was told to quit and has not stopped after {min} minutes (it may still be saving), so nothing was copied and nothing was run. It was not forced to stop: wait until it has stopped by itself (the Node tab), then try again.",
+  "The record of the last rebuild from the network could not be cleared from the app's settings ({error}), so the node was not started: started now, it would rebuild its chain from {host} again. Free some disk space, or make the app's settings folder writable, then start the node."
+] });
