@@ -416,9 +416,11 @@ function applyNetPreset(P, net, server, customPeer, peersUrl) {
   else { P.p2pnodes = peersUrl || MINIMA_PARAMS.defaultParams().p2pnodes; P.connect = ""; }
   return P;
 }
-// What Save writes, or why it cannot. f = { net, server, basePort, rpcPort, dataFolder, customPeer, extraArgs, P }.
+// What Save writes, or why it cannot. f = { net, server, basePort, rpcPort, dataFolder, customPeer, extraArgs, P, rescueAuto, rescueHost }.
 function paramsPatch(f, cfg) {
   if (f.net === "custom" && !f.customPeer) return { error: t("Enter a host:port for the custom peer.") };
+  if ("rescueHost" in f && (!f.rescueHost || MINIMA_PARAMS.rescueProblem(f.rescueHost))) return { error: t("The MegaMMR node must be host:port (a name or IP address, a colon, a port number).") };
+  const rescue = "rescueHost" in f ? { rescueAuto: !!f.rescueAuto, megammrHost: f.rescueHost } : {};
   const keyArg = MINIMA_PARAMS.keyModeArg(f.extraArgs);
   if (keyArg) return { error: t("{keyArg} cannot be set here. The wallet's key mode sets it.", { keyArg: keyArg }) };
   const ownedArg = MINIMA_PARAMS.reservedArg(f.extraArgs);
@@ -426,10 +428,11 @@ function paramsPatch(f, cfg) {
   return { patch: {
     network: f.net, basePort: parseInt(f.basePort, 10) || cfg.basePort, rpcPortManual: f.rpcPort,
     contribute: !!f.server && f.net !== "solo", dataFolder: f.dataFolder || "",
-    customConnect: f.net === "custom" ? f.customPeer : "", params: f.P, extraArgs: f.extraArgs
+    customConnect: f.net === "custom" ? f.customPeer : "", params: f.P, extraArgs: f.extraArgs, ...rescue
   } };
 }
 const KEETS_MODES_NOTE = "Chat and network: KeetChat, and blocks and transactions also travel over keets, as before. Chat only: KeetChat, files and the mailbox stay, but blocks and transactions use the classic Minima network only. Classic only: no keets at all - less RAM. Your chats and keets identity stay on this computer in every setting. Applies after a restart.";
+const RESCUE_AUTO_NOTE = "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.";
 function psSwitch(id, title, on, body) {
   return `<div class="ps-sw"><span class="ps-sw__t" id="${id}L">${esc(title)}</span><button class="switch switch--m2" role="switch" id="${id}" aria-checked="${on ? "true" : "false"}" aria-labelledby="${id}L"></button></div>
     <p class="ps-note">${esc(body)}</p>`;
@@ -449,6 +452,9 @@ function renderParams(host, firstRun, done) {
     ${firstRun && KEYMODE.supported && !KEYMODE.mode ? psSwitch("pClassic", t("Classic mode"), FR_CLASSIC, t("On: the wallet is made with classic keys. Off (default): block key uses on a low-RAM node (-blockaskeyuses -lowram); classic mode uses more RAM.\n\nThis is chosen once, before the wallet exists, and cannot be changed afterwards. The same seed produces different addresses in each mode: to restore a wallet, choose the mode it was made in.")) : ""}
     ${psSwitch("pServer", t("Server mode (-server)"), !!CFG.contribute, t("Accept incoming connections instead of client-only. Needs a reachable port (router forward / hotspot)."))}
     ${psSwitch("pMega", t("MegaMMR (-megammr)"), P.megammr === true, t("Keep the full Mega MMR so this node can serve seed resyncs. Uses significantly more RAM and storage."))}
+    ${psSwitch("pRescue", t("Rescue node"), CFG.rescueAuto !== false, t(RESCUE_AUTO_NOTE))}
+    <div class="eyebrow ps-label">${th("MegaMMR node")}</div>
+    <input class="field__input ps-field" id="pRescueHost" autocomplete="off" spellcheck="false" placeholder="${th("host:port")}" value="${esc(CFG.megammrHost || "")}" />
     <div class="ps-sw"><span class="ps-sw__t">${th("RPC (-rpcenable)")}</span><span class="ps-sw__on">${th("Always on")}</span></div>
     <p class="ps-note">${plain
       ? tr("HTTP RPC interface on port {rpcPort}. This app talks to its node through it, so it cannot be switched off. Anything that can reach the port can command this node, so it is never started without Basic auth: user minima, password below.", { rpcPort: esc(rpcPort) })
@@ -566,7 +572,8 @@ function renderParams(host, firstRun, done) {
       else P[f] = v;
     });
     const r = paramsPatch({ net, server: isOn("pServer"), basePort: $("basePort").value, rpcPort: $("rpcPort").value.trim(),
-      dataFolder: $("dataFolder").value, customPeer: $("customPeer").value.trim(), extraArgs: $("extraArgs").value.trim(), P }, CFG);
+      dataFolder: $("dataFolder").value, customPeer: $("customPeer").value.trim(), extraArgs: $("extraArgs").value.trim(), P,
+      rescueAuto: isOn("pRescue"), rescueHost: $("pRescueHost").value.trim() }, CFG);
     if (r.error) { toast(r.error, "err"); return null; }
     return r.patch;
   };
@@ -667,11 +674,12 @@ function renderBackup() {
   el("barPage").textContent = t(BK_TITLE[BK_PAGE]);
   const head = (h, intro) => `<h2 class="ps-h">${esc(h)}</h2><p class="ps-intro">${esc(intro)}</p>`;
   const field = (id, label, attrs) => `<div class="eyebrow ps-label">${esc(label)}</div><input class="field__input ps-field" id="${id}" autocomplete="off" spellcheck="false" ${attrs || ""}/>`;
-  const stopped = `<div class="ps-tile ps-tile--strong" role="status">${th("The node is not running. Start the node before backing up or restoring.")}</div>`;
+  const stopped = `<div class="ps-tile" role="status">${th("The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.")}</div>`;
   const importing = !!(LAST_STATUS && LAST_STATUS.megafileBusy === "import");   // its screen stays reachable while it runs (the node restarts during it)
   const hostProgress = LAST_STATUS?.hostResync;
   const canReadProgress = page => (page === "megafile" && importing) || (page === "resync" && !!hostProgress);
-  if (BK_PAGE && !running && BK_PAGE !== "megaoff" && !canReadProgress(BK_PAGE)) { host.innerHTML = head(t(BK_TITLE[BK_PAGE]), "") + stopped; return; }   // Turn MegaMMR off works stopped
+  // 0.20.64: every recovery screen opens with the node off; its action starts the node first (ensureNodeUp), or rebuilds without it (Resync node)
+  const offNote = BK_PAGE && !running && !canReadProgress(BK_PAGE) && BK_PAGE !== "megaoff" ? stopped : "";
 
   if (BK_PAGE === "") {
     const rows = [["create", t("Create backup"), t("Write an encrypted .bak of this node into its data folder.")],
@@ -683,7 +691,7 @@ function renderBackup() {
       ["keys", t("Private keys"), t("Seed phrase, or rebuild this wallet from a phrase.")]];
     if ((CFG.params || {}).megammr) rows.splice(rows.findIndex(r => r[0] === "megafile") + 1, 0, ["megaoff", t("Turn MegaMMR off"), t("Go back to a light node. The node's MegaMMR file is deleted.")]);
     host.innerHTML = head(t("Backup & Recovery"), t("Save a copy of this node, put it back, or rebuild it from another node.")) + (running ? "" : stopped) +
-      `<div class="bk-rows">` + rows.map(r => `<button class="bk-row" data-bk="${r[0]}"${nodeBusyNow() && !/^(chat|mail|create)$/.test(r[0]) && !canReadProgress(r[0]) ? busyAttr() : running || r[0] === "megaoff" || canReadProgress(r[0]) ? "" : " disabled"}><span class="bk-row__t">${esc(r[1])}</span><span class="bk-row__s">${esc(r[2])}</span></button>`).join("") + `</div>`;
+      `<div class="bk-rows">` + rows.map(r => `<button class="bk-row" data-bk="${r[0]}"${nodeBusyNow() && !/^(chat|mail|create)$/.test(r[0]) && !canReadProgress(r[0]) ? busyAttr() : running || !/^(chat|mail)$/.test(r[0]) ? "" : " disabled"}><span class="bk-row__t">${esc(r[1])}</span><span class="bk-row__s">${esc(r[2])}</span></button>`).join("") + `</div>`;
     host.querySelectorAll(".bk-row").forEach(b => b.onclick = () => {
       const k = b.dataset.bk;
       if (k === "chat") showActionSheet(t("Chat backup"), [{ label: t("Back up chats"), onclick: () => ChatPanel.backup() }, { label: t("Restore chats"), onclick: () => ChatPanel.restore() }]);
@@ -694,7 +702,7 @@ function renderBackup() {
   }
 
   if (BK_PAGE === "create") {
-    host.innerHTML = head(t("Create backup"), t("Writes one encrypted .bak file holding this node's wallet, chain and archive. The node keeps running.")) +
+    host.innerHTML = head(t("Create backup"), t("Writes one encrypted .bak file holding this node's wallet, chain and archive. The node keeps running.")) + offNote +
       field("bkPw", t("Password"), `type="password" placeholder="${th("letters and numbers only")}"`) +
       field("bkPw2", t("Confirm password"), `type="password" placeholder="${th("type it again")}"`) +
       `<div class="ps-tile">${th("This password is the only thing protecting your private keys inside the file. There is no way to recover the backup without it, and no way to reset it later.")}</div>
@@ -707,6 +715,7 @@ function renderBackup() {
       $("bkGo").disabled = true; $("bkGo").textContent = t("Creating…");
       st.textContent = t("Writing the backup. The node is locked while it copies, so this can take a while.");
       try {
+        await ensureNodeUp();
         const r = await cmd(`backup password:"${pw}"`);
         const b = (r && r.backup) || r || {}, file = b.file || "";
         $("bkPw").value = ""; $("bkPw2").value = "";
@@ -724,6 +733,15 @@ function renderBackup() {
     if (!await showConfirm(title, warning, okLabel, built.resetsWallet)) return;
     const btn = $(btnId), st = $("bkStatus"); btn.disabled = true; btn.textContent = label + "…"; st.textContent = "";
     try {
+      // Resync node with the node off, crashed or refusing to boot: rebuilt without its commands (main.js mcd:rebuildChain)
+      if (built.hostOnly && !running) {
+        const r = await api.rebuildChain(built.host);
+        if (!r || !r.ok) throw new Error(rebuildFailure(r));
+        CFG = await api.getConfig().catch(() => CFG);
+        st.textContent = r.how === "rescue" ? t("Chain rebuilt from {host}. The node is running.", { host: built.host }) : t("Resync complete");
+        btn.disabled = false; btn.textContent = btn.dataset.label; return;
+      }
+      if (!built.hostOnly) await ensureNodeUp();   // a node that is off is started first
       const attempt = async () => { if (built.exec) { const j = await built.exec(); if (!j || j.status !== true) throw new Error((j && j.error) || "the node refused the restore"); } else await cmd(built.cmd); };
       try { await attempt(); } catch (e) { if (!await offerWithoutDexicon(e, !!built.importing)) throw e; await attempt(); }
       CFG = await api.saveConfig({ megammrHost: built.host });
@@ -744,22 +762,23 @@ function renderBackup() {
   const filePick = (label) => `<div class="eyebrow ps-label">${esc(label)}</div><div class="bk-mono" id="bkFile">${th("No file chosen")}</div><button class="btn btn--outline ps-btn" id="bkPick">${th("Choose…")}</button>`;
   let chosen = "";
   const wirePick = (kind) => { $("bkPick").onclick = async () => {
-    try { const r = await api.pickImport(kind); if (!r) return; chosen = r.path; $("bkFile").textContent = r.path; $("bkStatus").textContent = ""; }
+    try { await ensureNodeUp(); const r = await api.pickImport(kind); if (!r) return; chosen = r.path; $("bkFile").textContent = r.path; $("bkStatus").textContent = ""; }
     catch (e) { chosen = ""; $("bkFile").textContent = t("No file chosen"); $("bkStatus").textContent = ipcError(e); }
   }; };
   const built = (o) => Object.assign(resyncCommand(o), { host: String(o.host || "").trim() });
 
   if (BK_PAGE === "resync") {
-    host.innerHTML = head(t("Resync node"), t("Choose a Minima MegaMMR node to resync from. Use the format host:port.")) + hostField +
+    host.innerHTML = head(t("Resync node"), t("Choose a Minima MegaMMR node to resync from. Use the format host:port.")) + offNote + hostField +
       `<button class="btn btn--primary ps-btn ps-btn--main ps-btn--go" id="bkGo" data-label="${th("Resync")}">${th("Resync")}</button><div class="bk-status" id="bkStatus" role="status"></div>` + recoveryLogPane();
     paintHostProgress(LAST_STATUS);
     $("bkGo").onclick = () => { const h = $("bkHost").value.trim(); run("bkGo", t("Resync"), {...built({ host: h }), hostOnly:true}, t("Resync this node?"),
-      t("Minima will rebuild its chain data from {h}.\n\n• Your wallet and seed phrase are not touched.\n• Any transaction still waiting to be mined is dropped.\n\nThis can take a while on a slow connection.", { h: h }), t("Resync")); };
+      running ? t("Minima will rebuild its chain data from {h}.\n\n• Your wallet and seed phrase are not touched.\n• Any transaction still waiting to be mined is dropped.\n\nThis can take a while on a slow connection.", { h: h })
+        : t(REBUILD_NOTE, { host: h }), t("Resync")); };   // the node off: rebuilt without it (main.js mcd:rebuildChain), its data folder copied aside first
     return;
   }
 
   if (BK_PAGE === "restore") {
-    host.innerHTML = head(t("Restore from file"), t("Replaces this node's wallet and chain with the contents of a backup, then catches up to the chain tip from a MegaMMR node.")) +
+    host.innerHTML = head(t("Restore from file"), t("Replaces this node's wallet and chain with the contents of a backup, then catches up to the chain tip from a MegaMMR node.")) + offNote +
       filePick(t("Backup file")) +
       field("bkFilePw", t("Backup password"), `type="password" placeholder="${th("the password used when it was made")}"`) + backupModeQuestionHtml() + hostField +
       `<button class="btn btn--primary ps-btn ps-btn--main ps-btn--go" id="bkGo" data-label="${th("Restore this node")}">${th("Restore this node")}</button><div class="bk-status" id="bkStatus" role="status"></div>`;
@@ -767,14 +786,15 @@ function renderBackup() {
     $("bkGo").onclick = async () => { const f = chosen, picked = host.querySelector('.modeq .opt[aria-checked="true"]');
       const o = { host: $("bkHost").value.trim(), file: f, password: $("bkFilePw").value, mode: picked ? picked.dataset.mode : "" };
       // The main process checks the backup's key mode and builds the command; a refusal comes before the question below.
-      try { $("bkStatus").textContent = ""; await api.restoreBackup(Object.assign({ check: true }, o)); } catch (e) { if (!await offerWithoutDexicon(e)) { $("bkStatus").textContent = ipcError(e); return; } }
+      try { $("bkStatus").textContent = ""; await ensureNodeUp(); } catch (e) { $("bkStatus").textContent = ipcError(e); return; }
+      try { await api.restoreBackup(Object.assign({ check: true }, o)); } catch (e) { if (!await offerWithoutDexicon(e)) { $("bkStatus").textContent = ipcError(e); return; } }
       run("bkGo", t("Restore"), { host: o.host, resetsWallet: true, exec: () => api.restoreBackup(o) }, t("Replace this node?"),
       t("Minima will replace its wallet and chain with {f}.\n\n• The keys and coins this node holds now are GONE unless they are also in that backup.\n• Every key's use count is raised by 256, so the restored wallet never signs again with a one-time key it may already have used.\n• Any transaction still waiting to be mined is dropped.", { f: f }), t("Restore")); };
     return;
   }
 
   if (BK_PAGE === "megafile") {
-    host.innerHTML = head(t("Resync from a MegaMMR file"), t("Import a MegaMMR file from this computer. A light node is switched to MegaMMR mode for it and keeps the whole MegaMMR afterwards. Your wallet and seed phrase are not touched.")) + filePick(t("MegaMMR file")) +
+    host.innerHTML = head(t("Resync from a MegaMMR file"), t("Import a MegaMMR file from this computer. A light node is switched to MegaMMR mode for it and keeps the whole MegaMMR afterwards. Your wallet and seed phrase are not touched.")) + offNote + filePick(t("MegaMMR file")) +
       `<button class="btn btn--primary ps-btn ps-btn--main ps-btn--go" id="bkGo" data-label="${th("Import")}"${busyAttr()}>${th("Import")}</button><div class="bk-status" id="bkStatus" role="status"></div>
       ` + recoveryLogPane();
     wirePick("megammr"); paintImportProgress(LAST_STATUS);
@@ -803,7 +823,7 @@ function renderBackup() {
   }
 
   // Private keys: the seed phrase, and the rebuild of this wallet from a phrase.
-  host.innerHTML = head(t("Private keys"), t("Anyone who reads these words owns your funds. Write them down somewhere only you can reach: never in a photo, a note app or a message.")) +
+  host.innerHTML = head(t("Private keys"), t("Anyone who reads these words owns your funds. Write them down somewhere only you can reach: never in a photo, a note app or a message.")) + offNote +
     `<div class="eyebrow ps-label">${th("Seed")}</div>
     <button class="btn btn--outline ps-btn" id="bkShow">${th("Show seed phrase")}</button>
     <div class="eyebrow ps-label bk-gap">${th("Rebuild wallet from seed phrase")}</div>
@@ -813,10 +833,10 @@ function renderBackup() {
     `<button class="btn btn--danger ps-btn ps-btn--main ps-btn--go" id="bkGo" data-label="${th("Rebuild")}">${th("Rebuild")}</button><div class="bk-status" id="bkStatus" role="status"></div>`;
   // The phrase typed, then the system's prompt where there is one, both checked in the main process before the node is
   // asked (main/seedgate.js, 0.19.176); the seed is then shown for a minute at most, and only while the window is in front.
-  $("bkShow").onclick = () => secretAsk("seed", t("Show seed phrase"), async (typed) => {
+  $("bkShow").onclick = async () => { try { await ensureNodeUp(); } catch (e) { toast(ipcError(e), "err"); return; } secretAsk("seed", t("Show seed phrase"), async (typed) => {
     const r = await api.revealSeed(typed);
     secretReveal(t("Seed phrase"), r.phrase, r.system); r.phrase = "";
-  });
+  }); };
   const words = WordEntry.create($("bkWords"), { anyPhrase: true, clearClipboard: () => api.clip("") });
   wireModeQuestion(host);
   $("bkGo").onclick = async () => { const km = restoreMode(host); if (km.error) { toast(km.error, "err"); return; }
@@ -871,7 +891,8 @@ function paintHostProgress(s) {
     if (p.active && p.proofs != null && s.state === "starting") stages.push(t("Restarting the node…"));
   }
   box.hidden = false;
-  el("bkGo").disabled = !!p?.active || s?.state !== "running" || !!s?.resyncing || !!s?.megafileBusy;
+  if (s?.rescue?.active) stages.splice(0, stages.length, rescueWords(s.rescue));   // a rebuild with the node off: its own words
+  el("bkGo").disabled = !!p?.active || !!s?.resyncing || !!s?.megafileBusy || !!s?.rescue?.active;   // never only because the node is off (0.20.64)
   if (p && !p.active) el("bkGo").textContent = t("Resync");
   el("bkHost").disabled = !!p?.active;
   if (p?.active) el("bkHost").value = p.host;
@@ -980,7 +1001,55 @@ async function megaKeepNow() {
   try { const r = await api.megaKeep(); if (r && r.warning) toast(MainSaid.say(r.warning), "warn"); else toast(t("Cleared. The trading apps start again."), "ok"); } catch (e) { toast(ipcError(e), "err"); }
 }
 function megammrBrokenNotice() {
-  showActionSheet(t("This node's MegaMMR does not fit its chain"), [{ label: t("Turn MegaMMR off"), danger: true, onclick: megammrOffNow }], t(MEGAMMR_BROKEN_NOTE));
+  showActionSheet(t("This node's MegaMMR does not fit its chain"), [{ label: t("Rebuild chain from the network"), onclick: () => rebuildChainAsk() }, { label: t("Turn MegaMMR off"), danger: true, onclick: megammrOffNow }], t(MEGAMMR_BROKEN_NOTE));
+}
+// REBUILD THE CHAIN FROM THE NETWORK (0.20.64, main.js mcd:rebuildChain): the one way out of a chain that does not load, with the node off.
+const REBUILD_NOTE = N_("The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.");
+/** What a rebuild that did not complete said, in words. */
+const rebuildFailure = (r) => (r && r.rescue ? MainSaid.say(r.rescue.error || "") : String((r && r.reply && r.reply.error) || ""));
+/** A rebuild's progress and its end, in words (main/node-manager.js rescueInfo). */
+function rescueWords(r) {
+  if (!r) return "";
+  const out = [];
+  if (r.active) {
+    if (r.stage === "backup") out.push(t("Copying the node's data folder aside…"));
+    else if (r.stage === "starting") out.push(t("Starting the node to rebuild its chain…"));
+    else if (r.stage === "restarting") out.push(t("Restarting the node…"));
+    else { out.push(r.connected ? t("Connected to {host}", r) : t("Connecting to {host}…", r)); if (r.proofs != null) out.push(t("Coin proofs received: {n}", { n: r.proofs })); }
+  } else if (r.result === "complete") out.push(t("Chain rebuilt from {host}. The node is running.", r));
+  else if (r.result === "failed") out.push(t("{label} not completed. {e}", { label: t("Rebuild chain from the network"), e: MainSaid.say(r.error || "") }));
+  return out.join(" · ");
+}
+/** The Node tab's button (and the broken-MegaMMR notice's): asks, then rebuilds from the MegaMMR node; the words come back in the status. */
+async function rebuildChainAsk() {
+  const host = CFG.megammrHost || "";
+  const mega = !!(CFG.params || {}).megammr;
+  if (!await showConfirm(t("Rebuild chain from the network?"), t(REBUILD_NOTE, { host }) + (mega ? "\n\n" + t(MEGA_RESYNC_EMPTIES, { host }) : ""), t("Rebuild"))) return;
+  toast(t("Rebuilding the chain from {host}…", { host }));
+  try {
+    const r = await api.rebuildChain(host);
+    if (r && r.ok) toast(t("Chain rebuilt from {host}. The node is running.", { host }), "ok");
+    else toast(t("{label} not completed. {e}", { label: t("Rebuild chain from the network"), e: rebuildFailure(r) }), "err");
+  } catch (e) { toast(ipcError(e), "err"); }
+  CFG = await api.getConfig().catch(() => CFG);
+}
+/** Before a recovery action that needs the node's commands: a node that is off is started, and waited for. A node that cannot load its
+ *  chain is said so, with the way out; nothing here is ever greyed out only because the node is off. */
+async function ensureNodeUp() {
+  let s = await api.nodeStatus();
+  if (s.state === "running") return;
+  if (s.state !== "starting") { toast(t("Starting…")); s = await api.nodeStart(); }
+  const grace = Date.now() + 5000;   // Rescue node on: its rebuild begins a moment after a broken boot has stopped (main.js brokenExit)
+  for (const end = Date.now() + 10 * 60 * 1000; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) {
+    s = await api.nodeStatus();
+    if (s.state === "running") return;
+    if (s.rescue && s.rescue.active) continue;
+    if (s.state === "error" && (s.cascadeBroken || s.megammrBroken) && CFG.rescueAuto !== false && Date.now() < grace) continue;
+    if (s.state === "error" || (s.state === "stopped" && !s.resyncing)) break;
+  }
+  if (s.rescue && s.rescue.result === "failed" && s.rescue.error) throw new Error(MainSaid.say(s.rescue.error));
+  if (s.cascadeBroken || s.megammrBroken) throw new Error(t("The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again."));
+  throw new Error(s.lastError ? MainSaid.say(s.lastError) : t("The node did not start. Start it from the Node tab, then try again."));
 }
 /** Turn MegaMMR off from anywhere (the Node tab, the notice): the warning, the question, then main (it works with the node stopped). */
 async function megammrOffNow() {
@@ -1376,7 +1445,7 @@ function chooseLanguage() {
 let LAST_STATUS = null;
 /** A MegaMMR file import, a restore, a MegaMMR switch or a resync is running (main.js nodeBusy): what would stop, restart or reset the
  *  node, or change how it starts, is disabled meanwhile (main refuses it anyway, with the reason). */
-const nodeBusyNow = () => !!(LAST_STATUS && (LAST_STATUS.resyncing || LAST_STATUS.megafileBusy));
+const nodeBusyNow = () => !!(LAST_STATUS && (LAST_STATUS.resyncing || LAST_STATUS.megafileBusy || (LAST_STATUS.rescue && LAST_STATUS.rescue.active)));
 const busyAttr = () => (nodeBusyNow() ? ` disabled title="${th("A resync, an import, a restore or a MegaMMR switch is already running. Wait for it to finish. Nothing was changed.")}"` : "");
 function relang() {
   I18N.apply(document);
@@ -3699,13 +3768,15 @@ function renderNode(s) {
     ${row(t("Network"), esc(CFG.network))}
     ${row(t("RPC port"), esc(s.rpcPort || CFG.basePort + 4))}
     ${s.lastError ? `<div class="home-row"><span class="home-row__k">${th("Error")}</span><span class="home-row__v" style="color:var(--red)">${esc(MainSaid.say(s.lastError))}</span></div>` : ""}
+    ${s.rescue && s.rescue.result !== "notneeded" ? `<div class="home-row"><span class="home-row__k">${th("Rebuild chain from the network")}</span><span class="home-row__v" role="status"${s.rescue.result === "failed" ? ' style="color:var(--red)"' : ""}>${esc(rescueWords(s.rescue))}</span></div>` : ""}
+    ${s.rescue && s.rescue.backup ? `<div class="home-row"><span class="home-row__k">${th("Copy of the data folder before the rebuild")}</span><span class="home-row__v bk-mono" style="overflow-wrap:anywhere">${esc(s.rescue.backup)}</span></div><button class="btn btn--outline" data-copy="${esc(s.rescue.backup)}">${th("Copy full path")}</button>` : ""}
     ${s.megammrBroken && s.state !== "error" ? `<div class="home-row"><span class="home-row__k">${th("This node's MegaMMR does not fit its chain")}</span><span class="home-row__v" style="color:var(--red);white-space:pre-wrap">${th(MEGAMMR_BROKEN_NOTE)}</span></div>` : ""}
     ${s.portOwner ? row(t("Port {basePort} held by", { basePort: esc(s.portOwner.port || CFG.basePort) }), t("pid {pid} · {command}", { pid: esc(s.portOwner.pid), command: esc(s.portOwner.command) })) : ""}
     <div class="home-actions">
       <button class="btn btn--outline" id="nRestart"${busyAttr()}>${s.state === "stopped" ? th("Start node") : th("Restart node")}</button>
       ${s.state === "error" ? `<button class="btn btn--outline" id="nReclaim"${busyAttr()}>${th("Start again")}</button>` : ""}
       ${s.megammrBroken ? `<button class="btn btn--danger" id="nMegaOff"${busyAttr()}>${th("Turn MegaMMR off")}</button>` : ""}
-      ${s.cascadeBroken ? `<button class="btn btn--outline" id="nRescue">${th("Startup Params")}</button>` : ""}
+      ${s.rebuildOffered ? `<button class="btn btn--primary" id="nRebuild"${busyAttr()}>${th("Rebuild chain from the network")}</button>` : ""}
       ${CFG.network !== "solo" ? `<button class="btn btn--outline" id="nContrib"${busyAttr()}>${contributing ? th("Stop contributing to the network") : th("Contribute to the network")}</button>` : ""}
       <button class="btn btn--outline" id="nReconfig">${th("Reconfigure node")}</button>
     </div>
@@ -3733,7 +3804,7 @@ function renderNode(s) {
   };
   el("nReconfig").onclick = () => selectTab("params");
   if (el("nMegaOff")) el("nMegaOff").onclick = megammrOffNow;   // with the node stopped too: a broken MegaMMR can stop it at every start
-  if (el("nRescue")) el("nRescue").onclick = () => selectTab("params");
+  if (el("nRebuild")) el("nRebuild").onclick = rebuildChainAsk;   // with the node off, crashed or refusing to boot (0.20.64)
   el("nRestart").onclick = async () => { if (!await nodeStopOk()) return; toast(t("Restarting node…")); api.nodeRestart(stopAck()).catch(e => toast(ipcError(e), "err")); };
   const nReclaim = el("nReclaim");
   if (nReclaim) nReclaim.onclick = async () => { nReclaim.disabled = true; nReclaim.textContent = t("Starting…"); try { await api.nodeReclaim(); toast(t("Node restarting…"), "ok"); } catch (e) { toast(e.message || String(e), "err"); } };

@@ -147,7 +147,7 @@ test("every megammrsync screen confirms first, and a replaced wallet drops the o
 
 test("the seed phrase is read only on request, shown only on its screen, and never stored or logged", () => {
   const body = source("renderBackup");
-  assert.ok(/\$\("bkShow"\)\.onclick = \(\) => secretAsk\("seed", [\s\S]*?await api\.revealSeed\(typed\)/.test(body), "the seed is read when Show seed phrase is pressed, through the gate (0.19.176)");
+  assert.ok(/\$\("bkShow"\)\.onclick = async \(\) => \{ try \{ await ensureNodeUp\(\); \} catch \(e\) \{ toast\(ipcError\(e\), "err"\); return; \} secretAsk\("seed", [\s\S]*?await api\.revealSeed\(typed\)/.test(body), "the seed is read when Show seed phrase is pressed, through the gate (0.19.176)");
   assert.ok(app.includes('if (activeView === "backup" && view !== "backup") el("backupBody").innerHTML = "";'), "leaving the screen removes the words from the page");
   assert.ok(!/console\.\w+\([^)]*(phrase|seed|pw\b|password)/i.test(app), "nothing logs a phrase or a password");
   assert.ok(!/saveConfig\(\{[^}]*(phrase|seed|password)/i.test(app), "nothing saves one");

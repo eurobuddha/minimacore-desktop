@@ -66,7 +66,7 @@ test("M1: the import says it is running in the node's status, and the window dis
   assert.match(snapshot, /resyncing: !!this\.resyncing\b/);
   assert.match(snapshot, /megafileBusy: this\.megafileBusy \|\| ""/);
   const app = read("renderer/app.js");
-  assert.ok(/const nodeBusyNow = \(\) => !!\(LAST_STATUS && \(LAST_STATUS\.resyncing \|\| LAST_STATUS\.megafileBusy\)\);/.test(app));
+  assert.ok(app.includes("const nodeBusyNow = () => !!(LAST_STATUS && (LAST_STATUS.resyncing || LAST_STATUS.megafileBusy || (LAST_STATUS.rescue && LAST_STATUS.rescue.active)));"));
   for (const id of ["nRestart", "nReclaim", "nMegaOff", "nContrib", "pSave", "pSaveRestart"]) assert.ok(new RegExp('id="' + id + '"\\$\\{busyAttr\\(\\)\\}').test(app), id + " disabled while busy");
   assert.ok(app.includes('(page === "megafile" && importing) || (page === "resync" && !!hostProgress)'), "only recovery progress pages bypass the busy state");
   assert.ok(/data-bk="\$\{r\[0\]\}"\$\{nodeBusyNow\(\) && !\/\^\(chat\|mail\|create\)\$\/\.test\(r\[0\]\) && !canReadProgress\(r\[0\]\) \? busyAttr\(\)/.test(app), "Backup & Recovery: Restore, Resync, Rebuild, Turn MegaMMR off (the import's own row leads back to its progress)");

@@ -172,7 +172,7 @@ test("main: the general command channel refuses vault and seedrandom without a p
   assert.ok(/appendTerm\(c\.split\(\/\\s\+\/\)\[0\], "cmd"\)/.test(run), "only its verb is shown in the output");
   const reveal = app.slice(app.indexOf("function secretReveal("), app.indexOf("// Export: the phone asks"));
   assert.ok(!/appendTerm|TERM_ITEMS|clip|copy\(/.test(reveal) && /setTimeout\(end, 60000\)/.test(reveal) && /window\.addEventListener\("blur", end\)/.test(reveal), "the reply: never in the output or a copy, gone after a minute and on blur");
-  assert.ok(/\$\("bkShow"\)\.onclick = \(\) => secretAsk\("seed", t\("Show seed phrase"\), async \(typed\) => \{\s*const r = await api\.revealSeed\(typed\);\s*secretReveal\(t\("Seed phrase"\), r\.phrase, r\.system\);/.test(app), "Show seed phrase goes through the same gate");
+  assert.ok(/\$\("bkShow"\)\.onclick = async \(\) => \{ try \{ await ensureNodeUp\(\); \} catch \(e\) \{ toast\(ipcError\(e\), "err"\); return; \} secretAsk\("seed", t\("Show seed phrase"\), async \(typed\) => \{\s*const r = await api\.revealSeed\(typed\);\s*secretReveal\(t\("Seed phrase"\), r\.phrase, r\.system\);/.test(app), "Show seed phrase goes through the same gate (0.20.64: after the node is started if it was off)");
 });
 
 // ---- 0.19.188: the system check names the exact, whole command (released 0.18.176, 0.18.184, 0.18.186) ----
@@ -642,7 +642,7 @@ test("a path with the NT prefix (\\??\\UNC\\host\\share, /??/UNC/…) is refused
 test("a stop the guard let go that failed with the node still running ends the hold: the retry is asked again (mcd:cmd, mcd:nodeRestart)", async () => {
   const V = require("../main/cmdverb.js"), R = require("../main/restore.js"), I = require("../main/inflight.js"), main = SRC("main/main.js"), hs = {};
   const h = main.slice(main.indexOf('ipcMain.handle("mcd:cmd", async'), main.indexOf("// Clipboard writes"));
-  const node = { state: "running", rpcPort: () => 0 }; let asked = 0, reply = { status: false, error: "wrong password" };
+  const node = { state: "running", rpcPort: () => 0, runStopping: async () => reply }; let asked = 0, reply = { status: false, error: "wrong password" };   // a stopping command goes through runStopping (0.20.64)
   const stopGuard = I.stopGuard({ running: () => node.state === "running", gather: async () => ({}), ask: async () => { asked++; return true; }, log() {} });   // nothing readable: always asked
   const mayStop = async (ack, action) => { if (!await stopGuard.pass(ack, action)) throw new Error("The node keeps running: nothing was stopped."); };
   const at = main.indexOf("async function held(op"); assert.ok(at > 0, "main has held()");
@@ -723,7 +723,7 @@ test("keyuses: one signature at most 262143; a figure given to every key at most
 test("a quit or import whose connection is cut keeps the stop guard's hold; the node's own refusal still ends it; a restart that threw still ends it", async () => {
   const V = require("../main/cmdverb.js"), R = require("../main/restore.js"), I = require("../main/inflight.js"), main = SRC("main/main.js"), hs = {};
   const h = main.slice(main.indexOf('ipcMain.handle("mcd:cmd", async'), main.indexOf("// Clipboard writes"));
-  const node = { state: "running", rpcPort: () => 0 }; let asked = 0, answer = () => { const e = new Error("socket hang up"); e.code = "ECONNRESET"; throw e; };
+  const node = { state: "running", rpcPort: () => 0, runStopping: async () => answer() }; let asked = 0, answer = () => { const e = new Error("socket hang up"); e.code = "ECONNRESET"; throw e; };
   const stopGuard = I.stopGuard({ running: () => node.state === "running", gather: async () => ({}), ask: async () => { asked++; return true; }, log() {} });
   const mayStop = async (ack, action) => { if (!await stopGuard.pass(ack, action)) throw new Error("The node keeps running: nothing was stopped."); };
   const at = main.indexOf("async function held(op"); assert.ok(at > 0);

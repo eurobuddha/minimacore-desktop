@@ -265,7 +265,8 @@ ipcMain.handle("mcd:cmd", async (_e, command) => {
   if (restore.isResync(command)) { await mayStop(); return seedgate.scrubReply(await held(() => runResync(command)), command); }   // secret parameters never echoed back (0.19.282)   // it ends by stopping the node: main's own question when anything is in flight (0.19.268)
   // quit, an archive / mysql / reset resync or import, megammr import: the node stops at the end (0.19.283): the same guard as every other stop
   const stops = restore.stopsNode(command); if (stops) await mayStop();
-  const run = (c) => (stops ? (f) => held(f, true) : (f) => f())(() => rpc.rpcCall(node.rpcPort(), config.rpcSecret(), c));   // a stop the node refused ends its hold (0.19.319); no answer does not (0.19.326)
+  // ...and nothing else reaches the node from that command until it has stopped or started again (node-manager runStopping, 0.20.64)
+  const run = (c) => (stops ? (f) => held(f, true) : (f) => f())(() => stops ? node.runStopping(c) : rpc.rpcCall(node.rpcPort(), config.rpcSecret(), c));   // a stop the node refused ends its hold (0.19.319); no answer does not (0.19.326)
   // Shared-node fund-safety: a MINIMA `send` (wallet Send/Split) must not auto-select anyone-can-spend beacon dust
   // (PandaPools etc.) as its input → KeyRow.getPrivateKey() null. Pin it to a signable coin. Non-send cmds pass through.
   const pinned = await pinMinimaSend(run, command, { minCoinage: 3 });   // it reads the verb as the node does (main/cmdverb.js) and passes anything that is not a MINIMA send unchanged; never a coin too young to spend
@@ -440,6 +441,38 @@ ipcMain.handle("mcd:pickFolder", async () => {
 
 ipcMain.handle("mcd:nodeStatus", () => node.snapshot());
 ipcMain.handle("mcd:nodeStart", async () => { notBusy(); await node.start(); return node.snapshot(); });
+// REBUILD THE CHAIN FROM THE NETWORK (0.20.64): Resync node, and the Node tab's one button for a broken cascade or MegaMMR, whether the
+// node runs or not. Running: the ordinary megammrsync (the stop guard, then node-manager runResync). Off, crashed or refusing to boot:
+// node-manager rescueChain (the data folder copied aside, -rescuenode for one start, cleared after). A node that came up with nothing to
+// rebuild is then resynced as asked. → { how: "resync" | "rescue", ok, reply?, rescue? }
+/** Rebuild the chain from the MegaMMR node `host` (config megammrHost by default): Resync node on a running node, the node's own
+ *  boot rescue (node.rescueChain) on one that is off. The Node tab's button, Resync node with the node off, and Rescue node (below). */
+async function rebuildChain(host) {
+  host = String(host == null || host === "" ? config.load().megammrHost : host).trim();
+  if (!/^[\w.-]+:\d+$/.test(host)) throw new Error("MegaMMR host must be host:port.");
+  const resync = async () => {
+    const c = "megammrsync action:resync host:" + host;
+    await mayStop();
+    const reply = await held(() => runResync(c));
+    if (reply && reply.status === true) config.save({ megammrHost: host });
+    return { how: "resync", ok: !!(reply && reply.status === true), reply: seedgate.scrubReply(reply, c) };
+  };
+  if (node.state === "running") return resync();
+  notBusy();
+  const r = await node.rescueChain(host);
+  if (r.result === "notneeded" && node.state === "running") return resync();
+  if (r.result === "complete") { config.save({ megammrHost: host }); await megafile.resynced(); }
+  return { how: "rescue", ok: r.result === "complete", rescue: node.snapshot().rescue };
+}
+ipcMain.handle("mcd:rebuildChain", (_e, host) => rebuildChain(host));
+// RESCUE NODE (Startup Params, on unless switched off): a node that stops because its chain does not load is rebuilt from the
+// MegaMMR node by itself, the data folder copied aside first, as the Node tab's button does. Once per such stop: a rebuild that
+// fails leaves the node off with its reason and the button (no retry loop; the next Start tries again).
+node.on("brokenExit", () => {
+  if (config.load().rescueAuto === false) return;
+  node.log("[app] the node's chain does not load and Rescue node is on: rebuilding it from " + config.load().megammrHost);
+  rebuildChain().catch((e) => node.log("[app] Rescue node could not rebuild the chain: " + ((e && e.message) || e)));
+});
 // Stop whatever node holds our port/data folder (an earlier launch's), then start. Same reclaim as every start.
 ipcMain.handle("mcd:nodeReclaim", async (_e, ack) => { await mayStop(ack, "reclaim"); return held(async () => { await node.stop(); await node.start(); return node.snapshot(); }); });
 ipcMain.handle("mcd:nodeStop", async (_e, ack) => { await mayStop(ack, "stop"); return held(async () => { await node.stop(); return node.snapshot(); }); });
@@ -467,12 +500,18 @@ async function guardStop(ack, action) { if (!await stopGuard.pass(ack, action)) 
 // changes how it starts: Stop, Restart, Start, the node kind, Startup Params, Resync, Rebuild, the Terminal's stopping commands and the
 // Web Wallet's MegaMMR switch all come through mayStop (or saveConfigPatch / nodeStart), refused with the plain reason. A restart in the
 // middle of an import cuts it after the node reset its chain; a start without -megammr deletes the MegaMMR it is writing.
-const nodeBusy = () => megafile.busy() || !!node.resyncing;
+const nodeBusy = () => megafile.busy() || !!node.resyncing || !!node.rescueRun;
 // The other apps' background loops (Mail, miniMall, Vestr, Future Cash Next) while a MegaMMR file import (or a restore, a
 // MegaMMR switch) runs: the node's chain and balance are being replaced. Not for the life of a marker: only the trading engines wait for that. Stopped when the import holds the engines; their start sites refuse meanwhile
 // and start them again at the first node status after (main/freeze.js paused, the Future Cash Next site below).
-const loopsPaused = () => megafile.busy();   // only while an import, a restore or a MegaMMR switch actually runs
+// 0.20.64: and while a resync or a rebuild from the network runs. On 7 Dec 2026 miniMall's pass, the wallet's reads and the rest kept
+// reaching a node that megammrsync was saving, and its chain never loaded again. They are stopped when one begins (below) and start again
+// at the first node status after; main/rpc.js refuses whatever else would reach the node meanwhile (node-manager holdRpc).
+const rebuilding = () => !!node.resyncing || !!node.rescueRun;
+const loopsPaused = () => megafile.busy() || rebuilding();
 function pauseLoops() { mail.stopLoop(); shop.stopLoop(); vestr.stopLoop(); futurecash.stop().catch(() => {}); }
+let loopsHeld = false;
+node.on("status", () => { const now = rebuilding(); if (now && !loopsHeld) pauseLoops(); loopsHeld = now; });
 // While one runs, the Terminal does not touch the chain, the MegaMMR, the archive or a backup either (main/seedgate.js checkCommand io.busy).
 const busyRefusal = (c) => (nodeBusy() && cmdverb.parts(c).some(part => ["megammr", "archive", "backup", "restore"].some(v => cmdverb.beginsAs(part, v))) ? require("./megammrfile").BUSY : "");
 seedgate.setBusyCheck(busyRefusal);

@@ -7804,3 +7804,68 @@
   "Re-post your beacon every few hours while the desktop node is running so people can find you in Discover.": "Поки настільний вузол працює, він кожні кілька годин повторює ваш сигнал, щоб вас могли знайти в розділі пошуку.",
   "Claim your Salon first to send messages.": "Щоб надсилати повідомлення, спочатку зареєструйте свій Salon."
 });
+
+// 0.20.64: rebuild the chain from the network with the node off (main/node-manager.js rescueChain), and nothing sent to a node being rebuilt
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Rebuild chain from the network": "Відновити ланцюжок із мережі",
+  "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.": "Спочатку застосунок повністю копіює теку даних вузла вбік (гаманець, ключі та ланцюжок) і зберігає цю копію. Потім вузол відновлює свій ланцюжок із {host}, і застосунок знову запускає його.\n\n• Гаманець, ключі та кошти не зачіпаються.\n• Транзакції, які ще чекають на майнінг, відкидаються.",
+  "Copying the node's data folder aside…": "Копіювання теки даних вузла вбік…",
+  "Starting the node to rebuild its chain…": "Запуск вузла для відновлення ланцюжка…",
+  "Chain rebuilt from {host}. The node is running.": "Ланцюжок відновлено з {host}. Вузол працює.",
+  "Rebuild chain from the network?": "Відновити ланцюжок із мережі?",
+  "Rebuilding the chain from {host}…": "Відновлення ланцюжка з {host}…",
+  "The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again.": "Вузол не може завантажити свій ланцюжок. Спочатку відновіть його з мережі («Синхронізація вузла» або кнопка на вкладці «Вузол»), потім спробуйте знову.",
+  "The node did not start. Start it from the Node tab, then try again.": "Вузол не запустився. Запустіть його на вкладці «Вузол», потім спробуйте знову.",
+  "The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.": "Вузол вимкнено. Кожна дія тут спершу запускає його; «Синхронізація вузла» відновлює ланцюжок, навіть якщо вузол не може запуститися.",
+  "Copy of the data folder before the rebuild": "Копія теки даних до відновлення",
+  "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.": "Файли ланцюжка цього вузла не збігаються між собою (вузол повідомляє \"Your Cascade is BROKEN\"), тому вузол зупиняється під час кожного запуску. Гаманець, ключі та кошти не зачеплено. Натисніть «Відновити ланцюжок із мережі» на цій вкладці «Вузол»: застосунок скопіює теку даних вузла вбік, відновить ланцюжок із вашого вузла MegaMMR і знову запустить вузол.",
+  "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.": "Вузол синхронізується заново: йому нічого не надсилається, доки синхронізація не завершиться й вузол знову не запуститься.",
+  "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.": "Вузол відновлює свій ланцюжок із мережі: йому нічого не надсилається, доки він не закінчить і знову не запуститься.",
+  "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.": "Вузол зупинився, не повідомивши, як пройшло відновлення. Більше нічого не змінено: перегляньте журнали, потім знову натисніть «Відновити ланцюжок із мережі».",
+  "The node stopped before the rebuild began: {why}": "Вузол зупинився до початку відновлення: {why}",
+  "The chain was rebuilt, but the node did not start again: {why}": "Ланцюжок відновлено, але вузол не запустився знову: {why}",
+  "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.": "Через {min} хв вузол усе ще відновлюється. Застосунок більше не чекає на нього, але й не зупиняє його: стежте за журналами.",
+  "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.": "Перед відновленням не вдалося скопіювати теку даних вузла вбік ({error}), тому вузол не запущено й нічого не змінено.",
+  "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs.": "Вузол не вимкнено (його стан: {state}): так ланцюжок відновлюється з мережі, лише поки вузол зупинено. Поки він працює, використовуйте «Синхронізація вузла»."
+}, { review: [
+  "Rebuild chain from the network",
+  "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.",
+  "Copying the node's data folder aside…",
+  "Starting the node to rebuild its chain…",
+  "Chain rebuilt from {host}. The node is running.",
+  "Rebuild chain from the network?",
+  "Rebuilding the chain from {host}…",
+  "The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again.",
+  "The node did not start. Start it from the Node tab, then try again.",
+  "The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.",
+  "Copy of the data folder before the rebuild",
+  "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.",
+  "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.",
+  "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.",
+  "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.",
+  "The node stopped before the rebuild began: {why}",
+  "The chain was rebuilt, but the node did not start again: {why}",
+  "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.",
+  "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.",
+  "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs."
+] });
+
+// 0.20.64: Rescue node in Startup Params (on by default: a chain that does not load is rebuilt from the MegaMMR node by itself)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "Rescue node": "Рятувальний вузол",
+  "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.": "Увімк. (за замовчуванням): коли вузол зупиняється, бо файли його ланцюжка не завантажуються, застосунок сам копіює теку даних вузла вбік, відновлює ланцюжок із вказаного нижче вузла MegaMMR і знову запускає вузол. Вимк.: вкладка «Вузол» натомість пропонує «Відновити ланцюжок із мережі». Цей самий вузол MegaMMR використовує «Синхронізація вузла».",
+  "The MegaMMR node must be host:port (a name or IP address, a colon, a port number).": "Вузол MegaMMR має бути у вигляді host:port (імʼя або IP-адреса, двокрапка, номер порту)."
+}, { review: [
+  "Rescue node",
+  "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.",
+  "The MegaMMR node must be host:port (a name or IP address, a colon, a port number)."
+] });
+
+// 0.20.64: a Terminal command that stops the node holds it; no room for the data folder copy before a rebuild
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("uk", {
+  "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.": "Вузол виконує команду, яка зупиняє його або перезаписує його ланцюжок: нічого іншого йому не надсилається, доки він не зупиниться або знову не запуститься.",
+  "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again.": "Недостатньо вільного місця на диску, щоб скопіювати теку даних вузла вбік перед відновленням: для копії потрібно {need} (тека та запас), а вільно {free}. Нічого не скопійовано, вузол не запущено й нічого не змінено. Звільніть місце на диску, потім знову натисніть «Відновити ланцюжок із мережі»."
+}, { review: [
+  "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.",
+  "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again."
+] });

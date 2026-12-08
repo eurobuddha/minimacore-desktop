@@ -66,6 +66,8 @@ const DEFAULTS = {
   // duty. A hardcoded address that moves silently breaks seed RESTORE for every new install, and the
   // user cannot tell a moved host from a broken restore. DNS lets the host move without a release.
   megammrHost: "eurobuddha.com:9001",  // megammrsync host for a seed RESTORE (app concept, not a jar param)
+  rescueAuto: true,          // Rescue node (Startup Params, 0.20.64): a chain that does not load at boot is rebuilt from megammrHost by
+                             // itself (main.js brokenExit). On for every install, an upgraded one too, until switched off.
   basePort: flavor.basePort, // -port. The released app: 12001 (avoids 9001 jar / 11001 android / 14001 classic / 16001 desktop).
                              // Another flavour has its own default (main/flavor.js), so both can run at once.
   contribute: false,         // "Contribute to the network": -server role + UPnP/NAT-PMP port mapping

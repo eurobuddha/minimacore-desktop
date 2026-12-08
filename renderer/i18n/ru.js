@@ -7804,3 +7804,68 @@
   "Re-post your beacon every few hours while the desktop node is running so people can find you in Discover.": "Пока настольный узел работает, каждые несколько часов он повторяет ваш сигнал, чтобы вас могли найти в разделе поиска.",
   "Claim your Salon first to send messages.": "Чтобы отправлять сообщения, сначала зарегистрируйте свой Salon."
 });
+
+// 0.20.64: rebuild the chain from the network with the node off (main/node-manager.js rescueChain), and nothing sent to a node being rebuilt
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Rebuild chain from the network": "Восстановить цепочку из сети",
+  "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.": "Сначала приложение целиком копирует папку данных узла в сторону (кошелёк, ключи и цепочку) и сохраняет эту копию. Затем узел восстанавливает свою цепочку с {host}, и приложение снова запускает его.\n\n• Кошелёк, ключи и средства не затрагиваются.\n• Транзакции, ещё ожидающие майнинга, отбрасываются.",
+  "Copying the node's data folder aside…": "Копирование папки данных узла в сторону…",
+  "Starting the node to rebuild its chain…": "Запуск узла для восстановления цепочки…",
+  "Chain rebuilt from {host}. The node is running.": "Цепочка восстановлена с {host}. Узел работает.",
+  "Rebuild chain from the network?": "Восстановить цепочку из сети?",
+  "Rebuilding the chain from {host}…": "Восстановление цепочки с {host}…",
+  "The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again.": "Узел не может загрузить свою цепочку. Сначала восстановите её из сети («Синхронизация узла» или кнопка на вкладке «Узел»), затем попробуйте снова.",
+  "The node did not start. Start it from the Node tab, then try again.": "Узел не запустился. Запустите его на вкладке «Узел», затем попробуйте снова.",
+  "The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.": "Узел выключен. Каждое действие здесь сначала запускает его; «Синхронизация узла» восстанавливает цепочку, даже если узел не может запуститься.",
+  "Copy of the data folder before the rebuild": "Копия папки данных до восстановления",
+  "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.": "Файлы цепочки этого узла не совпадают друг с другом (узел сообщает \"Your Cascade is BROKEN\"), поэтому узел останавливается при каждом запуске. Кошелёк, ключи и средства не тронуты. Нажмите «Восстановить цепочку из сети» на этой вкладке «Узел»: приложение скопирует папку данных узла в сторону, восстановит цепочку с вашего узла MegaMMR и снова запустит узел.",
+  "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.": "Узел синхронизируется заново: ему ничего не отправляется, пока синхронизация не завершится и узел снова не запустится.",
+  "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.": "Узел восстанавливает свою цепочку из сети: ему ничего не отправляется, пока он не закончит и снова не запустится.",
+  "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.": "Узел остановился, не сообщив, как прошло восстановление. Больше ничего не изменено: посмотрите журнал, затем снова нажмите «Восстановить цепочку из сети».",
+  "The node stopped before the rebuild began: {why}": "Узел остановился до начала восстановления: {why}",
+  "The chain was rebuilt, but the node did not start again: {why}": "Цепочка восстановлена, но узел не запустился снова: {why}",
+  "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.": "Через {min} мин узел всё ещё восстанавливается. Приложение больше не ждёт его, но и не останавливает: следите за журналом.",
+  "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.": "Перед восстановлением не удалось скопировать папку данных узла в сторону ({error}), поэтому узел не запущен и ничего не изменено.",
+  "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs.": "Узел не выключен (его состояние: {state}): так цепочка восстанавливается из сети, только пока узел остановлен. Пока он работает, используйте «Синхронизация узла»."
+}, { review: [
+  "Rebuild chain from the network",
+  "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.",
+  "Copying the node's data folder aside…",
+  "Starting the node to rebuild its chain…",
+  "Chain rebuilt from {host}. The node is running.",
+  "Rebuild chain from the network?",
+  "Rebuilding the chain from {host}…",
+  "The node cannot load its chain. Rebuild it from the network first (Resync node, or the Node tab's button), then try again.",
+  "The node did not start. Start it from the Node tab, then try again.",
+  "The node is off. Each action here starts it first; Resync node rebuilds the chain even when the node cannot start.",
+  "Copy of the data folder before the rebuild",
+  "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.",
+  "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.",
+  "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.",
+  "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.",
+  "The node stopped before the rebuild began: {why}",
+  "The chain was rebuilt, but the node did not start again: {why}",
+  "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.",
+  "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.",
+  "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs."
+] });
+
+// 0.20.64: Rescue node in Startup Params (on by default: a chain that does not load is rebuilt from the MegaMMR node by itself)
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "Rescue node": "Спасательный узел",
+  "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.": "Вкл. (по умолчанию): когда узел останавливается, потому что файлы его цепочки не загружаются, приложение само копирует папку данных узла в сторону, восстанавливает цепочку с указанного ниже узла MegaMMR и снова запускает узел. Выкл.: вкладка «Узел» вместо этого предлагает «Восстановить цепочку из сети». Этот же узел MegaMMR использует «Синхронизация узла».",
+  "The MegaMMR node must be host:port (a name or IP address, a colon, a port number).": "Узел MegaMMR должен быть в виде host:port (имя или IP-адрес, двоеточие, номер порта)."
+}, { review: [
+  "Rescue node",
+  "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync node uses.",
+  "The MegaMMR node must be host:port (a name or IP address, a colon, a port number)."
+] });
+
+// 0.20.64: a Terminal command that stops the node holds it; no room for the data folder copy before a rebuild
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("ru", {
+  "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.": "Узел выполняет команду, которая останавливает его или перезаписывает его цепочку: ничего другого ему не отправляется, пока он не остановится или снова не запустится.",
+  "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again.": "Недостаточно свободного места на диске, чтобы скопировать папку данных узла в сторону перед восстановлением: для копии нужно {need} (папка и запас), а свободно {free}. Ничего не скопировано, узел не запущен и ничего не изменено. Освободите место на диске, затем снова нажмите «Восстановить цепочку из сети»."
+}, { review: [
+  "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.",
+  "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again."
+] });

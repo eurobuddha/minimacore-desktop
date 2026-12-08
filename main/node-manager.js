@@ -16,7 +16,7 @@ const path = require("path");
 const config = require("./config");
 const portmap = require("./portmap");
 const parlonsNotify = require("./parlons-notify");
-const { rpcCall } = require("./rpc");
+const { rpcCall, holdNode } = require("./rpc");
 const { createNodeLog, scrub } = require("./nodelog");
 const keymode = require("./keymode");
 const { megammrHeapMb } = require("./importfile");
@@ -49,7 +49,34 @@ const HEALTH_EVERY_MS = 10_000;
 // (Runtime.halt(0): exit code 0); with -mobile (the light role) it goes on with a start-up error and the MegaMMR that does not fit.
 // Proven on a private chain (0.19.389): a MegaMMR file whose MegaMMR is newer than its blocks, imported, makes the first.
 const MEGAMMR_BROKEN_HINT = "This node's MegaMMR does not fit its chain (the node says \"Your MEGAMMR is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Turn MegaMMR off on this Node tab: the MegaMMR file is deleted and the node starts again as a light node.";
-const CASCADE_BROKEN_HINT = "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. In Startup Params, set Rescue node to a MegaMMR node (host:port, the one Resync node uses) and press Save, then press Start again: the node rebuilds its chain from that node and stops. Then press Start again once more.";
+const CASCADE_BROKEN_HINT = "This node's chain files do not fit together (the node says \"Your Cascade is BROKEN\"), so the node stops at every start. Your wallet, keys and funds are not touched. Press Rebuild chain from the network on this Node tab: the app copies the node's data folder aside, rebuilds the chain from your MegaMMR node and starts the node again.";
+// REBUILD AT BOOT (-rescuenode, core MinimaDB.loadAllDB / Main MAIN_DO_RESCUE): a node whose chain files do not load says this line, runs
+// `megammrsync action:resync host:<rescuenode>` itself a second later, logs that command's JSON reply, and halts (exit code 0).
+const RESCUE_LINE = /^Minima @ \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2} \[[0-9.,]{1,8} (?:bytes|[ KMGTPE]B)\] : RESCUE NODE FOUND\.\. attempting rescue @ ([\w.-]+:\d+)$/;
+const LOGGER_LINE = /^Minima @ \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2} \[[0-9.,]{1,8} (?:bytes|[ KMGTPE]B)\] : (.*)$/;
+// What every other command is told while the node is rebuilt (main/rpc.js holdNode): said, never sent.
+const HOLD_RESYNC = "The node is resyncing: nothing is sent to it until the resync has finished and the node has started again.";
+const HOLD_RESCUE = "The node is rebuilding its chain from the network: nothing is sent to it until it has finished and started again.";
+const RESCUE_SILENT = "The node stopped without saying how the rebuild went. Nothing else was changed: look at the Logs, then press Rebuild chain from the network again.";
+const RESCUE_NOT_BEGUN = "The node stopped before the rebuild began: {why}";
+const RESCUE_NO_RESTART = "The chain was rebuilt, but the node did not start again: {why}";
+const RESCUE_SLOW = "The node is still rebuilding after {min} minutes. The app has stopped waiting for it, but has not stopped it: watch the Logs.";
+const RESCUE_COPY_FAILED = "The node's data folder could not be copied aside before the rebuild ({error}), so the node was not started and nothing was changed.";
+const RESCUE_NO_SPACE = "There is not enough free disk space to copy the node's data folder aside before the rebuild: the copy needs {need} (the folder and a margin), and {free} is free. Nothing was copied, the node was not started and nothing was changed. Free some disk space, then press Rebuild chain from the network again.";
+// A Terminal command that stops the node or rewrites its chain (main/restore.js stopsNode): what every other command is told meanwhile
+const HOLD_STOPPING = "The node is running a command that stops it or rewrites its chain: nothing else is sent to it until it has stopped or started again.";
+const RESCUE_BUSY = "The node is not off (it is {state}): the chain is rebuilt from the network this way only while the node is stopped. Use Resync node while it runs.";
+/** Bytes in a folder, every file under it (links not followed). */
+async function dirBytes(dir) {
+  let n = 0;
+  for (const e of await fs.promises.readdir(dir, { withFileTypes: true })) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) n += await dirBytes(p); else if (e.isFile()) n += (await fs.promises.lstat(p)).size;
+  }
+  return n;
+}
+const sizeText = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.ceil(b / 1e6) + " MB";
+const RESCUE_TIMES = Object.freeze({ rebuildMs: 120 * 60_000, upMs: 30 * 60_000, pollMs: 500 });
 const BLOCK_BOOT_LINE = /^Minima @ \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2} \[[0-9.,]{1,8} (?:bytes|[ KMGTPE]B)\] : Using NEW Block number as key uses keys!$/;
 const PARLONS = { version: /^\[parlons-node\] Parlons Node (\d+\.\d+\.\d+) /, up: "[parlons-node] account up: ", cape: "[parlons-node] Maxima cape up on port ",
   failed: ["[parlons-node] account layer FAILED to start: ", "[parlons-node] Maxima cape FAILED to start: "], refusing: "[parlons-node] REFUSING to start: " };
@@ -73,6 +100,7 @@ const stillNote = (pid, min) => "The node (pid " + pid + ") has not stopped afte
 // The node says it has BEGUN its shutdown (core Main.shutdown's first line: "Shut down started.." / "Shut down started.. Compacting All Databases").
 /** the reply of a command that has shut the node's insides down and saved (megammrsync, megammr import, archive resync, restore) */
 const SHUT_REPLY = /\brestart\b/i;
+const STOP_REPLY = /restart|shutting down|shut\s+down|shutdown complete/i;   // a stopping command's answer that it did stop the node (runStopping)
 const SHUT_STARTED_LINE = /^Minima @ \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}:\d{2} \[[0-9.,]{1,8} (?:bytes|[ KMGTPE]B)\] : Shut down started\.\.(?: Compacting All Databases)?$/;
 const SHUTDOWN_FILE = "minimacore-shutdown.json";   // in the data folder: how the last stop ended, and the MegaMMR it left (recordStop)
 const DB_SUB_MAX = 64;         // the most files looked at in one folder under databases/ (dbTouchedAt)
@@ -179,11 +207,15 @@ class NodeManager extends EventEmitter {
     this.wasMapped = false;
     this.lastNetRestart = 0;
     this.spawnFn = spawn;         // the one place java is launched from (scripts/keymode-test.cjs puts a stand-in here)
-    this.sys = { listeners, commandOf, alive, killPid, sleep, now: Date.now };   // what is asked of the OS about other processes (scripts/flavor-test.cjs puts stand-ins here)
+    this.sys = { listeners, commandOf, alive, killPid, sleep, now: Date.now, freeBytes: (dir) => { const st = fs.statfsSync(dir); return st.bavail * st.bsize; } };   // what is asked of the OS about other processes (scripts/flavor-test.cjs puts stand-ins here)
     this.stopTimes = STOP_TIMES;  // how long a stop waits before it signals (waitGone); the tests shorten them
     this.stopNote = "";           // said while a stop waits for the node to save (SAVING_NOTE)
     this.shutdownNotes = [];      // said from a start on: the last stop was cut short, the MegaMMR looks incomplete (startNotes, megaCoinsCheck)
-    this.rpc = (cmd) => rpcCall(this.rpcPort(), config.rpcSecret(), cmd);   // this node's RPC (the tests put a stand-in here too)
+    this.rpc = (cmd, opts) => rpcCall(this.rpcPort(), config.rpcSecret(), cmd, opts);   // this node's RPC (the tests put a stand-in here too)
+    this.rpcRelease = null;       // while set, main/rpc.js sends this node nothing but the holder's own commands (holdRpc)
+    this.rescueInfo = null;       // the last rebuild from the network (-rescuenode): { active, host, stage, backup, result, error, connected, proofs }
+    this.rescueRun = null;        // its wait, while one runs (rescueWait)
+    this.rescueTimes = RESCUE_TIMES;
     this.keyModeChecked = false;  // the running node's keys were read and are of the recorded mode (once per start)
     this.polled = false;          // this node start has answered a health poll: its boot is over (the boot line is believed only before)
     this.carry = { out: "", err: "" };   // the unfinished last line of each of the node's streams
@@ -509,6 +541,7 @@ class NodeManager extends EventEmitter {
   }
 
   async startInner() {
+    this.releaseRpc();   // a new process: whatever held the old one's port is over
     this.lastError = null;
     this.fatalHint = "";
     this.parlons = { ready: false, error: "", version: "", cape: false };
@@ -546,6 +579,21 @@ class NodeManager extends EventEmitter {
     const blocked = await this.reclaimStaleNode();
     if (blocked) { this.lastError = blocked; this.setState("error"); return; }
     this.startNotes();   // how the last stop ended, and the MegaMMR it left, before the node reads it
+    // A start with -rescuenode set may rebuild the chain at boot, before anything here could ask (core MinimaDB.loadAllDB): the data
+    // folder is copied aside FIRST, whole, every time. Not copied, not started. -rescuenode is one-shot (rescueEnd clears it whatever the
+    // outcome), so only a start meant to rebuild, or one left over from an older version, pays for the copy.
+    const rescueHost = (() => { try { return String(config.effectiveParams().rescuenode || ""); } catch (e) { return ""; } })();
+    this.rescueSeen = false; this.rescueResult = null; this.rescueHostAtStart = rescueHost;
+    if (rescueHost) {
+      const r = this.rescueInfo && this.rescueInfo.active ? this.rescueInfo : (this.rescueInfo = { active: true, host: rescueHost });
+      Object.assign(r, { host: rescueHost, stage: "backup", backup: "", result: "", error: "", connected: false, proofs: null }); this.emit("status", this.snapshot());
+      try { r.backup = await this.copyAside(); }
+      catch (e) {
+        // not copied, not started; -rescuenode cleared (rescueEnd), so a plain Start boots normally even on a full disk
+        this.lastError = e.message; this.log("[app] node NOT started: " + e.message); this.rescueEnd({ result: "failed", error: e.message }); this.setState("error"); return;
+      }
+      r.stage = "starting";
+    }
     try { writermark.mark(this.dataDir(), APPVER, flavor.appId); }
     catch (e) { this.lastError = "the data folder could not be marked with this app's version (" + e.message + "): the node was not started"; this.log("[app] node NOT started: " + this.lastError); this.setState("error"); return; }
     // Redact EVERY secret, not just the RPC password. effectiveParams() resolves the Keychain markers back to
@@ -587,19 +635,26 @@ class NodeManager extends EventEmitter {
     p.on("exit", (code, sig) => {
       this.log("[app] node exited code=" + code + " sig=" + sig);
       this.proc = null;
+      this.releaseRpc();   // the process that was being rebuilt is gone
       try { fs.unlinkSync(this.pidfilePath()); } catch (e) {}
       this.stopHealth();
-      if (this.resyncing && !this.fatalHint) this.setState("stopped");   // megammrsync ends by shutting the node down: expected, and runResync starts it again
+      // a rebuild at boot halts the node when it has finished, by design: rescueWait carries on from here
+      if (this.rescueSeen) { this.resyncing = false; this.lastError = null; this.setState("stopped"); portmap.stop().catch(e => {}); }
+      else if (this.resyncing && !this.fatalHint) this.setState("stopped");   // megammrsync ends by shutting the node down: expected, and runResync starts it again
       else if (this.state !== "stopping") {
         this.lastError = this.fatalHint || ("node exited unexpectedly (" + (code ?? sig) + ")");
         this.setState("error");
+        // a chain that does not load, met outside a rebuild: main.js rebuilds it from the network by itself when Rescue node is on,
+        // once the router port is let go below (a start racing that release would lose its mapping)
+        const broken = (this.cascadeBroken || this.megammrBroken) && !(this.rescueInfo && this.rescueInfo.active);
         // The node died on its own — release the router port rather than leave it forwarding to nothing,
         // and stop the retry/watchdog timers. Only on UNEXPECTED exit: a planned stop() already released
         // it, and doing it here too would race the remap that restart()'s start() kicks off.
-        portmap.stop().catch(e => {});
+        portmap.stop().catch(e => {}).then(() => { if (broken && !this.proc && !this.starting) this.emit("brokenExit"); });
       } else this.setState("stopped");
     });
     this.startHealth();
+    if (rescueHost && !this.rescueRun) this.rescueRun = this.rescueWait().finally(() => { this.rescueRun = null; });
   }
 
   /**
@@ -639,7 +694,7 @@ class NodeManager extends EventEmitter {
     const believed = () => !!this.shutCmdAt && (this.shutCmdOk || quitOk);
     const mark = () => { if (!from) from = this.now(); };
     const closed = new Promise((res) => { try { p.once("close", res); } catch (e) { res(); } });   // its last lines are read before the stop is judged
-    const r = await this.waitGone({ alive: () => this.proc === p, quit: () => { mark(); this.quitSent = true; return this.rpc("quit").then((j) => { if (j && j.status === true) quitOk = true; return j; }, (e) => { if (refusedErr(e)) this.quitSent = false; throw e; }); },
+    const r = await this.waitGone({ alive: () => this.proc === p, quit: () => { mark(); this.quitSent = true; return this.rpc("quit", { throughHold: true }).then((j) => { if (j && j.status === true) quitOk = true; return j; }, (e) => { if (refusedErr(e)) this.quitSent = false; throw e; }); },
       signal: (sig) => { mark(); this.quitSent = true; try { p.kill(sig); } catch (e) {} },
       progressAt: () => Math.max(this.lastOutAt || 0, this.dbTouchedAt()), savedAt: () => (from && believed() && this.savedAt > from ? this.savedAt : 0),
       // for the RECORD of this stop only, never for a signal: what the log said after the app's own SIGTERM (a node saving in its shutdown hook)
@@ -858,6 +913,115 @@ class NodeManager extends EventEmitter {
 
   async restart() { await this.stop(); await this.start(); }
 
+  /** Nothing but the holder's own commands reaches this node until releaseRpc() (main/rpc.js holdNode). Once per process. */
+  holdRpc(why) { if (!this.rpcRelease) this.rpcRelease = holdNode(this.rpcPort(), why); }
+  releaseRpc() { const r = this.rpcRelease; this.rpcRelease = null; if (r) r(); }
+
+  /**
+   * The node's data folder, copied whole beside itself (<folder>-before-rescue-<time>) before a rebuild: wallet, keys and chain as they
+   * were. Written under a ".partial" name and renamed only once complete, so a copy that failed half-way never passes for a whole one.
+   * Nothing is ever deleted, not even that partial copy. → the copy's full path ("" when the folder does not exist yet). Throws when
+   * it could not be made (RESCUE_COPY_FAILED).
+   */
+  async copyAside() {
+    const src = this.dataDir().replace(/[\\/]+$/, "");
+    if (!fs.existsSync(src)) return "";
+    const dst = src + "-before-rescue-" + new Date(this.now()).toISOString().replace(/[:.]/g, "-"), tmp = dst + ".partial";
+    // room for a whole copy first (an APFS clone takes less, but that is not known beforehand): the folder plus 10% and 512 MB
+    const need = Math.ceil((await dirBytes(src)) * 1.1) + 512 * 1024 * 1024, free = this.sys.freeBytes(path.dirname(src));
+    if (free < need) throw new Error(RESCUE_NO_SPACE.replace("{need}", sizeText(need)).replace("{free}", sizeText(free)));
+    this.log("[app] copying the node's data folder aside before the rebuild: " + src + " to " + dst);
+    try {
+      // COPYFILE_FICLONE: a copy-on-write clone where the disk can make one (APFS), an ordinary copy where it cannot
+      await fs.promises.cp(src, tmp, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true, mode: fs.constants.COPYFILE_FICLONE });
+      await fs.promises.rename(tmp, dst);
+    } catch (e) {
+      throw new Error(RESCUE_COPY_FAILED.replace("{error}", ((e && e.message) || String(e)) + (fs.existsSync(tmp) ? "; the incomplete copy is left at " + tmp : "")));
+    }
+    this.log("[app] the node's data folder was copied whole to " + dst + " (wallet, keys and chain as they were before the rebuild)");
+    return dst;
+  }
+
+  /**
+   * A Terminal command that stops the node or rewrites its chain (main/restore.js stopsNode: quit, archive / mysql / reset, megammr
+   * import, restore, vault resetkeys). From the command until this process exits or the node is started again, nothing else reaches it
+   * (main/rpc.js holdNode): the pollers that reopened its databases while it saved (7 Dec 2026). Held on only when the node says it
+   * shut down or must be restarted (STOP_REPLY: "… shutting down now.. please restart after", "Restart Minima for restore …", quit's
+   * "Shutdown complete"); a refusal, or an answer that ran nothing (core compares the action exactly: action:RESYNC), lets go at once.
+   * No answer from a node still running keeps the hold (it may still be saving).
+   */
+  async runStopping(cmd) {
+    this.holdRpc(HOLD_STOPPING);
+    let j;
+    try { j = await this.rpc(cmd, { throughHold: true }); }
+    catch (e) { if (!this.proc) this.releaseRpc(); throw e; }
+    if (!(j && j.status === true && STOP_REPLY.test(JSON.stringify(j.response === undefined ? j.message || "" : j.response)))) this.releaseRpc();
+    return j;
+  }
+
+  /**
+   * REBUILD THE CHAIN FROM THE NETWORK, with the node off (the Node tab's one button for a broken cascade or MegaMMR, and Resync node on
+   * a stopped node). The node's own boot rescue (-rescuenode, see RESCUE_LINE) does the rebuild; the app does everything around it:
+   *  1. -rescuenode is set to the MegaMMR node `host` (config megammrHost by default), merged into the saved params;
+   *  2. start(): the data folder is copied aside first (copyAside, in startInner), then the node starts, cannot load its chain, rebuilds
+   *     it from that node with every other command held (nodeLine, main/rpc.js holdNode) and halts;
+   *  3. rescueWait: the node's own answer read from its log; on success -rescuenode is cleared and the node started again.
+   * A node that boots normally needed no rebuild: { result: "notneeded" }. A failure says why in words and leaves every way to try again.
+   * Whatever the outcome -rescuenode is cleared (rescueEnd): the next start is a normal boot. → this.rescueInfo, settled.
+   */
+  async rescueChain(host) {
+    host = String(host || config.load().megammrHost || PARLONS_DEFAULT_ROOTNODE).trim();
+    if (!host || PARAMS.rescueProblem(host)) throw new Error("The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.");
+    if (this.rescueRun) return this.rescueRun.then(() => this.rescueInfo);
+    if (this.proc || this.starting) throw new Error(RESCUE_BUSY.replace("{state}", this.state));
+    config.save({ params: { rescuenode: host } });
+    this.rescueInfo = { active: true, host, stage: "backup", backup: "", result: "", error: "", connected: false, proofs: null };
+    this.log("[app] rebuilding the chain from the network: -rescuenode " + host + " for this start");
+    try { await this.start(); }
+    finally { if (!this.rescueRun && this.rescueInfo.active) this.rescueEnd({ result: "failed", error: this.lastError || RESCUE_SILENT }); }   // refused before java ran
+    if (this.rescueRun) await this.rescueRun;
+    return this.rescueInfo;
+  }
+  /** Until cond() holds (true), or ms have passed (false). */
+  async until(cond, ms) {
+    const end = this.now() + ms;
+    for (;;) { if (cond()) return true; if (this.now() >= end) return false; await this.sys.sleep(this.rescueTimes.pollMs); }
+  }
+  /** A rebuild ends: its words, -rescuenode cleared (one-shot: set by the app, or left over from an older version), every hold let go. */
+  rescueEnd(o) {
+    const r = this.rescueInfo; if (!r) return;
+    Object.assign(r, o, { active: false });
+    if (!r.cleared) { try { config.save({ params: { rescuenode: "" } }); r.cleared = true; } catch (e) { this.log("[app] -rescuenode could not be cleared: " + e.message); } }
+    if (r.result === "failed") this.log("[app] rebuild from the network NOT completed: " + r.error);
+    this.resyncing = false; this.emit("status", this.snapshot());
+  }
+  /** After a start with -rescuenode set: the boot either loads the chain (no rebuild), or rebuilds it and halts; then the second start. */
+  async rescueWait() {
+    const T = this.rescueTimes, r = this.rescueInfo;
+    try {
+      // a node that runs and has not begun a rebuild loaded its chain; one that has begun one is waited for until it exits
+      if (!await this.until(() => (this.state === "running" && !this.rescueSeen) || (!this.proc && !this.starting), T.rebuildMs)) {
+        return this.rescueEnd({ result: "failed", error: RESCUE_SLOW.replace("{min}", String(Math.round(T.rebuildMs / 60000))) });
+      }
+      if (!this.rescueSeen) {
+        if (this.state === "running") { this.log("[app] the node loaded its chain: no rebuild was needed"); return this.rescueEnd({ result: "notneeded" }); }
+        return this.rescueEnd({ result: "failed", error: RESCUE_NOT_BEGUN.replace("{why}", this.lastError || "node exited") });
+      }
+      const res = this.rescueResult;
+      if (!res) return this.rescueEnd({ result: "failed", error: RESCUE_SILENT });
+      if (res.status !== true) return this.rescueEnd({ result: "failed", error: res.error || RESCUE_SILENT });
+      // Rebuilt. -rescuenode is one-shot: cleared before the node starts again, whoever set it (a value left from an earlier rescue too)
+      config.save({ params: { rescuenode: "" } }); r.cleared = true;
+      this.log("[app] the node rebuilt its chain from " + r.host + ": -rescuenode is cleared and the node is started again");
+      this.acceptMegaNow("the chain was rebuilt from the network");   // a MegaMMR the rebuild emptied is not the last clean stop's
+      r.stage = "restarting"; this.emit("status", this.snapshot());
+      await this.start();
+      await this.until(() => this.state === "running" || (!this.proc && !this.starting), T.upMs);
+      if (this.state === "running") return this.rescueEnd({ result: "complete", error: "" });
+      return this.rescueEnd({ result: "failed", error: RESCUE_NO_RESTART.replace("{why}", this.lastError || (this.proc ? "it has not come up yet" : "node exited")) });
+    } catch (e) { return this.rescueEnd({ result: "failed", error: (e && e.message) || String(e) }); }
+  }
+
   /**
    * megammrsync action:resync. When it succeeds the node saves everything and shuts its own insides down ("please
    * restart"), and its process may exit by itself: that exit is expected here, not an error. The node is then
@@ -917,7 +1081,9 @@ class NodeManager extends EventEmitter {
       const legacy = async () => { await this.walletReplaced(true); this.walletCheck = null; await this.releaseEngines(); };
       let j;
       this.shutCmdAt = this.now();   // this command shuts the node's insides down: a "saved" line after it is the node's own (stopInner)
-      try { j = await this.rpc(cmd); }
+      // From here until this process has exited (or the command ran nothing), nothing else reaches the node (main/rpc.js holdNode)
+      this.holdRpc(HOLD_RESYNC);
+      try { j = await this.rpc(cmd, { throughHold: true }); }
       catch (e) {
         if (this.proc) {
           // No answer, and the node is still there: it may still be resyncing, and may still swap the wallet. What
@@ -935,7 +1101,7 @@ class NodeManager extends EventEmitter {
       // answer. Core compares the action exactly and answers `megammrsync action:RESYNC` with status true at once, nothing shut down;
       // every command that did shut the node down says so in its message ("… please restart", "Restart Minima for restore …").
       if (j && j.status === true && SHUT_REPLY.test(String((j.response && j.response.message) || j.message || ""))) this.shutCmdOk = true;
-      else this.shutCmdAt = 0;                              // refused, or it ran nothing: no later "saved" line is this command's (0.19.439)
+      else { this.shutCmdAt = 0; this.releaseRpc(); }      // refused, or it ran nothing: no later "saved" line is this command's (0.19.439), and the node takes commands again
       if (j && j.status === true) {
         this.acceptMegaNow("a resync, a restore or a MegaMMR import has run");   // before the stop records what the MegaMMR holds
         await this.stop();
@@ -1067,6 +1233,9 @@ class NodeManager extends EventEmitter {
     const kind = this.kind();
     return { state: this.state, keetsEnabled: this.keetsEnabled(), health: this.health, lastError: this.lastError, portOwner: this.portOwner || null,
              jar: this.jarPath(), rpcPort: this.rpcPort(), kind, keyMode: config.load().keyMode, keyModeAlert: this.keyModeAlert, resyncing: !!this.resyncing, hostResync: this.hostResync || null, megafileBusy: this.megafileBusy || "", megafileStep: this.megafileStep || "", megafileLog: this.megafileBusy && Array.isArray(this.megafileLog) ? this.megafileLog.slice() : [], megammrImport: ((m) => (m && typeof m === "object" && String(m.stage || "")) || (m ? "importing" : ""))(config.load().megammrImport), megafileBanner: this.megafileBanner || null, megammrBroken: !!this.megammrBroken, cascadeBroken: !!this.cascadeBroken,
+             // the one button for a chain that does not load (and for a rebuild that failed): offered whatever the node's state, unless one runs
+             rebuildOffered: (!!this.cascadeBroken || !!this.megammrBroken || (!!this.rescueInfo && this.rescueInfo.result === "failed")) && !(this.rescueInfo && this.rescueInfo.active) && !this.resyncing,
+             rescue: this.rescueInfo ? { active: !!this.rescueInfo.active, host: this.rescueInfo.host, stage: this.rescueInfo.stage, backup: this.rescueInfo.backup || "", result: this.rescueInfo.result || "", error: this.rescueInfo.error || "", connected: !!this.rescueInfo.connected, proofs: this.rescueInfo.proofs ?? null } : null,
              stopNote: this.state === "stopping" || this.reclaiming ? this.stopNote : "", shutdownNotes: this.shutdownNotes.slice(),
              parlons: Object.assign({ panelPort: this.panelPort(), capePort: this.capePort() }, this.parlons),
              contribute: !!config.load().contribute, portmap: portmap.status(),
@@ -1130,6 +1299,24 @@ class NodeManager extends EventEmitter {
     // and from then on the `keys` shape check (verifyKeyMode) is the authority.
     if (!this.polled && this.proc && !this.keyModeAlert && BLOCK_BOOT_LINE.test(l) && config.load().keyMode !== "block")
       this.keyModeMismatch("The node started in block key mode", config.load().keyMode, true);
+    // The node rebuilds its chain (-rescuenode): at boot, or later when it meets a heavier chain (core NIOMessage). From now until this
+    // process exits nothing else is sent to it (main/rpc.js holdNode), and its progress and its own answer are read for the words.
+    // Believed from the boot, or naming the very -rescuenode this process was started with (a peer's line cannot rebuild anything:
+    // at worst the app sends this process nothing more until it exits).
+    const rescueAt = !this.rescueSeen && this.proc ? RESCUE_LINE.exec(l) : null;
+    if (rescueAt && (!this.polled || rescueAt[1] === this.rescueHostAtStart)) {
+      this.rescueSeen = true; this.resyncing = true; this.holdRpc(HOLD_RESCUE);
+      if (!this.rescueInfo || !this.rescueInfo.active) this.rescueInfo = { active: true, host: rescueAt[1], stage: "", backup: "", result: "", error: "", connected: false, proofs: null };
+      this.rescueInfo.stage = "rebuilding"; this.emit("status", this.snapshot());
+      if (!this.rescueRun) this.rescueRun = this.rescueWait().finally(() => { this.rescueRun = null; });   // a rebuild met at run time: carried to its end too
+    } else if (this.rescueSeen && this.proc && this.rescueInfo) {
+      const said = (LOGGER_LINE.exec(l) || [])[1] || "", r = this.rescueInfo; let m;
+      if (said === "Check Connection passed!") { r.connected = true; this.emit("status", this.snapshot()); }
+      else if ((m = /^Import CoinProofs\.\. (\d+)$/.exec(said))) { r.proofs = Number(m[1]); this.emit("status", this.snapshot()); }
+      else if (!this.rescueResult && said.startsWith('{"command":"megammrsync"')) {   // Main.java MAIN_DO_RESCUE: the command's whole JSON reply
+        try { const j = JSON.parse(said); this.rescueResult = { status: j.status === true, error: scrub(String(j.error || ""), this.secret) }; } catch (e) { this.rescueResult = { status: false, error: "" }; }
+      }
+    }
     // A MegaMMR that does not end where the chain tree starts, or a cascade that does not fit the tree (core/minima-core MinimaDB.java
     // loadAllDB: "Your MEGAMMR is BROKEN …" / "Your Cascade is BROKEN.. please 'reset' your node"). Without -mobile the node then halts
     // with exit code 0 at EVERY start, so the reason and the way out are the exit's words (fatalHint); with -mobile it goes on, and the
@@ -1189,3 +1376,4 @@ class NodeManager extends EventEmitter {
 module.exports = new NodeManager();
 module.exports.BLOCK_BOOT_LINE = BLOCK_BOOT_LINE; module.exports.SAVED_LINE = SAVED_LINE; module.exports.SHUT_STARTED_LINE = SHUT_STARTED_LINE; module.exports.SAVING_NOTE = SAVING_NOTE; module.exports.ANSWER_NOTE = ANSWER_NOTE; module.exports.reclaimNote = reclaimNote; module.exports.stillNote = stillNote; module.exports.SHUTDOWN_FILE = SHUTDOWN_FILE;
 module.exports.MEGAMMR_BROKEN_HINT = MEGAMMR_BROKEN_HINT; module.exports.CASCADE_BROKEN_HINT = CASCADE_BROKEN_HINT;
+Object.assign(module.exports, { HOLD_STOPPING, RESCUE_NO_SPACE, HOLD_RESYNC, HOLD_RESCUE, RESCUE_SILENT, RESCUE_NOT_BEGUN, RESCUE_NO_RESTART, RESCUE_SLOW, RESCUE_COPY_FAILED, RESCUE_BUSY, RESCUE_TIMES });

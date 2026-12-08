@@ -303,7 +303,7 @@ test("a broken MegaMMR or Cascade at boot: noticed during the boot only, its way
   assert.equal(nm.megammrBroken, true); assert.equal(nm.fatalHint, NM.MEGAMMR_BROKEN_HINT);
   assert.match(NM.MEGAMMR_BROKEN_HINT, /Press Turn MegaMMR off on this Node tab/); assert.ok(!/the node started|older than/i.test(NM.MEGAMMR_BROKEN_HINT), "no 'started', no guessed cause");
   nm = fresh(); nm.nodeLine("Minima @ 23/11/2026 00:21:41 [16.0 MB] : java.lang.Exception: Your Cascade is BROKEN.. please 'reset' your node.");
-  assert.equal(nm.cascadeBroken, true); assert.equal(nm.megammrBroken, false); assert.equal(nm.fatalHint, NM.CASCADE_BROKEN_HINT); assert.match(NM.CASCADE_BROKEN_HINT, /set Rescue node/);
+  assert.equal(nm.cascadeBroken, true); assert.equal(nm.megammrBroken, false); assert.equal(nm.fatalHint, NM.CASCADE_BROKEN_HINT); assert.match(NM.CASCADE_BROKEN_HINT, /Press Rebuild chain from the network on this Node tab/);
   nm = fresh({ polled: true }); nm.nodeLine("Your MEGAMMR is BROKEN"); nm.nodeLine("Your Cascade is BROKEN"); assert.equal(nm.megammrBroken || nm.cascadeBroken, false, "not believed after the boot"); assert.equal(nm.fatalHint, "");
   const src = fs.readFileSync(path.join(ROOT, "main", "node-manager.js"), "utf8");
   assert.ok(/this\.fatalHint = "";[\s\S]{0,200}this\.megammrBroken = false;[^\n]*\n\s*this\.cascadeBroken = false;/.test(src), "reset at every start");
@@ -312,11 +312,13 @@ test("a broken MegaMMR or Cascade at boot: noticed during the boot only, its way
   // the window: the Node tab offers Turn MegaMMR off whenever the boot said so, stopped or not; the notice once per launch from the status
   const app = fs.readFileSync(path.join(ROOT, "renderer", "app.js"), "utf8");
   assert.ok(/\$\{s\.megammrBroken \? `<button class="btn btn--danger" id="nMegaOff"\$\{busyAttr\(\)\}>/.test(app) && /if \(el\("nMegaOff"\)\) el\("nMegaOff"\)\.onclick = megammrOffNow;/.test(app));
-  assert.ok(/\$\{s\.cascadeBroken \? `<button class="btn btn--outline" id="nRescue">\$\{th\("Startup Params"\)\}/.test(app));
+  // 0.20.64: one button rebuilds a broken cascade or MegaMMR from the network, with the node off (no host:port typed in Startup Params)
+  assert.ok(app.includes('${s.rebuildOffered ? `<button class="btn btn--primary" id="nRebuild"${busyAttr()}>${th("Rebuild chain from the network")}</button>` : ""}') && app.includes('if (el("nRebuild")) el("nRebuild").onclick = rebuildChainAsk;'));
   const off = app.slice(app.indexOf("async function megammrOffNow()"), app.indexOf("async function megammrOffNow()") + 400);
   assert.ok(off.indexOf("await showConfirm(") < off.indexOf("api.megammrOff()"), "asks first");
   assert.ok(/if \(s\.megammrBroken && s\.bootTs && megaBrokenSaid !== s\.bootTs && megaBrokenSeen\(\) !== String\(s\.bootTs\)\) \{ megaBrokenSaid = s\.bootTs; megaBrokenSeen\(String\(s\.bootTs\)\); megammrBrokenNotice\(\); \}/.test(app), "said from the status, once per node start (0.19.395: not once per window)");
-  assert.ok(app.includes('if (BK_PAGE && !running && BK_PAGE !== "megaoff" && !canReadProgress(BK_PAGE))') && app.includes('running || r[0] === "megaoff" || canReadProgress(r[0])') && app.includes('(page === "megafile" && importing)'), "recovery progress remains accessible during a node restart");
+  // 0.20.64: no recovery screen is blocked, and no recovery row greyed out, because the node is off (only chat and mail need it running)
+  assert.ok(!app.includes('if (BK_PAGE && !running && BK_PAGE !== "megaoff" && !canReadProgress(BK_PAGE))') && app.includes('running || !/^(chat|mail)$/.test(r[0]) ? "" : " disabled"') && app.includes('(page === "megafile" && importing)'), "recovery screens open with the node off; progress remains accessible during a node restart");
   assert.ok(!app.includes("The node started, but says its MegaMMR"), "the old wording is gone");
 });
 
@@ -574,7 +576,7 @@ test("MINOR: during the import and while it is unfinished, Mail, miniMall, Vestr
   const g = freeze.create({ load: () => [], save() {}, replacing: () => "import", engines: { dexicon: { gate() {}, stop() {}, start() {} } } });
   await assert.rejects(g.set("dexicon", true), { message: "A MegaMMR file import is running, and Dexicon's engines are stopped for it. Dexicon can be frozen once that has finished." });
   const main = fs.readFileSync(path.join(ROOT, "main", "main.js"), "utf8");
-  assert.ok(/const loopsPaused = \(\) => megafile\.busy\(\);/.test(main) && /function pauseLoops\(\) \{ mail\.stopLoop\(\); shop\.stopLoop\(\); vestr\.stopLoop\(\); futurecash\.stop\(\)\.catch\(\(\) => \{\}\); \}/.test(main));
+  assert.ok(/const loopsPaused = \(\) => megafile\.busy\(\) \|\| rebuilding\(\);/.test(main) && /function pauseLoops\(\) \{ mail\.stopLoop\(\); shop\.stopLoop\(\); vestr\.stopLoop\(\); futurecash\.stop\(\)\.catch\(\(\) => \{\}\); \}/.test(main));
   assert.ok(/holdEngines: \(\) => \{ pauseLoops\(\); return node\.onEnginesHold\(\); \}/.test(main) && /paused: \(\) => loopsPaused\(\),/.test(main));
   assert.ok(/if \(s\.state !== "running" \|\| loopsPaused\(\)\) \{ fcBlock = 0; fcStarter\.reset\(\); futurecash\.stop\(\)/.test(main), "Future Cash Next");
 });

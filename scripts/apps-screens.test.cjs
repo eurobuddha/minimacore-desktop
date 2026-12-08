@@ -70,7 +70,7 @@ test("Terminal: what CAN be added to a typed MINIMA send is the old beacon-dust 
     const a = chk.indexOf("R.loadsBackupFile(command)"), b = chk.indexOf("R.backupCommandProblem(command)"), c = h.indexOf("await seedgate.checkCommand(command, "), d = h.indexOf("pinMinimaSend(run, command,");
     // changed on purpose (0.19.327): read in order inside seedgate.js checkCommand, which mcd:cmd calls before anything is sent
     assert.ok(a > 0 && b > a && c > 0 && d > c, "restore, restoresync and megammrsync file: are still refused on the command channel (read in order inside mcd:cmd since 0.19.298, not by a window)"); }
-  assert.ok(/const run = \(c\) => \(stops \? \(f\) => held\(f, true\) : \(f\) => f\(\)\)\(\(\) => rpc\.rpcCall\(node\.rpcPort\(\), config\.rpcSecret\(\), c\)\);/.test(mainJs), "a Terminal command goes through rpcCall (signing queue and coin guard) as the wallet");
+  assert.ok(/const run = \(c\) => \(stops \? \(f\) => held\(f, true\) : \(f\) => f\(\)\)\(\(\) => stops \? node\.runStopping\(c\) : rpc\.rpcCall\(node\.rpcPort\(\), config\.rpcSecret\(\), c\)\);/.test(mainJs), "a Terminal command goes through rpcCall (signing queue and coin guard) as the wallet; one that stops the node through runStopping, which holds the node and sends it by rpcCall too (0.20.64)");
 });
 test("Terminal (0.19.122): a chain is never pinned; the note agrees with the main process on what a MINIMA send is", async () => {
   const { pinMinimaSend, pinSend } = require("../main/sendpin"), A = "0x" + "AB".repeat(32); let asked = 0;
