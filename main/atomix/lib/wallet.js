@@ -56,13 +56,14 @@
         ETX.send(rpc, privHex, from, EO.NET.chainId, String(to).trim(), '0x', wei, GAS_ETH, cb);
     }
     /** Broadcast an ERC20 USDT transfer(to, amount). cb(err, txHash). */
-    function sendUsdt(rpc, privHex, from, to, amountStr, cb) {
+    /** before (0.1.95, optional): see ethtx.send — told { hash, nonce } after signing, before the broadcast. */
+    function sendUsdt(rpc, privHex, from, to, amountStr, cb, before) {
         var raw, data;
         try {
             raw = D.parseUnits(amountStr, EO.NET.usdtDecimals);
             data = ABI.encodeCall('transfer(address,uint256)', [{ t: 'address', v: String(to).trim() }, { t: 'uint256', v: raw }]);
         } catch (e) { return cb(notSent('bad amount/address')); }
-        ETX.send(rpc, privHex, from, EO.NET.chainId, EO.NET.usdt, data, 0n, GAS_ERC20, cb);
+        ETX.send(rpc, privHex, from, EO.NET.chainId, EO.NET.usdt, data, 0n, GAS_ERC20, cb, null, before);
     }
     /** 0.1.85 (third review of 0.1.84): the words for a failed send. err.notSent = provably nothing went out. Anything
      *  else got no clear answer and MAY have gone out: never "failed", and the full tx hash, so it can be looked up.

@@ -27,6 +27,11 @@
     // incoming queue bounds: an announced hash whose USDT lock never appears can't be settled once the taker's own
     // TIMELOCK window is spent — drop it (else junk handshakes accumulate an eth_call per entry per poll, forever).
     var INCOMING_TTL_MS = 2 * AX.htlc.TIMELOCK_SECS * 1000, INCOMING_MAX = 128;
+    // 0.1.89 (owner, 7 Dec 2026): a taker tells me about a buy BEFORE it locks USDT, and locks only once its notice was
+    // accepted, within 10 minutes (agreed with the native app). A hash whose USDT lock has not appeared NOTICE_LOCK_WAIT_MS
+    // after it was first seen is dropped (nothing was ever reserved for it: reservation starts only once the lock is
+    // visible) and not taken up again from the same notice coin for INCOMING_TTL_MS. An OTC hash (force) never is.
+    var NOTICE_LOCK_WAIT_MS = 30 * 60 * 1000, droppedAt = {};
     // cpInFlight: normHash → { c: reserved coinids csv, at: ms }; incoming: normHash → {h,t,b}
     var C = null, cpInFlight = {}, incoming = {};
     // 0.1.84 (review of 0.1.83, B3): a hash with a counter-leg send in flight is never started again by an overlapping
@@ -319,18 +324,21 @@
                     sellAmount: tokenHuman, buyToken: TR.active().coinLabel, buyAmount: reqMinimaHuman,
                     counterparty: receiverEth, status: DB.ST_LOCKED, contractId: EO.contractId(hash),
                     myTimelock: timelock, myLegIsMinima: false };
-                // B3: the row is the durable dedup; re-read it now that this pass holds the reservation (another pass or
-                // host may have created it after this pass's first read)
-                DB.getSwap(hash, function (eS, ex) {
-                    if (eS || ex) { releaseHash(hash); return next(); }
-                    DB.upsertSwap(swap, function () {
-                        onChanged();
-                        o.newContract(C.myMinimaPk, receiverEth, hash, BigInt(timelock), token.address, sellRaw, reqRaw, false, function (eN, txhash) {
-                            if (eN) return counterLegFailed(hash, eN, next);
-                            DB.logEvent(hash, DB.EV_CPSENT, 'ETH:' + token.address, tokenHuman, txhash, function () {
-                                notify('Locked your USDT', 'Waiting for the counterparty to reveal the secret');
-                                releaseHash(hash); onChanged(); next();
-                            });
+                // 0.1.89: never a lock my USDT cannot cover — it would revert on chain, cost the gas, and leave the taker's
+                // part waiting 2 hours. Short (or unreadable): nothing is sent, and the next block tries again.
+                // 0.1.91 (re-review R4/R6/N1/N3): the check and the reservation are the ONE wallet-wide step every USDT lock
+                // takes (EO.reserveUsdt, the taker's buys too). The reservation is this durable row; no row of this attempt
+                // (a failed write, another attempt's row, a step given up) = nothing is sent.
+                EO.reserveUsdt(o, swap, sellRaw, function (eR) {
+                    if (eR && eR.short) { releaseHash(hash); return recordSellDecline(hash, 'short', 'Not answered yet: this maker\'s ' + eR.message + ' — tried again on the next block', next); }
+                    if (eR) { log('[AtomiX] USDT counter-leg ' + hash + ' not reserved: ' + eR.message); releaseHash(hash); return next(); }
+                    onChanged();
+                    var gen = swap.resId;   // T2 (0.1.92): this reservation's unique id
+                    o.newContract(C.myMinimaPk, receiverEth, hash, BigInt(timelock), token.address, sellRaw, reqRaw, false, function (eN, txhash) {
+                        if (eN) return counterLegFailed(hash, eN, next, gen);
+                        DB.logEvent(hash, DB.EV_CPSENT, 'ETH:' + token.address, tokenHuman, txhash, function () {
+                            notify('Locked your USDT', 'Waiting for the counterparty to reveal the secret');
+                            releaseHash(hash); onChanged(); next();
                         });
                     });
                 });
@@ -350,19 +358,20 @@
     // shallow reorg cannot undo it (the engine has no other Ethereum confirmation depth; settle reads `latest`)
     var ETH_PROOF_DEPTH = 3;
     /** N5: drop a counter-leg row so it can be locked again — never one with a CPTXN_SENT (another pass or host may have
-     *  sent and recorded it meanwhile). created given: only the very row that was judged (an overlapping pass may already
+     *  sent and recorded it meanwhile). resId given: only the very row that was judged (an overlapping pass may already
      *  have dropped it and written a new one for its own send). cb(dropped). */
-    function dropRow(hash, cb, created) {
+    function dropRow(hash, cb, resId) {
         DB.hasEvent(hash, DB.EV_CPSENT, function (e, sent) {
             if (e || sent) return cb(false);
-            if (created == null) return DB.deleteSwap(hash, function () { cb(true); });
+            if (resId == null) return DB.deleteSwap(hash, function () { cb(true); });
             DB.getSwap(hash, function (e2, row) {
-                if (e2 || !row || Number(row.created) !== Number(created)) return cb(false);
-                DB.deleteSwap(hash, function () { cb(true); });
+                if (e2 || !row || (row.resId || '') !== (resId || '')) return cb(false);
+                DB.deleteSwapIf(hash, resId, function () { cb(true); });   // N3 / T2: atomic on the unique id, a newer row is never touched
             });
         });
     }
-    function counterLegFailed(hash, eN, next) {
+    /** gen: the unique id (resId) of the reservation this attempt wrote; only that row is dropped (N3, T2). */
+    function counterLegFailed(hash, eN, next, gen) {
         var unsent = !!(eN.notSent || eN.busy || eN.feeRefused);      // busy / fee-refused are refused before signing
         log('[AtomiX] USDT counter-leg ' + hash + (unsent ? ' not sent: ' : ' broadcast outcome unknown: ') + eN.message);
         if (unsent) return dropRow(hash, function () {   // nothing went out: drop the row, the next poll locks again
@@ -373,7 +382,7 @@
             recordSellDecline(hash, 'retry', 'Not answered yet: the USDT counter-leg was not sent (' + eN.message + '). Nothing went out; it is '
                 + 'tried again on each block (once a minute after ' + UNSENT_FAST_TRIES + ' tries) while this lock leaves at least '
                 + AX.htlc.CP_BLOCKS_CHECK + ' blocks to answer it.', next);
-        });
+        }, gen);
         // it MAY be on chain: the row stays (it is what stops a second lock), the attempt is recorded for resolveCounterLeg
         DB.logEvent(hash, DB.EV_CPTRY, 'ETH:' + EO.NET.usdt, eN.nonce == null ? '' : String(eN.nonce), eN.txHash || '', function () {
             releaseHash(hash);
@@ -424,7 +433,7 @@
                         if (!gone) return next();                          // N5: another pass or host sent it, or replaced the row
                         log('[AtomiX] USDT counter-leg ' + hash + ' never landed (' + why + ') — locking it again');
                         onChanged(); onSellTake(coin, block, next);
-                    }, sw.created);
+                    }, sw.resId);
                     DB.logEvent(hash, DB.EV_NEVER_LOCKED, 'ETH', '', why, function () {
                         DB.setSwapStatus(hash, DB.ST_ERROR, function () {
                             onChanged();
@@ -481,19 +490,21 @@
         var k = normHash(hash);
         created = Number(created);
         // keep first-seen stamp; created = the take-notice coin's block (0.1.83, the earliest seen), for gateBuy's history
-        if (incoming[k]) { if (created > 0 && !(incoming[k].b <= created)) incoming[k].b = created; return; }
+        if (incoming[k]) { if (created > 0 && !(incoming[k].b <= created)) incoming[k].b = created; if (force) incoming[k].f = true; return; }
+        if (!force && droppedAt[k]) return;   // 0.1.89: its lock never appeared; the same notice coin does not bring it back
         var keys = Object.keys(incoming);
         if (keys.length >= INCOMING_MAX && !force) {
             var oldest = null;
             for (var i = 0; i < keys.length; i++) { if (oldest == null || incoming[keys[i]].t < incoming[oldest].t) oldest = keys[i]; }
             delete incoming[oldest];
         }
-        incoming[k] = { h: hash, t: _now(), b: created > 0 ? created : 0 };
+        incoming[k] = { h: hash, t: _now(), b: created > 0 ? created : 0, f: !!force };
     }
     /** Drop queue entries whose USDT lock never appeared within the taker's own spendable window. */
     function pruneIncoming() {
         var now = _now();
         for (var k in incoming) { if (now - incoming[k].t > INCOMING_TTL_MS) delete incoming[k]; }
+        for (var d in droppedAt) { if (now - droppedAt[d] > INCOMING_TTL_MS) delete droppedAt[d]; }
         for (var t in takerOf) { if (!incoming[t]) { delete takerOf[t]; delete noticesSent[t]; } }   // bounded with the queue
         for (var h13 in htlc13) { if (!incoming[h13]) delete htlc13[h13]; }
     }
@@ -588,7 +599,7 @@
             DB.hasEvent(hash, DB.EV_CPSENT, function (e2, sent) {
                 if (sent) { delete incoming[normHash(hash)]; return next(); }
                 ops().getContract(EO.contractId(hash), function (e3, c) {
-                    if (e3 || !c) return next();                              // USDT lock not visible yet → retry (TTL-pruned)
+                    if (e3 || !c) return lockNotYet(hash, !e3, next);         // USDT lock not visible yet → retry (bounded)
                     if (c.withdrawn || c.refunded) { delete incoming[normHash(hash)]; return next(); }
                     // Every skip below RECORDS its reason and tells the taker (recordDecline) — the gates themselves
                     // are unchanged. Live 2026-10-26: these were bare `return next()`s and a taker waited two hours.
@@ -604,6 +615,8 @@
                     if (AX.htlc.ETH_FIRST_PAUSED && !htlc13[normHash(hash)]) return recordDecline(hash, 'Maker declined: your AtomiX is too old for this maker — update it to buy with USDT (HTLC v1.3). Your USDT refunds after its timelock.', true, next);
                     gateBuy(c, hash, !!c.otc, block, function (ok) {   // OTC deal-match OR ladder-fit gate
                         if (!ok) return recordDecline(hash, buyDeclineReason(c, !!c.otc), !c.otc || !!(AX.otc && AX.otc.ready()), next);
+                        withdrawGas(hash, function (gasWhy) {
+                        if (gasWhy) return recordDecline(hash, gasWhy, false, next);
                         if (inFlight(hash)) return next();                   // B3: an overlapping pass reserved it meanwhile
                         if (cpBurstFull(hash)) return recordDecline(hash, 'Maker busy: already locking ' + CP_LOCK_BURST
                             + ' other buys — it retries on the next block.', false, next);
@@ -615,10 +628,37 @@
                             lockMinimaCounterLeg(c, block, next);
                         });
                         lockMinimaCounterLeg(c, block, next);
+                        });
                     });
                 });
             });
         });
+    }
+
+    /** 0.1.97 (buy-side maker gas): a buy is answered only when the ETH not kept for the open swaps also covers ITS
+     *  withdraw (the step that collects the taker's USDT once they claim; without it this maker's coins are lost).
+     *  cb(reason) = not answered now, retried on the next block (an ETH top-up answers it); cb(null) = go on. */
+    function withdrawGas(hash, cb) {
+        AX.ethtx.reserve(C.rpc, C.ethAddr, 1, function (e, r) {
+            if (e) return cb('Maker not answering yet: it could not check its ETH for the withdraw gas (' + e.message + ') — it retries on the next block.');
+            if (r.free >= 0n) return cb(null);
+            var why = 'Maker not answering yet: its ETH (' + AX.ethtx.ethText(r.balance) + ') does not cover the withdraw gas of this buy and its '
+                + (r.n - 1) + ' other open swap' + (r.n === 2 ? '' : 's') + ' (' + AX.ethtx.ethText(r.keep + r.inFlight) + ') — it retries on the next block.';
+            notifyDecline('A buy was not answered: send at least ' + AX.ethtx.ethText(-r.free) + ' on Ethereum to ' + C.ethAddr
+                + ' to cover the gas of its withdraw and of your other open swaps.', hash);
+            cb(why);
+        });
+    }
+
+    /** 0.1.89: an announced buy whose USDT lock is not visible yet. answered = the read worked and found no contract (an
+     *  RPC error proves nothing). A ladder notice is dropped once NOTICE_LOCK_WAIT_MS passed since it was first seen. */
+    function lockNotYet(hash, answered, next) {
+        var k = normHash(hash), inc = incoming[k];
+        if (answered && inc && !inc.f && _now() - inc.t > NOTICE_LOCK_WAIT_MS) {
+            delete incoming[k]; droppedAt[k] = _now();
+            log('[AtomiX] buy ' + hash + ': its USDT lock did not appear within ' + (NOTICE_LOCK_WAIT_MS / 60000) + ' minutes of the notice — dropped, nothing was reserved');
+        }
+        next();
     }
 
     /** The buy-take fund gate: an OTC lock must match an AGREED LP deal exactly; a ladder lock must fit my order. */
@@ -893,12 +933,13 @@
         recordDecline: recordDecline, buyDeclineReason: buyDeclineReason, MAX_NOTICES_PER_HASH: MAX_NOTICES_PER_HASH,
         sellDeclineReason: sellDeclineReason,
         _takerOf: function () { return takerOf; },
-        _reset: function () { cpInFlight = {}; incoming = {}; takerOf = {}; noticesSent = {}; htlc13 = {}; unsentTries = {}; resolvedAt = {};
+        _reset: function () { EO._resetUsdtGate(); cpInFlight = {}; incoming = {}; droppedAt = {}; takerOf = {}; noticesSent = {}; htlc13 = {}; unsentTries = {}; resolvedAt = {};
             firstTip = 0; declBlock = 0; declN = 0; declNotifyAt = 0; declHeld = 0; EO._resetApprovals(); },
         UNSENT_FAST_TRIES: UNSENT_FAST_TRIES, UNSENT_GAP_MS: UNSENT_GAP_MS, DECLINE_RECORDS_PER_POLL: DECLINE_RECORDS_PER_POLL,
         DECLINE_NOTIFY_GAP_MS: DECLINE_NOTIFY_GAP_MS, ETH_PROOF_DEPTH: ETH_PROOF_DEPTH, INFLIGHT_MAX_MS: INFLIGHT_MAX_MS,
         _htlc13: function () { return htlc13; }, _setNow: function (fn) { _now = fn; EO._setNow(fn); },
         _selectCoins: selectCoins, keepPlan: keepPlan, keepWallet: keepWallet, _resetKeeper: function () { keepBusy = false; keepLast = 0; keepFails = { merge: 0, split: 0 }; keepLastOf = { merge: 0, split: 0 }; }, proveOwned: proveOwned, _incoming: function () { return incoming; }, pruneIncoming: pruneIncoming,
-        CP_LOCK_BURST: CP_LOCK_BURST, INCOMING_TTL_MS: INCOMING_TTL_MS, INCOMING_MAX: INCOMING_MAX
+        CP_LOCK_BURST: CP_LOCK_BURST, INCOMING_TTL_MS: INCOMING_TTL_MS, INCOMING_MAX: INCOMING_MAX,
+        NOTICE_LOCK_WAIT_MS: NOTICE_LOCK_WAIT_MS, USDT_GATE_MAX_MS: EO.USDT_GATE_MAX_MS
     };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

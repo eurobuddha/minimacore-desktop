@@ -35,6 +35,8 @@
      *  reason, not one per attempt (a two-hour claim window is ~45 attempts). Cleared on success. */
     var lastFail = {};
     var feeTold = {};   // swap key → true once its ETH_FEE_REFUSED was notified (log every time, notify once per swap)
+    var fundsTold = {};   // 0.1.97: swap key → when its "send ETH" notice last went out (repeated every FUNDS_NOTIFY_MS until it goes)
+    var FUNDS_NOTIFY_MS = 600000;
     var _now = function () { return Date.now(); };
     function nowUnix() { return Math.floor(_now() / 1000); }
 
@@ -401,37 +403,44 @@
         });
     }
 
+    /** 0.1.89 (owner, 7 Dec 2026): every claim/refund receipt that is due is confirmed in the same pass, oldest first, at
+     *  most CONFIRM_PER_PASS (before: only the single oldest per pass, so the cards of a sweep that settled together on
+     *  chain turned complete one per block, over 5-9 minutes). Status only, no money moves; status first, then event. */
+    var CONFIRM_PER_PASS = 8;
     function confirmPendingMinima(done) {
         DB.allSwaps(function (err, swaps) {
             if (err) return done();
-            var selected = null, oldest = Infinity;
+            var due = [];
             F.each(swaps || [], function (s, i, next) {
                 if (!s || s.status === DB.ST_COMPLETE || s.status === DB.ST_REFUNDED) return next();
                 DB.getEvents(s.hash, function (e, events) {
                     (events || []).forEach(function (r) {
                         if (r.event !== DB.EV_MINIMA_CLAIM_SUBMITTED && r.event !== DB.EV_MINIMA_REFUND_SUBMITTED) return;
                         if (!/^0x[0-9a-f]{64}$/i.test(String(r.note))) return;
-                        var key = 'receiptM:' + r.note, at = ethAttempt[key] || 0;
-                        if (ethRetryDue(key) && at < oldest) { oldest = at; selected = { hash: s.hash, receipt: r, key: key }; }
+                        var key = 'receiptM:' + r.note;
+                        if (ethRetryDue(key)) due.push({ hash: s.hash, receipt: r, key: key, at: ethAttempt[key] || 0 });
                     });
                     next();
                 });
             }, function () {
-                if (!selected) return done();
-                var r = selected.receipt, hash = selected.hash, refund = r.event === DB.EV_MINIMA_REFUND_SUBMITTED;
-                markEthAttempt(selected.key);
-                H.confirmationDepth(r.note, function (e, depth) {
-                    if (e || depth < 2) return done();
-                    DB.getSwap(hash, function (eS, s) {
-                        if (eS || !s || s.status === DB.ST_COMPLETE || s.status === DB.ST_REFUNDED) return done();
-                        DB.setSwapStatus(hash, refund ? DB.ST_REFUNDED : DB.ST_COMPLETE, function (eW) {
-                            if (eW) return done();
-                            DB.logEvent(hash, refund ? DB.EV_EXPIRED : DB.EV_COLLECT, 'minima', r.amount, r.note, function () {
-                                delete ethAttempt[(refund ? 'refundM:' : 'claimM:') + hash];
-                                notify(refund ? 'Swap refunded' : 'Swap complete', (refund ? 'Reclaimed ' : 'Claimed ') + r.amount + ' ' + TR.labelForToken(r.token) + ' — confirmed on-chain');
-                                onChanged(); done();
-                            });
-                        });
+                due.sort(function (x, y) { return x.at - y.at; });
+                F.each(due.slice(0, CONFIRM_PER_PASS), function (d, i, next) { confirmReceipt(d, next); }, function () { done(); });
+            });
+        });
+    }
+    function confirmReceipt(selected, done) {
+        var r = selected.receipt, hash = selected.hash, refund = r.event === DB.EV_MINIMA_REFUND_SUBMITTED;
+        markEthAttempt(selected.key);
+        H.confirmationDepth(r.note, function (e, depth) {
+            if (e || depth < 2) return done();
+            DB.getSwap(hash, function (eS, s) {
+                if (eS || !s || s.status === DB.ST_COMPLETE || s.status === DB.ST_REFUNDED) return done();
+                DB.setSwapStatus(hash, refund ? DB.ST_REFUNDED : DB.ST_COMPLETE, function (eW) {
+                    if (eW) return done();
+                    DB.logEvent(hash, refund ? DB.EV_EXPIRED : DB.EV_COLLECT, 'minima', r.amount, r.note, function () {
+                        delete ethAttempt[(refund ? 'refundM:' : 'claimM:') + hash];
+                        notify(refund ? 'Swap refunded' : 'Swap complete', (refund ? 'Reclaimed ' : 'Claimed ') + r.amount + ' ' + TR.labelForToken(r.token) + ' — confirmed on-chain');
+                        onChanged(); done();
                     });
                 });
             });
@@ -708,6 +717,8 @@
             ops().withdraw(cid, secret, function (e) {
                 if (e && (e.busy || e.gap)) delete ethAttempt[key]; delete inflight[key];   // 0.1.84: ETH_GAP signed nothing either
                 if (e && e.feeRefused) return feeRefused('withdraw', key, hash, e, next);
+                if (e && noEth(e)) return noFunds('withdraw', key, hash, e, next);
+                if (!e) delete fundsTold[key];
                 if (!e && sw) return markSecretOut(sw, hash, next);   // R3-1: only once it was really broadcast
                 next();
             });
@@ -721,7 +732,9 @@
             if (e && (e.busy || e.gap)) delete ethAttempt[key];   // 0.1.84: ETH_GAP signed nothing either: retried on the next poll
             delete inflight[key];
             if (e && e.feeRefused) return feeRefused('refund', key, hash, e, next);
+            if (e && noEth(e)) return noFunds('refund', key, hash, e, next);
             if (e || !tx) return next();
+            delete fundsTold[key];
             // Say so the moment it is broadcast (native 0.1.84): the user may be watching the clock for exactly
             // this. Once per swap; terminal status still comes ONLY from the contract flag (F1).
             log('[AtomiX] refund SENT ' + hash + ' tx=' + tx);
@@ -745,6 +758,25 @@
         feeTold[key] = true;
         notify('AtomiX ETH ' + kind + ' held back', e.message + ' — retrying every block. Swap ' + hash);
         next();
+    }
+
+    /** 0.1.97 (buy-side maker gas): a withdraw or refund refused for lack of ETH. It is a deadline: the user is told what
+     *  to send and where (the full address), in a notification repeated every FUNDS_NOTIFY_MS until it goes out, one
+     *  event per swap, and a log line on every attempt. It is retried on the usual ETH_RETRY_SECS window. */
+    function noEth(e) { return !!(e && (e.funds || AX.ethtx.FUNDS.test(String(e.message)) || (e.rejectedByAll || []).some(function (m) { return AX.ethtx.FUNDS.test(m); }))); }
+    function noFunds(kind, key, hash, e, next) {
+        var need = e.shortWei != null ? e.shortWei : e.costWei;
+        var what = 'Your ETH ' + kind + ' for swap ' + hash + ' could not be sent: this wallet does not hold enough ETH for its gas. Send '
+            + (need != null ? 'at least ' + AX.ethtx.ethText(need) : 'ETH') + ' on Ethereum to ' + C.ethAddr
+            + (kind === 'withdraw' ? ' before the other side\'s Ethereum timelock, or that side of the swap is lost' : ' so your tokens come back')
+            + '. It is tried again every ' + Math.round(ETH_RETRY_SECS / 60 * 10) / 10 + ' min.';
+        log('[AtomiX] ETH ' + kind + ' NOT SENT (no ETH for gas) ' + hash + ': ' + what + ' (' + e.message + ')');
+        var now = _now(), first = !fundsTold[key];
+        if (!first && now - fundsTold[key] < FUNDS_NOTIFY_MS) return next();
+        fundsTold[key] = now;
+        notify('AtomiX needs ETH for gas', what);
+        if (!first) return next();
+        DB.logEvent(hash, 'ETH_SHORT', 'ETH', need != null ? String(need) : '', what, function () { onChanged(); next(); });
     }
 
     function confirmEthWithdrawn(hash, swap, next) {
@@ -975,11 +1007,11 @@
     }
 
     AX.settle = {
-        configure: configure, ready: ready, poll: poll,
+        configure: configure, ready: ready, poll: poll, confirmPendingMinima: confirmPendingMinima, CONFIRM_PER_PASS: CONFIRM_PER_PASS,
         secondEndpointAgrees: secondEndpointAgrees, amountTokenOk: amountTokenOk, stripReqToken: stripReqToken, decimalsOf: decimalsOf,
         deadlines: deadlines, onMakerNotice: onMakerNotice, noteTimeouts: noteTimeouts, refundNow: refundNow, visibility: visibility,
         NOTICE_RETRYING: NOTICE_RETRYING, NOTICE_DECLINED: NOTICE_DECLINED,
-        _setNow: function (fn) { _now = fn; }, _reset: function () { ethAttempt = {}; inflight = {}; lastFail = {}; feeTold = {}; firstEmptyRead = {}; },
+        _setNow: function (fn) { _now = fn; }, _reset: function () { ethAttempt = {}; inflight = {}; lastFail = {}; feeTold = {}; fundsTold = {}; firstEmptyRead = {}; },
         _ethAttempt: function () { return ethAttempt; },
         ETH_RETRY_SECS: ETH_RETRY_SECS
     };

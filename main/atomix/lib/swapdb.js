@@ -104,7 +104,7 @@
         AX.flow.each(ddl, function (stmt, i, next) { write(stmt, next); }, function (err) {
             if (err) return cb && cb(err);
             AX.flow.each(migrations, function (stmt, i, next) { write(stmt, function () { next(); }); },
-                function () { cb && cb(null); });
+                function () { ensureResid(function () { cb && cb(null); }); });
         });
     }
 
@@ -175,6 +175,38 @@
             esc(s.buyToken) + "','" + esc(s.buyAmount) + "','" + esc(s.counterparty) + "','" + esc(s.status) + "','" + esc(s.contractId) + "'," +
             num(s.myTimelock) + "," + (s.myLegIsMinima ? 1 : 0) + "," + num(s.created) + "," + now() + ")", cb);
     }
+    /** 0.1.92 (T2) needs `swaps.resid`, the USDT reservation's owner id. F3 (0.1.93): it is not a best-effort migration:
+     *  added if missing, then CHECKED by reading it. While it cannot be read, every USDT reservation is refused with the
+     *  reason (nothing is locked) and the next one tries to add it again; init says so loudly but lets the rest run.
+     *  cb(err|null). */
+    var residOk = false;
+    function ensureResid(cb) {
+        if (residOk) return cb(null);
+        write("ALTER TABLE `swaps` ADD COLUMN `resid` varchar(80)", function () {   // fails harmlessly when it exists
+            read("SELECT `resid` FROM `swaps` WHERE 1=0", function (e) {
+                if (!e) { residOk = true; return cb(null); }
+                var me = new Error('the swaps table has no usable `resid` column (' + e.message + '): USDT locks are refused until it is added; it is tried again on the next one');
+                try { g.MDS.log('[AtomiX] SCHEMA ERROR — ' + me.message); } catch (x) { }
+                cb(me);
+            });
+        });
+    }
+    /** Re-review N3 (0.1.91): a reservation row is only ever INSERTED, never written over: one statement that writes
+     *  nothing when a row for this hash exists (another attempt owns it) or, with cond (mdsw.usdtLockHeldSql), when this
+     *  context no longer holds the USDT lease. s.resId is the attempt's unique owner id (0.1.92, T2: it was `created`,
+     *  which two contexts can share): the row is read back, and cb(err, mine) says whether the row stored is THIS
+     *  attempt's. */
+    function insertSwapIfAbsent(s, cond, cb) {
+        var h = esc(norm(s.hash));
+        if (!residOk) return ensureResid(function (eS) { if (eS) return cb(eS, false); insertSwapIfAbsent(s, cond, cb); });
+        var put = function (q) { write(q, function (eW) { getSwap(s.hash, function (eR, got) { cb(eW || eR || null, !eW && !eR && !!got && !!s.resId && got.resId === s.resId); }); }); };
+        put("INSERT INTO `swaps` (`hash`,`role`,`direction`,`selltoken`,`sellamount`,`buytoken`,`buyamount`," +
+            "`counterparty`,`status`,`contractid`,`mytimelock`,`mylegminima`,`created`,`updated`,`resid`) SELECT '" +
+            h + "','" + esc(s.role) + "','" + esc(s.direction) + "','" + esc(s.sellToken) + "','" + esc(s.sellAmount) + "','" +
+            esc(s.buyToken) + "','" + esc(s.buyAmount) + "','" + esc(s.counterparty) + "','" + esc(s.status) + "','" + esc(s.contractId) + "'," +
+            num(s.myTimelock) + "," + (s.myLegIsMinima ? 1 : 0) + "," + num(s.created) + "," + now() + ",'" + esc(s.resId) + "'" +
+            " WHERE NOT EXISTS (SELECT 1 FROM `swaps` WHERE `hash`='" + h + "')" + (cond || ''));
+    }
     /**
      * Remember the coin WE locked, the first time the engine sees it on-chain.
      *
@@ -231,7 +263,7 @@
             sellToken: r.SELLTOKEN, sellAmount: r.SELLAMOUNT, buyToken: r.BUYTOKEN, buyAmount: r.BUYAMOUNT,
             counterparty: r.COUNTERPARTY, status: r.STATUS, contractId: r.CONTRACTID,
             myTimelock: Number(r.MYTIMELOCK), myLegIsMinima: Number(r.MYLEGMINIMA) !== 0,
-            created: Number(r.CREATED), updated: Number(r.UPDATED)
+            created: Number(r.CREATED), updated: Number(r.UPDATED), resId: r.RESID == null ? '' : String(r.RESID)
         };
     }
     function getSwap(hash, cb) {
@@ -242,6 +274,11 @@
     /** Remove a swap row — release a record-before-broadcast reservation whose lock PROVABLY never broadcast. Never
      *  call for a lock that may have landed. */
     function deleteSwap(hash, cb) { write("DELETE FROM `swaps` WHERE `hash`='" + esc(norm(hash)) + "'", cb); }
+    /** Re-review N3 (0.1.91), T2 (0.1.92): delete the row only while it is still reservation `resId` (compare-and-
+     *  delete on the unique owner id; '' = a row written by no reservation, i.e. before 0.1.92). */
+    function deleteSwapIf(hash, resId, cb) {
+        write("DELETE FROM `swaps` WHERE `hash`='" + esc(norm(hash)) + "' AND " + (resId ? "`resid`='" + esc(resId) + "'" : "(`resid` IS NULL OR `resid`='')"), cb);
+    }
     function allSwaps(cb) {
         read("SELECT * FROM `swaps` ORDER BY `created` DESC", function (e, rs) { cb(e, e ? [] : rs.map(readSwap)); });
     }
@@ -316,9 +353,9 @@
         insertSecret: insertSecret, getSecret: getSecret,
         logEvent: logEvent, hasEvent: hasEvent, getEvents: getEvents, statusEvents: statusEvents,
         insertMyHtlc: insertMyHtlc, getRequest: getRequest,
-        upsertSwap: upsertSwap, setSwapStatus: setSwapStatus, setSwapContractId: setSwapContractId,
+        upsertSwap: upsertSwap, insertSwapIfAbsent: insertSwapIfAbsent, setSwapStatus: setSwapStatus, setSwapContractId: setSwapContractId,
         rememberLockCoin: rememberLockCoin, rememberedLockCoin: rememberedLockCoin,
-        getSwap: getSwap, deleteSwap: deleteSwap, allSwaps: allSwaps, activeHashes: activeHashes,
+        hasStore: function () { return !!(M && g.MDS && typeof g.MDS.sql === 'function'); }, getSwap: getSwap, deleteSwap: deleteSwap, deleteSwapIf: deleteSwapIf, allSwaps: allSwaps, activeHashes: activeHashes,
         upsertOpenTrade: upsertOpenTrade, openTrades: openTrades, tradeByHash: tradeByHash, markTradeExecuted: markTradeExecuted,
         markTradeRefunded: markTradeRefunded, recentTrades: recentTrades, executedTrades: executedTrades
     };

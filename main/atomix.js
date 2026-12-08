@@ -75,7 +75,7 @@ function log(line) {
 // grabs that beacon dust → txnsign NPEs ("KeyRow.getPrivateKey() null") and the publish/withdraw fails. Fix:
 // pin these sends to the smallest SIMPLE (wallet-signable) MINIMA coin via `fromaddress:` so an unsignable coin
 // can never be selected. checkaddress → {simple:true} is the reliable signable test (beacon addrs return {}).
-const FUND_DURABLE_WRITE = /INSERT INTO `secrets`|UPDATE `swaps` SET `mycoinid`|INSERT INTO `events` \([^)]*\) VALUES \('[^']*','CPTXN_TRY'|MERGE INTO ax_kv \(k, v\) KEY\(k\) VALUES \('maker_off_/i;   // see sql() — writes a refund or claim depends on, (0.18.348) a counter-leg attempt that MAY be on chain, and (0.18.349) the user's Withdraw
+const FUND_DURABLE_WRITE = /INSERT INTO `secrets`|UPDATE `swaps` SET `mycoinid`|INSERT INTO `events` \([^)]*\) VALUES \('[^']*','CPTXN_TRY'|MERGE INTO ax_kv \(k, v\) KEY\(k\) VALUES \('maker_off_|MERGE INTO ax_kv \(k, v\) KEY\(k\) VALUES \('ethtx_unk_/i;   // see sql() — writes a refund or claim depends on, (0.18.348) a counter-leg attempt that MAY be on chain, and (0.18.349) the user's Withdraw; (engine 0.1.95) an Ethereum attempt's nonce and signed bytes, stored before its broadcast
 const AX_PUBLISH_SEND = /^send\s+.*\bamount:0\.000000001\b.*\btokenid:0x00\b.*\bstate:/;
 const AX_PUBLISH_AMOUNT = 0.000000001;
 // Coins younger than this are NOT SPENDABLE yet, and `fromaddress:` pinned to one makes the node answer
@@ -535,24 +535,33 @@ async function quote(sell, amountStr, slipPct) {
  * The book is scanned once per part, and nothing is locked before the answer.
  */
 const MAKER_LIVE_MS = 30000;
-function legHooks(A, signerPk, sellMinima, me) {
+function legHooks(A, signerPk, sellMinima, me, leg) {
   return {
     makerLive: (cb) => {
       let answered = false;
-      const once = (live) => { if (answered) return; answered = true; clearTimeout(t); cb(!!live); };
+      const once = (live, why) => { if (answered) return; answered = true; clearTimeout(t); cb(!!live, why || null); };
       const t = setTimeout(() => { log("maker check: the book scan did not answer within " + MAKER_LIVE_MS / 1000 + " s, so nothing is locked"); once(false); }, MAKER_LIVE_MS);
-      try { A.book.scan((e, book) => once(!e && !!book && A.book.makerLive(book[signerPk], sellMinima))); } catch (e) { once(false); }
+      try { A.book.scan((e, book) => once(...judgeLeg(A, !e && book, signerPk, sellMinima, leg))); } catch (e) { once(false); }
     },
     me, myPublicId: me.publicId(),   // the active identity, read once by the caller (a buy seals its take notice from it)
     onWithdrawn: () => emitter.emit("update"), onNote: (tag) => log("swap note: " + tag)
   };
 }
+/** [live, why] for one part from a book scanned now (donor app.js makeHooks, engine 0.1.89): the maker must be live AND its
+ *  current effective level must still take this part (leg = {minima, usdt}) at its price and size; else nothing is locked
+ *  and the part says why. */
+function judgeLeg(A, book, signerPk, sellMinima, leg) {
+  const cur = book ? book[signerPk] : null;
+  if (!cur || !A.book.makerLive(cur, sellMinima)) return [false, null];
+  const why = leg ? A.book.levelCovers(cur, sellMinima, leg.minima, leg.usdt) : null;
+  return [!why, why ? "Not started, nothing was locked: " + why + "." : null];
+}
 function makerObj(book, signerPk) { return book[signerPk] || null; }
 
-// The engine's own sweep drivers (engine 0.1.79-0.1.82, donor app.js startSweepSell/startSweepBuy): SELL parts lock
-// disjoint pinned coins in parallel, best price first; a part waiting for change never holds the others. BUY parts run one
-// at a time, independent, except that a part whose maker could not be told stops the rest. Each status line names every part
-// in the engine's own words (locked / waiting for change / MAY have locked / did not lock / NOT sent). A sweep runs for
+// The engine's own sweep drivers (engine 0.1.89, donor app.js startSweepSell/startSweepBuy): every part is an independent
+// swap started at once, best price first. SELL parts lock disjoint pinned coins (one split into exact per-part coins first
+// when the coins cannot fund every part); BUY parts each tell their maker first, from their own pinned MINIMA coin, and lock
+// USDT only once that notice was accepted. Each status line names every part in the engine's own words. A sweep runs for
 // minutes, so swapExecute returns once it has started and the lines reach the Swap tab through status().sweeps.
 const SWEEP_LINES_KEPT = 5;
 let sweepLines = [], sweepSeq = 0;
@@ -565,7 +574,7 @@ function runSweep(A, legs, sell, me) {
     log("sweep " + id + ": " + entry.text);
     emitter.emit("update");
   };
-  (sell ? A.engine.sweepSell : A.engine.sweepBuy)(legs, (leg) => legHooks(A, leg.maker.signerPk, sell, me), say);
+  (sell ? A.engine.sweepSell : A.engine.sweepBuy)(legs, (leg) => legHooks(A, leg.maker.signerPk, sell, me, leg), say);
   return entry;
 }
 
@@ -581,7 +590,7 @@ async function swapExecute(quoteId) {
   if (m.mode === "single") {
     const maker = makerObj(stash.book, m.maker);   // the FROZEN maker record (mpk/eth/cid from review time)
     if (!maker) throw new Error("maker vanished from the reviewed book");
-    const hash = await p(cb => A.engine.startLeg(maker, "USDT", true, m.minima, m.usdt, legHooks(A, m.maker, true, me), cb));
+    const hash = await p(cb => A.engine.startLeg(maker, "USDT", true, m.minima, m.usdt, legHooks(A, m.maker, true, me, { minima: m.minima, usdt: m.usdt }), cb));
     emitter.emit("update");
     return { ok: 1, of: 1, hashes: [hash] };
   }
@@ -1108,6 +1117,8 @@ function ethTierGp(effBase, multPct) { return ethCapGas((effBase * BigInt(multPc
 function ethGasScaledRpc(base, multPct) {
   return {
     getTransactionCount: (a, cb) => base.getTransactionCount(a, cb),
+    // engine 0.1.94: an unknown send stays tracked until the MINED count is past its nonce; without this it never clears
+    getMinedCount: (a, cb) => base.getMinedCount(a, cb),
     sendRawTransaction: (h, cb) => base.sendRawTransaction(h, cb),
     // CRITICAL: the engine (AX.ethtx.doSend) re-floors the final gas price to 2×baseFee AFTER our scaling — using
     // THIS value. A hostile RPC could report an astronomical baseFee to force gas = whole balance, bypassing the
@@ -1161,13 +1172,17 @@ function ethTokenBy(address) { const addr = lc(address); return ethTokensLoad().
 // after the multiplier, plus the engine's 0.2 gwei floor tip, rounded up, so the reserve is never a wei short of the actual cost.
 const ETH_FLOOR_TIP = 200000000n;   // AX.ethtx PRIORITY_TIP_WEI
 function ethReserveGp(effBase) { const b = (effBase != null && effBase > 0n) ? effBase : ETH_FALLBACK_GP; return ((ethCapGas((b * 175n) / 100n) + ETH_FLOOR_TIP) * 8n) / 9n + 1n; }
+/** engine 0.1.97: the ETH a send may use = the balance minus what the engine keeps for the open swaps' withdraws and refunds
+ *  and its own transactions not yet mined (AX.ethtx.reserve, the rule every send is held to). Unreadable = an error.
+ *  The engine keeps that gas at the send's own signing price, so a tiered send is judged through its tier's rpc (High for Max). */
+async function ethSpare(A, wei, rpc) { const r = await p(cb => A.ethtx.reserve(rpc || ctx.RPC, vmCtx().eth.address, 0, cb)); const s = BigInt(wei) - r.inFlight - r.keep; return s > 0n ? s : 0n; }
 async function ethSendMax(asset) {
   const A = AX();
   await ensureRpcOverride();
   if (asset === "eth") {
     const wei = await p(cb => ctx.RPC.getBalance(vmCtx().eth.address, cb));
     const g = await ethGasNow();
-    return A.dec.formatUnits(A.wallet.maxEthSendWei(BigInt(wei), ethReserveGp(g.effBase)), 18);
+    return A.dec.formatUnits(A.wallet.maxEthSendWei(await ethSpare(A, wei, ethGasScaledRpc(ctx.RPC, ethTierMult("high"))), ethReserveGp(g.effBase)), 18);
   }
   const t = ethTokenBy(asset); if (!t) return "0";
   const ops = A.ethops.make(ctx.RPC, vmCtx().eth.privKey, vmCtx().eth.address);
@@ -1183,7 +1198,7 @@ async function ethSendReview(asset, to, amt) {
   if (!A.wallet.validDec(amt)) return { err: "Enter a plain decimal amount." };
   const ethWeiR = await p(cb => ctx.RPC.getBalance(vmCtx().eth.address, cb)).catch(() => null);
   if (ethWeiR == null) return { err: "Could not read your ETH balance — try again." };
-  const ethWei = BigInt(ethWeiR);
+  let ethWei; try { ethWei = await ethSpare(A, ethWeiR, ethGasScaledRpc(ctx.RPC, ethTierMult("high"))); } catch (e) { return { err: "Could not check the ETH kept for open swaps (" + e.message + ") — try again." }; }
   const g = await ethGasNow();
   const isEth = asset === "eth";
   const gasLimit = isEth ? A.wallet.GAS_ETH : A.wallet.GAS_ERC20;
@@ -1191,7 +1206,7 @@ async function ethSendReview(asset, to, amt) {
   if (isEth) {
     let wei; try { wei = A.dec.parseUnits(amt, 18); } catch (e) { return { err: "Enter a plain decimal amount." }; }
     if (wei <= 0n) return { err: "Enter an amount above zero." };
-    if (wei + A.wallet.gasReserveWei(ethReserveGp(g.effBase), A.wallet.GAS_ETH) > ethWei) return { err: "Not enough ETH for that amount plus network gas — try Max." };
+    if (wei + A.wallet.gasReserveWei(ethReserveGp(g.effBase), A.wallet.GAS_ETH) > ethWei) return { err: "Not enough ETH for that amount plus network gas (open swaps keep some ETH for their withdraws and refunds) — try Max." };
   } else {
     const t = ethTokenBy(asset); if (!t) return { err: "Unknown token — add it first." };
     sym = t.symbol; decimals = t.decimals;

@@ -29,7 +29,7 @@ netfetch.postText = async (url, body) => {
     case "eth_getBlockByNumber": return ok({ number: "0x1000", hash: "0x" + "00".repeat(32), timestamp: "0x" + Math.floor(Date.now() / 1000).toString(16), baseFeePerGas: "0x3b9aca00", transactions: [] });
     case "eth_getTransactionCount": return ok("0x" + ETH.nonce.toString(16));
     case "eth_gasPrice": return ok("0x3b9aca00");
-    case "eth_getBalance": return ok("0xde0b6b3a7640000");
+    case "eth_getBalance": return ok("0x" + (ETH.balance == null ? 10n ** 18n : ETH.balance).toString(16));   // 1 ETH unless a test sets it
     case "eth_call": {
       const d = String(params[0].data);
       if (/^0xdd62ed3e/i.test(d)) return ok("0x" + "f".repeat(64));                                          // allowance: max
@@ -285,4 +285,30 @@ test("0.18.349: the user's Withdraw (engine kv maker_off_<ccy>) is flushed to di
   assert.ok(src.length && fs.readFileSync(path.join(__dirname, "..", "main/atomix/lib/maker.js"), "utf8").includes("M.kvSet(kvKey('maker_off'), off ? '1' : ''"), "the key maker.setUserOff writes");
   for (const ccy of ["minima", "mxusdt"]) for (const v of ["1", ""]) assert.ok(re.test(kv("maker_off_" + ccy, v)), ccy + " " + JSON.stringify(v));
   for (const k of ["maker_cfg_minima", "maker_rev_minima", "trading_currency", "swap_identity"]) assert.ok(!re.test(kv(k, "1")), k + " stays debounced");
+});
+
+// ---- engine 0.1.97 (review "Buy-side maker gas"): the ETH an open swap's withdraw or refund may need is kept ----
+test("engine 0.1.97: Max leaves the withdraw/refund gas of the open swaps; Review and Send refuse to dip into it, naming the full address", async () => {
+  const to = "0x" + "56".repeat(20), open = "ef".repeat(32), addr = ctx.CTX.eth.address;
+  const T = atomix._ethtest, high = T.ethGasScaledRpc(ctx.RPC, T.ethTierMult("high"));   // Max is judged at the High tier's signing price
+  const kept = async () => (await call((cb) => A.ethtx.reserve(high, addr, 0, (e, r) => cb(r || e)))).keep;
+  ETH.mode = "ok"; ETH.balance = 10n ** 17n; atomix._uncertainSends.clear();   // 0.1 ETH (earlier tests left unknown sends in flight: they count too)
+  const fee = (await atomix.ethSendReview("eth", to, "0.001")).fees.high.wei;   // the fee shown for these sends (not amount-dependent)
+  // the earlier tests left attempts with no clear answer: a first send settles them (this scripted node never lowers its balance)
+  assert.match(String((await atomix.ethSendExecute("eth", to, "0.0001", "high", fee)).tx), /^0x[0-9a-f]{64}$/);
+  const max0 = A.dec.parseUnits(await atomix.ethSendMax("eth"), 18), keep0 = await kept();
+  await call((cb) => A.swapdb.upsertSwap({ hash: open, role: "RESPONDER", direction: "MINIMA_TO_ERC20", sellToken: "MINIMA", sellAmount: "10", buyToken: "USDT",
+    buyAmount: "1", status: "LOCKED", myTimelock: 2447900 + 144, myLegIsMinima: true, created: Date.now(), updated: Date.now() }, () => cb()));
+  try {
+    const keep1 = await kept(), max1 = A.dec.parseUnits(await atomix.ethSendMax("eth"), 18);
+    assert.ok(keep1 > keep0, "one more open swap keeps more ETH");
+    assert.equal(max0 - max1, keep1 - keep0, "Max is lower by exactly that swap's withdraw/refund gas");
+    const over = A.dec.formatUnits(max0, 18);   // the old Max: now it would use the kept ETH
+    const rv = await atomix.ethSendReview("eth", to, over);
+    assert.match(String(rv.err), /open swaps keep some ETH for their withdraws and refunds/);
+    const before = ETH.raws.length;
+    const r = await atomix.ethSendExecute("eth", to, over, "high", fee);
+    assert.equal(r.notSent, true, JSON.stringify(r)); assert.match(r.err, /ETH_RESERVE: /); assert.ok(r.err.includes(addr), "the full address");
+    assert.equal(ETH.raws.length, before, "nothing reached Ethereum");
+  } finally { await call((cb) => A.swapdb.deleteSwap(open, () => cb())); ETH.balance = null; }
 });
