@@ -1,8 +1,8 @@
-name: Build Pandamonium Desktop 0.20.57 installers
+name: Build Pandamonium Desktop 0.20.69 installers
 on:
   workflow_dispatch:
   push:
-    branches: [build/pandamonium-0.20.07-installers]
+    branches: [release/pandamonium-0.20.69]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Read both pinned JARs from the published Linux release
+      - name: Stage the pinned Minima and Parlons Node JARs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -24,7 +24,8 @@ jobs:
           # The pinned Type 2 AppImage's SquashFS begins immediately after its 188392-byte ELF runtime.
           unsquashfs -no-progress -o 188392 -d "$RUNNER_TEMP/published" "$image" resources/minima.jar resources/parlons-node.jar
           mkdir -p resources-pandamonium
-          cp "$RUNNER_TEMP/published/resources/"{minima,parlons-node}.jar resources-pandamonium/
+          cp "$RUNNER_TEMP/published/resources/minima.jar" resources-pandamonium/
+          curl --fail --silent --show-error --location --retry 3 --output resources-pandamonium/parlons-node.jar https://github.com/eurobuddha/maxima/releases/download/pandamonium-node-v0.2.170/parlons-node-0.2.170-block-chatonly-replies.jar
           node -e "const p=require('./package.json').flavors.pandamonium.jars; const err=require('./scripts/build-flavor.cjs').jarProblem(p.dir,p); if(err) throw Error(err)"
       - uses: actions/upload-artifact@v4
         with:
@@ -77,7 +78,7 @@ jobs:
           const pkg = require('./package.json')
           const { builderConfig, jarProblem } = require('./scripts/build-flavor.cjs')
           const { J, cfg } = builderConfig(pkg, 'pandamonium')
-          assert.equal(pkg.version, '0.20.57')
+          assert.equal(pkg.version, '0.20.69')
           assert.equal(jarProblem(J.dir, J), '')
           cfg.extraMetadata.version = pkg.version
           for (const target of [cfg.win, cfg.linux]) {
@@ -92,7 +93,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.57-x64.exe'
+          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.69-x64.exe'
           $target = Join-Path $env:RUNNER_TEMP 'PandamoniumCheck'
           $setup = Start-Process -FilePath $installer -ArgumentList '/S',"/D=$target" -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
@@ -100,7 +101,7 @@ jobs:
       - name: Extract Linux AppImage
         if: runner.os == 'Linux'
         run: |
-          ./dist/PandamoniumDesktop-0.20.57-x64.AppImage --appimage-extract > /dev/null
+          ./dist/PandamoniumDesktop-0.20.69-x64.AppImage --appimage-extract > /dev/null
           echo "PACKAGED_APP=$PWD/squashfs-root" >> "$GITHUB_ENV"
       - name: Check installed identity, Java, wallets and native Keets
         run: |
@@ -118,6 +119,6 @@ jobs:
           NODE
       - uses: actions/upload-artifact@v4
         with:
-          name: PandamoniumDesktop-0.20.57-${{ matrix.platform }}-x64
-          path: dist/PandamoniumDesktop-0.20.57-x64.${{ matrix.extension }}
+          name: PandamoniumDesktop-0.20.69-${{ matrix.platform }}-x64
+          path: dist/PandamoniumDesktop-0.20.69-x64.${{ matrix.extension }}
           if-no-files-found: error
