@@ -89,5 +89,26 @@
     /** The active currency's comms identity for the current selection. */
     function activeIdentity(ctx) { return ctx.identities[TR.active().key]; }
 
-    AX.boot = { init: init, activeIdentity: activeIdentity };
+    /** 0.1.98: every MiniDapp on a node signs Ethereum with the SAME key (seedrandom modifier:ethbridge). Dexicon (taker
+     *  only) keeps swaps AtomiX cannot read (its own database), so while Dexicon is installed on this node AtomiX keeps the
+     *  gas of DEXICON_SWAPS of them too (the mirror of Dexicon's FOREIGN_SWAPS for AtomiX, lib/door.js there): an AtomiX
+     *  send never spends what a Dexicon withdraw or refund needs. A reserve source for AX.ethtx.useReserve. The node's
+     *  MiniDapp list is read at most every DEXICON_CHECK_MS; unreadable = the share is kept (fails closed).
+     *  ponytail: a fixed share, not Dexicon's real count (unreadable from here). */
+    var DEXICON_SWAPS = 2, DEXICON_CHECK_MS = 600000, dex = { at: 0, n: DEXICON_SWAPS };
+    function dexiconShare(cb) {
+        var now = Date.now();
+        if (dex.at && now - dex.at < DEXICON_CHECK_MS) return cb(null, dex.n);
+        AX.mds.cmdR('mds', function (err, r) {
+            var list = r && r.minidapps;
+            dex.n = !err && Array.isArray(list)
+                ? (list.some(function (d) { return /^dexicon$/i.test(String((d && d.conf && d.conf.name) || '').trim()); }) ? DEXICON_SWAPS : 0)
+                : DEXICON_SWAPS;
+            dex.at = now;
+            cb(null, dex.n);
+        });
+    }
+
+    AX.boot = { init: init, activeIdentity: activeIdentity, dexiconShare: dexiconShare, DEXICON_SWAPS: DEXICON_SWAPS,
+        _resetDexicon: function () { dex = { at: 0, n: DEXICON_SWAPS }; } };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
