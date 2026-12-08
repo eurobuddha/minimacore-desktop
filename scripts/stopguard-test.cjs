@@ -64,18 +64,23 @@ test("main: every stop or restart handler asks the guard before the node is touc
     assert.ok(g > 0 && g < touch, n + ": the guard comes first (CHANGED on purpose, 0.18.257: through stopping(), which releases the hold if the operation fails)");
   }
   assert.ok(/\{ label: "Restart node", click: \(\) => \{ stopping\(\(\) => node\.restart\(\)\)\.catch\(\(\) => \{\}\); \} \}/.test(main), "the tray asks too");
-  assert.ok(/const reply = require\("\.\/stopguard"\)\.stopsNode\(ready\) \? await stopping\(\(\) => node\.runStopping\(ready\), quits\) : await run\(ready\);/.test(main), "a Terminal command that stops the node asks before it is sent (0.18.384: and holds the node through runStopping)");
-  assert.equal(main.split("\n").filter(l => !/^\s*\/\//.test(l)).join("\n").match(/node\.(stop|restart)\(\)/g).length, 8, "no other stop: the six handlers, the tray, and the quit (before-quit stops the node as the app goes)");
+  assert.ok(main.includes('const reply = require("./stopguard").stopsNode(ready) ? await stopping(() => quits ? node.runStopping(ready) : copyFirst((own) => node.runStopping(ready, own)), quits) : await run(ready);'), "a Terminal command that stops the node asks before it is sent (0.18.384: and holds the node through runStopping; CHANGED on purpose, 0.18.385: all but quit copy the data folder aside first, review C3)");
+  assert.equal(main.split("\n").filter(l => !/^\s*\/\//.test(l)).join("\n").match(/node\.(stop|restart)\(\)/g).length, 6, "no other stop: five handlers and the tray; CHANGED on purpose (0.18.385, review N4/N6/C6): copyFirst's, rebuildChain's and the resync's stops are never signalled; review L1/L3: Apply & restart stops through stopForCopy, the quit stops with appQuit");
+  assert.ok(main.includes("try { await node.stop({ appQuit: true }); } catch (err) {}"), "the quit stops the node, whoever holds it (review L1)");
+  assert.equal(main.match(/node\.stop\(\{ noSignal: true(, owner: own)? \}\)/g).length, 2, "stopForCopy (copyFirst's and rebuildChain's stop of a running node) and the stop after rebuildChain's resync: `quit` and a wait (0.18.385, review N4, N6)");
+  assert.ok(main.includes("? await stopping(async () => { const own = await node.beginCopy(); try { await stopForCopy(own); return await node.rescueChain(host, own); } finally { node.endCopy(own); } })") && main.includes("await stopping(() => quits ? node.runStopping(ready) : copyFirst("), "both asked through stopping()");
   // run mcd:nodeRestart with the guard refusing and allowing: the patch is saved only once the guard let it go
-  const src = main.slice(main.indexOf('ipcMain.handle("mcd:nodeRestart"'), main.indexOf("\n", main.indexOf('ipcMain.handle("mcd:nodeRestart"')));
+  // CHANGED on purpose (review L3): the restart is copyFirst's hold, its graceful stop, the save, its owner's start
+  const src = handler("mcd:nodeRestart");
   for (const allow of [false, true]) {
     const hs = {}, did = [];
     const mayStop = async () => { did.push("guard"); if (!allow) throw new Error("The node keeps running: nothing was stopped."); };
     const stopping = async (fn) => { await mayStop(); return fn(); };
-    new Function("ipcMain", "stopping", "saveConfigPatch", "node", src)({ handle: (n, f) => { hs[n] = f; } }, stopping,
-      (p) => did.push("save " + JSON.stringify(p)), { restart: async () => did.push("restart"), snapshot: () => ({}) });
+    new Function("ipcMain", "stopping", "saveConfigPatch", "node", "stopForCopy", src)({ handle: (n, f) => { hs[n] = f; } }, stopping,
+      (p) => did.push("save " + JSON.stringify(p)), { beginCopy: async () => { did.push("hold"); return "OWN"; }, endCopy: (o) => did.push("end:" + o),
+        start: async (o) => did.push("start " + JSON.stringify(o)), restart: async () => did.push("restart"), snapshot: () => ({}) }, async (o) => did.push("stopForCopy:" + o));
     const p = hs["mcd:nodeRestart"](null, { contribute: true });
-    if (allow) { await p; assert.deepEqual(did, ["guard", 'save {"contribute":true}', "restart"]); }
+    if (allow) { await p; assert.deepEqual(did, ["guard", "hold", "stopForCopy:OWN", 'save {"contribute":true}', 'start {"owner":"OWN"}', "end:OWN"]); }
     else { await assert.rejects(p, /nothing was stopped/); assert.deepEqual(did, ["guard"], "nothing saved, nothing restarted"); }
   }
   const app = rd("renderer/app.js");
@@ -197,7 +202,7 @@ test("stopping() releases only its own hold, with its stamp; a refused, busy or 
   await assert.rejects(make(5)(async () => { throw new Error("Wrong password"); })); assert.deepEqual(released, [5], "its own stamp");
   await make(true)(async () => ({ status: false })); assert.deepEqual(released, [5, 0], "no hold taken (the node was not running): stamp 0, which releases nothing");
   await assert.rejects(make(6)(async () => { throw new Error("socket hang up"); }, true)); assert.deepEqual(released, [5, 0], "quit: a cut connection keeps the hold");
-  assert.ok(/const quits = require\("\.\/cmdverb"\)\.parts\(ready\)\.some\(p => require\("\.\/cmdverb"\)\.is\(p, "quit"\)\);/.test(main) && main.includes("await stopping(() => node.runStopping(ready), quits)"), "the Terminal's quit keeps it");
+  assert.ok(/const quits = require\("\.\/cmdverb"\)\.parts\(ready\)\.some\(p => require\("\.\/cmdverb"\)\.is\(p, "quit"\)\);/.test(main) && main.includes("await stopping(() => quits ? node.runStopping(ready) : copyFirst((own) => node.runStopping(ready, own)), quits)"), "the Terminal's quit keeps it");
   // the real guard: another request's hold is never ended by a stale stamp
   const g = S.stopGuard({ running: () => true, gather: async () => ({ atomix: { ready: true, swaps: ["0x1"] }, pools: [] }), log: () => {}, ask: async () => true });
   const a = await g.pass(); g.release(a); const b = await g.pass(); g.release(a); assert.equal(await g.pass(), "busy", "a's stamp does not end b's hold"); g.release(b); assert.ok(Number.isInteger(await g.pass()));

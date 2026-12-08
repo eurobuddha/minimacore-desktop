@@ -93,7 +93,8 @@ test("seed reveal: no node command without the typed phrase and, where offered, 
   assert.deepEqual(sent, ["vault", "vault"]);
   await assert.rejects(revealSeedGated("SHOW SEED", SYS({}), async () => ({ status: true, response: {} })), /Couldn't read the seed/);
   assert.ok(/ipcMain\.handle\("mcd:seedReveal", \(_e, typed\) => \{ requireRunning\(\);[^\n]*revealSeedGated\(typed, sysCheck,/.test(mainJs));
-  assert.ok(/el\("setReveal"\)\.onclick = \(\) => settingsRevealSeed\(\);/.test(app) && !/setReveal[^\n]*tryCmd\("vault"\)/.test(app), "Settings no longer reads the seed with one click");
+  // CHANGED on purpose (0.18.385, review behaviour 1): the node is started first when it is off, then the same gated reveal
+  assert.ok(/el\("setReveal"\)\.onclick = async \(\) => \{ try \{ await ensureNodeUp\(\); \} catch \(e\) \{ toast\(ipcMsg\(e\), "err"\); return; \} settingsRevealSeed\(\); \};/.test(app) && !/setReveal[^\n]*tryCmd\("vault"\)/.test(app), "Settings no longer reads the seed with one click");
 });
 test("seed reveal screen: shown as text, hidden after 60 s and when the window is left", async () => {
   const i = app.indexOf("\nasync function settingsRevealSeed("), src = app.slice(i, app.indexOf("\n}\n", i) + 3);

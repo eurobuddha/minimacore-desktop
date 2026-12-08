@@ -109,8 +109,9 @@ test('the keys this regression was about are present', () => {
   }
 });
 
-// ---- 0.18.232 (as Pandamonium Desktop 0.19.301): MDS never reaches the node through saved settings; -rescuenode is host:port only ----
-test("saved settings: an mds* param never reaches the node, and -rescuenode takes host:port only (the node pastes it into a command)", () => {
+// ---- 0.18.232 (as Pandamonium Desktop 0.19.301): MDS never reaches the node through saved settings. CHANGED on purpose, 0.18.385
+// (review R1): -rescuenode is never a saved setting at all, safe or not; the app passes it for the one start that rebuilds the chain ----
+test("saved settings: an mds* param never reaches the node, and -rescuenode is never stored or passed (the app's own, for one start)", () => {
   const os = require("node:os"), Module = require("node:module"), DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cfg-rescue-")), real = Module._load;
   Module._load = function (r, parent) { if (r === "electron" && parent && /[\\/]main[\\/]config\.js$/.test(parent.filename)) return { app: { getPath: () => DIR }, safeStorage: { isEncryptionAvailable: () => false } }; return real.apply(this, arguments); };
   try {
@@ -118,23 +119,25 @@ test("saved settings: an mds* param never reaches the node, and -rescuenode take
     fs.writeFileSync(path.join(DIR, "config.json"), JSON.stringify({ params: { mdsenable: true, mdspassword: "x", rescuenode: "h.example:9001 phrase:a b c" } }));
     const p = config.effectiveParams();
     assert.equal(Object.keys(p).some(k => /^mds/i.test(k)), false); assert.ok(!p.rescuenode, "an unsafe rescue node is never passed (an empty value is not passed to the node; CHANGED on purpose, 0.18.251: load() drops it)");
-    for (const bad of ["h.example:9001 phrase:a", "h.example", "h:9001;quit", '"h:1"']) assert.throws(() => config.save({ params: { rescuenode: bad } }), /must be host:port/, bad);
-    config.save({ params: { rescuenode: "megammr.example:9001" } }); assert.equal(config.effectiveParams().rescuenode, "megammr.example:9001");
-    assert.throws(() => config.save({ extraArgs: '-test "-rescuenode" h:1' }), /-rescuenode is set in Startup Params/);
+    for (const v of ["h.example:9001 phrase:a", "h.example", "h:9001;quit", '"h:1"', "megammr.example:9001"]) {
+      config.save({ params: { rescuenode: v } });
+      assert.equal(config.effectiveParams().rescuenode, undefined, v); assert.equal(JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8")).params.rescuenode, undefined, v);
+    }
+    assert.throws(() => config.save({ extraArgs: '-test "-rescuenode" h:1' }), /-rescuenode cannot be set in the extra arguments\. The app sets it itself/);
   } finally { Module._load = real; delete require.cache[require.resolve("../main/config.js")]; fs.rmSync(DIR, { recursive: true, force: true }); }
 });
 
-// ---- 0.18.251: an invalid -rescuenode saved by an older version is dropped at load, so the saves that send the whole params work ----
-test("a saved -rescuenode that is not host:port is dropped at load with one log line, never passed to the node, and the next whole-params save works", () => {
+// ---- 0.18.251: an invalid -rescuenode saved by an older version is dropped at load, so the saves that send the whole params work.
+// 0.18.385 (review R1): any saved -rescuenode is dropped at load (it is not a parameter any more), so the log line is gone ----
+test("a saved -rescuenode is dropped at load, never passed to the node, and the next whole-params save works and leaves none on disk", () => {
   const os = require("node:os"), Module = require("node:module"), DIR = fs.mkdtempSync(path.join(os.tmpdir(), "cfg-rescue2-")), real = Module._load;
   Module._load = function (r, parent) { if (r === "electron" && parent && /[\\/]main[\\/]config\.js$/.test(parent.filename)) return { app: { getPath: () => DIR }, safeStorage: { isEncryptionAvailable: () => false } }; return real.apply(this, arguments); };
   const warn = console.warn, said = []; console.warn = (l) => said.push(String(l));
   try {
     delete require.cache[require.resolve("../main/config.js")]; const config = require("../main/config.js");
     fs.writeFileSync(path.join(DIR, "config.json"), JSON.stringify({ params: { rescuenode: "h.example:9001 phrase:a b c", server: false } }));
-    const c = config.load(); assert.equal(c.params.rescuenode, "", "dropped"); assert.ok(!config.effectiveParams().rescuenode, "never passed (an empty value is skipped by both node kinds)");
-    config.load(); assert.equal(said.filter(l => /saved rescue node was not host:port/.test(l)).length, 1, "said once");
+    const c = config.load(); assert.equal(c.params.rescuenode, undefined, "dropped"); assert.ok(!config.effectiveParams().rescuenode, "never passed");
     const saved = config.save({ contribute: true, params: Object.assign({}, config.load().params, { server: true }) });   // Contribute sends the whole params
-    assert.equal(saved.params.server, true); assert.equal(JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8")).params.rescuenode, "", "cleared on disk by the save");
+    assert.equal(saved.params.server, true); assert.equal(JSON.parse(fs.readFileSync(path.join(DIR, "config.json"), "utf8")).params.rescuenode, undefined, "cleared on disk by the save");
   } finally { console.warn = warn; Module._load = real; delete require.cache[require.resolve("../main/config.js")]; fs.rmSync(DIR, { recursive: true, force: true }); }
 });

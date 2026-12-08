@@ -21,6 +21,19 @@ for (const g of PARAMS.GROUPS) for (const it of g.items) if (it.type === "secret
 const MANAGED = new Set(PARAMS.MANAGED);
 
 function configPath() { return path.join(app.getPath("userData"), "config.json"); }
+/**
+ * config.json written whole or not at all (0.18.385, review R7): into a file beside it, flushed, then renamed over it. A full disk or a
+ * crash half-way leaves the old file as it was; written in place, a cut file read back as no config at all (the data folder lost).
+ */
+function writeConfig(obj) {
+  fs.mkdirSync(app.getPath("userData"), { recursive: true });
+  const file = configPath(), tmp = file + ".tmp";
+  try {
+    const fd = fs.openSync(tmp, "w");
+    try { fs.writeFileSync(fd, JSON.stringify(obj, null, 2)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    fs.renameSync(tmp, file);
+  } catch (e) { try { fs.unlinkSync(tmp); } catch (x) { /* nothing was left */ } throw e; }
+}
 function secretFilePath() { return path.join(app.getPath("userData"), "rpc.secret"); }
 
 // --- on-disk secret fallback (only used when the Keychain is unavailable) ---
@@ -70,7 +83,6 @@ const DEFAULTS = {
   // stay in config.json (load() keeps them, save() writes them back): they say who is told it was removed (main.js).
 };
 
-let rescueDropped = false;   // said once a run
 function load() {
   let j = {};
   try { j = JSON.parse(fs.readFileSync(configPath(), "utf8")); } catch (e) { /* first run */ }
@@ -90,13 +102,6 @@ function load() {
   // so a stale config can never resurrect a flag we no longer expose.
   const defs = PARAMS.defaultParams(), sp = j.params || {}, params = {};
   for (const k of Object.keys(defs)) params[k] = (k in sp) ? sp[k] : defs[k];
-  // A -rescuenode that is not host:port (saved before 0.18.232 refused one) is dropped here, said once in the log, and never passed
-  // to the node (0.18.251): kept, it made every later save that sends the whole params (Contribute, the setup screen, Enable
-  // MegaMMR) throw "The rescue node must be host:port".
-  if (PARAMS.rescueProblem(params.rescuenode)) {
-    if (!rescueDropped) { rescueDropped = true; console.warn("[config] the saved rescue node was not host:port, so it is not used and is cleared at the next save; set it again in Startup Params"); }
-    params.rescuenode = defs.rescuenode;
-  }
   merged.params = params;
   return merged;
 }
@@ -136,12 +141,11 @@ function save(patch) {
   // Work on a COPY: the secret-marker rewrite below replaces values in cfg.params, and mutating the caller's
   // object (the live IPC argument) is a side effect no caller asks for.
   const cfg = sanitisePatch(patch);
-  // -rescuenode: the node pastes it into "megammrsync action:resync host:" + it and runs that (Main.java): host:port only (0.18.232)
-  if (cfg.params && PARAMS.rescueProblem(cfg.params.rescuenode)) throw new Error("The rescue node must be host:port (a name or IP address, a colon, a port number). Nothing was saved.");
-  if (/(^|\s)["']?-+rescuenode\b/i.test(String(cfg.extraArgs || ""))) throw new Error("-rescuenode is set in Startup Params, not in the extra arguments.");
+  // -rescuenode (0.18.385, review R1): the app sets it for one start only (node-manager rescueLaunch), never stored, never by hand
+  if (/(^|\s)["']?-+rescuenode\b/i.test(String(cfg.extraArgs || ""))) throw new Error("-rescuenode cannot be set in the extra arguments. The app sets it itself, for the one start that rebuilds the chain from the network.");
   const mds = PARAMS.mdsArg(cfg.extraArgs);
   if (mds) throw new Error(mds + " cannot be set in the extra arguments: this app never turns MiniDapps (MDS) on.");   // 0.18.221
-  if (cfg.params) cfg.params = Object.assign({}, cfg.params);
+  if (cfg.params) { cfg.params = Object.assign({}, cfg.params); delete cfg.params.rescuenode; }
   const cur = load();
   // Route secret params (passwords / DSNs) to the Keychain; store only a boolean "set" marker in config.
   if (cfg.params) {
@@ -155,8 +159,7 @@ function save(patch) {
     cfg.params = Object.assign({}, cur.params, cfg.params);
   }
   const merged = Object.assign(cur, cfg);
-  fs.mkdirSync(app.getPath("userData"), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(merged, null, 2));
+  writeConfig(merged);
   return merged;
 }
 
@@ -171,7 +174,6 @@ function effectiveParams() {
   for (const [k, v] of Object.entries(p)) {
     if (MANAGED.has(k)) continue;
     if (/^mds/i.test(k)) continue;   // never MDS (0.18.232): load() keeps only the manifest's flags, which has none; this is the second line
-    if (k === "rescuenode" && PARAMS.rescueProblem(v)) continue;   // pasted by the node into a command it runs (Main.java): host:port only
     if (SECRET_FLAGS.has(k)) {
       if (v === true) { const s = keychainGet("param-" + k); if (s) out[k] = s; }   // resolve secret
       else if (typeof v === "string" && v.trim()) out[k] = v.trim();
@@ -243,15 +245,21 @@ function deleteSecret(account) { keychainDelete(account); try { fs.unlinkSync(se
  *  from a patch (save() drops a key DEFAULTS does not name), only here, so the window cannot clear it. */
 function setAtomixStoreMoveOwed(v) {
   const cur = load(); if (v) cur.atomixStoreMoveOwed = v && typeof v === "object" ? { ino: v.ino, birth: v.birth } : true; else delete cur.atomixStoreMoveOwed;
-  fs.mkdirSync(app.getPath("userData"), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cur, null, 2));
+  writeConfig(cur);
+}
+/** A rebuild from the network that has not ended (node-manager rescueBackup / rescueEnd): { host, stamp, backup }. Written before its copy
+ *  of the data folder is made and cleared when it ends, so a start after the app or the computer stopped in the middle carries the same
+ *  rebuild on with the same copy (0.18.385, review R4). Never from a patch (save() drops a key DEFAULTS does not name), only here. */
+function setRescueEpisode(v) {
+  const cur = load();
+  if (v && typeof v === "object") cur.rescueEpisode = { host: String(v.host || ""), stamp: String(v.stamp || ""), backup: String(v.backup || "") }; else delete cur.rescueEpisode;
+  writeConfig(cur);
 }
 
 /** The P2P Chance removal notice was read (0.18.318). Main only, as above: the window cannot set or clear it. */
 function setCasinoRemovedNoticeShown() {
   const cur = load(); cur.casinoRemovedNoticeShown = true;
-  fs.mkdirSync(app.getPath("userData"), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify(cur, null, 2));
+  writeConfig(cur);
 }
 
-module.exports = { setAtomixStoreMoveOwed, setCasinoRemovedNoticeShown, load, save, DEFAULTS, defaultDataFolder, rpcSecret, effectiveParams, getSecret, setSecret, deleteSecret };
+module.exports = { setAtomixStoreMoveOwed, setRescueEpisode, setCasinoRemovedNoticeShown, load, save, DEFAULTS, defaultDataFolder, rpcSecret, effectiveParams, getSecret, setSecret, deleteSecret };
