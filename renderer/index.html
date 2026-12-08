@@ -6,6 +6,7 @@
   <title>minimaCore</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="cloud-help.css" />
   <link rel="stylesheet" href="mail.css" />   <!-- the Mail panel, scoped to .mailapp -->
   <link rel="stylesheet" href="chat.css" />   <!-- the KeetChat panel, scoped to .chatapp -->
   <link rel="stylesheet" href="pools.css" />  <!-- the PandaPools panel, scoped to .ppapp -->
@@ -97,6 +98,9 @@
       </section>
 
       <section class="view" id="view-parlons">
+        <div class="parlons-help-bar">
+          <button type="button" class="btn btn--sm btn--outline" id="parlonsCloudHelpOpen" aria-haspopup="dialog">Cloud Help</button>
+        </div>
         <div id="parlonsStrip"></div>
         <div id="parlonsBody"></div>
       </section>
@@ -178,6 +182,8 @@
   <script src="pools.js"></script>
   <script src="atomix-ui.js"></script>
   <script src="shop-rules.js"></script>
+  <dialog class="cloud-help" id="parlonsCloudHelp"></dialog>
+  <script src="cloud-help.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
