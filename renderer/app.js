@@ -6,6 +6,13 @@
 "use strict";
 const api = window.mcd;   // window.mcd is exposed by preload; alias to avoid re-declaring the global
 const el = (id) => document.getElementById(id);
+const parlonsHelpOpen = {
+  label: "Show Parlons controls",
+  open: () => (el("parlonsSwitch") || el("parlonsOpen") || el("parlonsReload") || el("parlonsCloudHelpOpen")).focus()
+};
+ParlonsCloudHelp.mount(el("parlonsCloudHelp"), el("parlonsCloudHelpOpen"), {
+  routes: { desktop: parlonsHelpOpen, devices: parlonsHelpOpen, node: parlonsHelpOpen }
+});
 const MINIMA = "0x00";
 
 let CFG = null;
@@ -1385,6 +1392,12 @@ function openSettingsAt(cardId) {
 }
 async function menuAction(act) {
   if (act === "logs" || act === "terminal" || act === "settings") selectTab(act);
+  else if (act === "parlons-cloud-help") {
+    selectTab("parlons");
+    if (activeView !== "parlons") return;
+    el("parlonsCloudHelpOpen").focus();
+    el("parlonsCloudHelpOpen").click();
+  }
   else if (act === "language") chooseLanguage();
   else if (act === "backup") { BK_PAGE = ""; selectTab("backup"); }
   else if (act === "params") selectTab("params");

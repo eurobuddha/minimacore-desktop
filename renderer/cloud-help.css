@@ -1,0 +1,80 @@
+/* Shared with the Parlons panel. Use the surrounding app's surfaces and type. */
+.cloud-help {
+  --help-surface: var(--surface, var(--card));
+  --help-inset: var(--surface2, var(--card2));
+  --help-rule: var(--border, var(--divider));
+  --help-muted: var(--muted, var(--subtext));
+  --help-on-accent: var(--on-accent, var(--onaccent));
+  width: min(660px, calc(100% - 28px));
+  max-height: calc(100dvh - 28px);
+  padding: 0;
+  border: 1px solid var(--help-rule);
+  border-radius: 14px;
+  background: var(--help-surface);
+  color: var(--text);
+  font: inherit;
+  box-shadow: 0 20px 70px #0005;
+}
+.cloud-help[open] { display: flex; flex-direction: column; }
+.cloud-help::backdrop { background: #0009; }
+.cloud-help__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px clamp(16px, 4vw, 30px);
+  border-bottom: 1px solid var(--help-rule);
+}
+.cloud-help__head h2 { margin: 0; font-size: 1rem; }
+.cloud-help__main {
+  overflow: auto;
+  padding: 24px clamp(16px, 4vw, 30px) 26px;
+  line-height: 1.55;
+}
+.cloud-help__main h3 { margin: 0 0 .6em; color: var(--text); font-size: clamp(20px, 4vw, 28px); line-height: 1.2; }
+.cloud-help__main p { margin: 0 0 1em; }
+.cloud-help__intro, .cloud-help__progress { color: var(--help-muted); }
+.cloud-help__progress { font-size: .85em; }
+.cloud-help__choices { display: grid; gap: 8px; }
+.cloud-help__button {
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid var(--help-rule);
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--help-inset);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.cloud-help__button:hover { border-color: var(--accent); }
+.cloud-help__button:focus-visible, .cloud-help__search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cloud-help__choice { display: block; padding: 11px 14px; text-align: start; }
+.cloud-help__choice strong { display: block; }
+.cloud-help__choice span { display: block; margin-top: 3px; color: var(--help-muted); font-weight: 400; }
+.cloud-help__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.cloud-help__primary { background: var(--accent); color: var(--help-on-accent); border-color: var(--accent); }
+.cloud-help__search {
+  width: 100%;
+  margin: 3px 0 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--help-rule);
+  border-radius: 6px;
+  background: var(--help-inset);
+  color: var(--text);
+  font: inherit;
+}
+.parlons-help-bar { display: flex; justify-content: flex-end; padding: 0 0 8px; }
+.cloud-help__command { margin: 10px 0; }
+.cloud-help__command summary { cursor: pointer; font-weight: 650; }
+.cloud-help__command pre {
+  margin: 8px 0;
+  padding: 10px;
+  border-radius: 6px;
+  background: var(--help-inset);
+  font: .9em/1.5 var(--mono, monospace);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

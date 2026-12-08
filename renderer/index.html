@@ -6,6 +6,7 @@
   <title>Minima Core</title>
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="app.css" />
+  <link rel="stylesheet" href="cloud-help.css" />
   <link rel="stylesheet" href="shell.css" />   <!-- the Pandamonium shell: toolbar, tabs, tray, menu, footer -->
   <link rel="stylesheet" href="mail.css" />   <!-- the Mail panel, scoped to .mailapp -->
   <link rel="stylesheet" href="salon/view.css" />
@@ -48,6 +49,7 @@
              desktop function yet (Reset Minima). Settings is the desktop's own addition. -->
         <div class="menu" id="moreMenu" role="menu" aria-label="More" hidden>
           <button class="menu__item menu__item--update" role="menuitem" id="hdrUpdate" hidden></button>
+          <button class="menu__item" role="menuitem" data-act="parlons-cloud-help">Parlons Cloud Help</button>
           <button class="menu__item" role="menuitem" data-act="logs">Logs</button>
           <button class="menu__item" role="menuitem" data-act="terminal">Terminal</button>
           <button class="menu__item" role="menuitem" data-act="backup">Backup &amp; Recovery</button>
@@ -158,6 +160,9 @@
 
 
       <section class="view" id="view-parlons">
+        <div class="parlons-help-bar">
+          <button type="button" class="btn btn--sm btn--outline" id="parlonsCloudHelpOpen" aria-haspopup="dialog">Cloud Help</button>
+        </div>
         <div id="parlonsStrip"></div>
         <div id="parlonsBody"></div>
       </section>
@@ -341,6 +346,8 @@
   <script src="salon/view.js"></script>
   <script src="atelier-dispatch-lang.js"></script>
   <script src="atelier-dispatch.js"></script>
+  <dialog class="cloud-help" id="parlonsCloudHelp"></dialog>
+  <script src="cloud-help.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
