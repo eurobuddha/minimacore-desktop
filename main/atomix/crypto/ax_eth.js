@@ -72,8 +72,10 @@
         var sigPayload = rlpList([nonce, gasPrice, gasLimit, to, value, data, intBytes(chainId), empty, empty]);
         var msgHash = keccakBytes(sigPayload);
         var sig = secp.keyFromPrivate(H.from(privHex)).sign(msgHash, { canonical: true });
-        var r = new Uint8Array(sig.r.toArray('be', 32));
-        var s = new Uint8Array(sig.s.toArray('be', 32));
+        // r and s are RLP INTEGERS: minimal bytes, no leading zero (web3j trims them too). Padded to 32 bytes, about 1 tx
+        // in 128 (r or s below 2^248) was non-canonical RLP that every node refuses ("leading zero" / "rlp: non-canonical").
+        var r = new Uint8Array(sig.r.toArray('be'));
+        var s = new Uint8Array(sig.s.toArray('be'));
         var v = intBytes(sig.recoveryParam + chainId * 2 + 35);
         return '0x' + H.to(rlpList([nonce, gasPrice, gasLimit, to, value, data, v, r, s]));
     }

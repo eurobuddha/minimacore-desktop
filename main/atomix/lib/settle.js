@@ -401,37 +401,44 @@
         });
     }
 
+    /** 0.1.89 (owner, 7 Dec 2026): every claim/refund receipt that is due is confirmed in the same pass, oldest first, at
+     *  most CONFIRM_PER_PASS (before: only the single oldest per pass, so the cards of a sweep that settled together on
+     *  chain turned complete one per block, over 5-9 minutes). Status only, no money moves; status first, then event. */
+    var CONFIRM_PER_PASS = 8;
     function confirmPendingMinima(done) {
         DB.allSwaps(function (err, swaps) {
             if (err) return done();
-            var selected = null, oldest = Infinity;
+            var due = [];
             F.each(swaps || [], function (s, i, next) {
                 if (!s || s.status === DB.ST_COMPLETE || s.status === DB.ST_REFUNDED) return next();
                 DB.getEvents(s.hash, function (e, events) {
                     (events || []).forEach(function (r) {
                         if (r.event !== DB.EV_MINIMA_CLAIM_SUBMITTED && r.event !== DB.EV_MINIMA_REFUND_SUBMITTED) return;
                         if (!/^0x[0-9a-f]{64}$/i.test(String(r.note))) return;
-                        var key = 'receiptM:' + r.note, at = ethAttempt[key] || 0;
-                        if (ethRetryDue(key) && at < oldest) { oldest = at; selected = { hash: s.hash, receipt: r, key: key }; }
+                        var key = 'receiptM:' + r.note;
+                        if (ethRetryDue(key)) due.push({ hash: s.hash, receipt: r, key: key, at: ethAttempt[key] || 0 });
                     });
                     next();
                 });
             }, function () {
-                if (!selected) return done();
-                var r = selected.receipt, hash = selected.hash, refund = r.event === DB.EV_MINIMA_REFUND_SUBMITTED;
-                markEthAttempt(selected.key);
-                H.confirmationDepth(r.note, function (e, depth) {
-                    if (e || depth < 2) return done();
-                    DB.getSwap(hash, function (eS, s) {
-                        if (eS || !s || s.status === DB.ST_COMPLETE || s.status === DB.ST_REFUNDED) return done();
-                        DB.setSwapStatus(hash, refund ? DB.ST_REFUNDED : DB.ST_COMPLETE, function (eW) {
-                            if (eW) return done();
-                            DB.logEvent(hash, refund ? DB.EV_EXPIRED : DB.EV_COLLECT, 'minima', r.amount, r.note, function () {
-                                delete ethAttempt[(refund ? 'refundM:' : 'claimM:') + hash];
-                                notify(refund ? 'Swap refunded' : 'Swap complete', (refund ? 'Reclaimed ' : 'Claimed ') + r.amount + ' ' + TR.labelForToken(r.token) + ' — confirmed on-chain');
-                                onChanged(); done();
-                            });
-                        });
+                due.sort(function (x, y) { return x.at - y.at; });
+                F.each(due.slice(0, CONFIRM_PER_PASS), function (d, i, next) { confirmReceipt(d, next); }, function () { done(); });
+            });
+        });
+    }
+    function confirmReceipt(selected, done) {
+        var r = selected.receipt, hash = selected.hash, refund = r.event === DB.EV_MINIMA_REFUND_SUBMITTED;
+        markEthAttempt(selected.key);
+        H.confirmationDepth(r.note, function (e, depth) {
+            if (e || depth < 2) return done();
+            DB.getSwap(hash, function (eS, s) {
+                if (eS || !s || s.status === DB.ST_COMPLETE || s.status === DB.ST_REFUNDED) return done();
+                DB.setSwapStatus(hash, refund ? DB.ST_REFUNDED : DB.ST_COMPLETE, function (eW) {
+                    if (eW) return done();
+                    DB.logEvent(hash, refund ? DB.EV_EXPIRED : DB.EV_COLLECT, 'minima', r.amount, r.note, function () {
+                        delete ethAttempt[(refund ? 'refundM:' : 'claimM:') + hash];
+                        notify(refund ? 'Swap refunded' : 'Swap complete', (refund ? 'Reclaimed ' : 'Claimed ') + r.amount + ' ' + TR.labelForToken(r.token) + ' — confirmed on-chain');
+                        onChanged(); done();
                     });
                 });
             });
@@ -975,7 +982,7 @@
     }
 
     AX.settle = {
-        configure: configure, ready: ready, poll: poll,
+        configure: configure, ready: ready, poll: poll, confirmPendingMinima: confirmPendingMinima, CONFIRM_PER_PASS: CONFIRM_PER_PASS,
         secondEndpointAgrees: secondEndpointAgrees, amountTokenOk: amountTokenOk, stripReqToken: stripReqToken, decimalsOf: decimalsOf,
         deadlines: deadlines, onMakerNotice: onMakerNotice, noteTimeouts: noteTimeouts, refundNow: refundNow, visibility: visibility,
         NOTICE_RETRYING: NOTICE_RETRYING, NOTICE_DECLINED: NOTICE_DECLINED,

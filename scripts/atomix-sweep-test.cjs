@@ -1,4 +1,4 @@
-// Engine 0.1.82 host glue (main/atomix.js + renderer/atomix-ui.js): the REAL vendored engine in its vm, behind the REAL
+// Engine 0.1.89 host glue (0.18.383; 0.1.82 before) (main/atomix.js + renderer/atomix-ui.js): the REAL vendored engine in its vm, behind the REAL
 // command shim (main/atomix.js buildMds: ";"/control-character refusal, reply normalisation), against a scripted node.
 // No app, no node, no network: every command the engine sends lands in `sent`, and nothing answers but the script.
 const test = require("node:test"), assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
@@ -70,6 +70,7 @@ test("sell sweep: the engine's driver, best price first, disjoint pinned coins, 
   const book = { "0xA": { signerPk: "0xA" }, "0xC": { signerPk: "0xC" } };   // 0xB withdrew after the review
   A.book.scan = (cb) => cb(null, book);
   A.book.makerLive = (cur) => !!cur;
+  A.book.levelCovers = () => null;   // the fake makers carry no ladder: their level takes every part (own test below)
   const locks = [];
   A.engine.startLeg = (maker, sym, sell, minima, usdt, hooks, cb) => {
     assert.equal(hooks.makerLive.length, 1, "makerLive takes a callback");
@@ -103,24 +104,55 @@ test("sell sweep: an unreadable change address sends no part, said with the reas
   assert.equal(started, 0);
 });
 
-test("buy sweep: one part at a time; a refused part never stops the next; an untold maker stops the rest", async () => {
-  const { A } = engine(() => null);
-  const seen = [];
+test("engine 0.1.89: right before a lock, the maker's CURRENT level must still take the part; else nothing is locked and the part says why", async () => {
+  const { A, sent } = engine(() => null);
+  const m = { signerPk: "0xA" }, asked = [];
+  A.book.scan = (cb) => cb(null, { "0xA": m });
+  A.book.makerLive = () => true;
+  A.book.levelCovers = (cur, sell, minima, usdt) => { asked.push([cur === m, sell, minima, usdt]); return minima === "10" ? "the maker's price moved: its best bid that takes 10 is now 0.98 (this part: 9.9 USDT for 10)" : null; };
+  const ask = (leg) => new Promise((r) => atomix._legHooks(A, "0xA", true, ME, leg).makerLive((live, why) => r([live, why])));
+  assert.deepEqual(await ask({ minima: "10", usdt: "9.9" }), [false, "Not started, nothing was locked: the maker's price moved: its best bid that takes 10 is now 0.98 (this part: 9.9 USDT for 10)."]);
+  assert.deepEqual(await ask({ minima: "5", usdt: "4.95" }), [true, null]);
+  assert.deepEqual(asked, [[true, true, "10", "9.9"], [true, true, "5", "4.95"]], "asked with this part's own size and price");
+  assert.deepEqual(await ask(undefined), [true, null], "no part to judge: liveness only");
+  const err = await new Promise((r) => A.engine.startLeg(m, "USDT", true, "10", "9.9", atomix._legHooks(A, "0xA", true, ME, { minima: "10", usdt: "9.9" }), (e) => r(e)));
+  assert.match(err.message, /^Not started, nothing was locked: the maker's price moved/);
+  assert.deepEqual(sent, [], "no command reached the node");
+});
+
+test("buy sweep (engine 0.1.89): every part at once, each with its OWN pinned MINIMA notice coin; no part stops another", async () => {
+  const MIN = [1, 2, 3, 4].map((n) => ({ coinid: "0x" + String(n).padStart(64, "a"), tokenid: "0x00", amount: "1", tokenamount: "1" }));
+  const { A } = engine((cmd) => {
+    if (cmd === "getaddress") return { status: true, response: { miniaddress: CHANGE } };
+    if (cmd === "balance tokenid:0x00") return { status: true, response: [{ tokenid: "0x00", coins: "4", confirmed: "4", unconfirmed: "0", sendable: "4" }] };
+    if (cmd === "coins relevant:true sendable:true tokenid:0x00 coinage:3 checkmempool:true") return { status: true, response: MIN };
+  });
+  A.engine.configure({ rpc: { getBalance: (a, cb) => cb(new Error("unread")), gasPrice: (cb) => cb(new Error("unread")), baseFeePerGasOrZero: (cb) => cb(null, 0n) },
+    ethPriv: "0x" + "11".repeat(32), ethAddr: "0x" + "ab".repeat(20), myMinimaPk: "0x" + "0b".repeat(32), onSwapsChanged: () => {} });
+  A.engine._resetPinned();
+  A.ethops.ensureAllowance = (o, t, need, cb) => cb(null, true);
+  const seen = [], ends = [];
   A.engine.startLeg = (maker, sym, sell, minima, usdt, hooks, cb) => {
-    seen.push(maker.signerPk);
     assert.equal(sell, false); assert.equal(typeof hooks.makerLive, "function");
-    if (maker.signerPk === "0x1") return cb(new Error("Not started, nothing was locked. This swap needs about 0.001 more ETH for gas. Send ETH on Ethereum to 0x" + "ab".repeat(20)));
-    cb(null, "0xH" + maker.signerPk);
-    hooks.onNote(maker.signerPk === "0x2" ? "buy-notified" : "buy-notify-failed:the node wallet is locked");
+    seen.push([maker.signerPk, hooks.noticeCoin.ids.join(","), hooks.noticeCoin.change]);
+    ends.push(() => {
+      if (maker.signerPk === "0x1") return cb(Object.assign(new Error("Not started, nothing was locked. This swap needs about 0.001 more ETH for gas. Send ETH on Ethereum to 0x" + "ab".repeat(20)), { nothingLocked: true }));
+      if (maker.signerPk === "0x3") return cb(Object.assign(new Error("Not started, nothing was locked. The maker could not be told about this swap (take send: the node wallet is locked), so no USDT was locked."), { nothingLocked: true }));
+      hooks.noticeCoin.sent = true; cb(null, "0xH" + maker.signerPk);
+    });
   };
   atomix._runSweep(A, ["0x1", "0x2", "0x3", "0x4"].map((pk) => ({ maker: { signerPk: pk }, minima: "5", usdt: "5" })), false, ME);
-  assert.ok(await until(() => lastSweep().done));
+  assert.ok(await until(() => seen.length === 4), "all four start before any finishes: " + lastSweep().text);
+  assert.deepEqual(seen.map((x) => x[0]), ["0x1", "0x2", "0x3", "0x4"], "best price first");
+  assert.equal(new Set(seen.map((x) => x[1])).size, 4, "a different notice coin per part");
+  assert.ok(seen.every((x) => x[2] === CHANGE), "notice change to the node's fresh getaddress");
+  ends.forEach((f) => f());
+  assert.ok(await until(() => lastSweep().done), lastSweep().text);
   const t = lastSweep().text;
-  assert.deepEqual(seen, ["0x1", "0x2", "0x3"], "part 4 never started");
-  assert.match(t, /^Buy sweep finished — part 1\/4 \(5 USDT\): did not lock — Not started, nothing was locked\. This swap needs about 0\.001 more ETH for gas\. Send ETH on Ethereum to 0x(ab){20}/);
+  assert.match(t, /^Buy sweep finished — part 1\/4 \(5 USDT\): not started: Not started, nothing was locked\. This swap needs about 0\.001 more ETH for gas\. Send ETH on Ethereum to 0x(ab){20}/);
   assert.match(t, /part 2\/4 \(5 USDT\): locked, maker notified/);
-  assert.match(t, /part 3\/4 \(5 USDT\): locked, but its maker could not be told \(the node wallet is locked\)/);
-  assert.match(t, /part 4\/4 \(5 USDT\): not started: the maker of part 3 could not be told \(the node wallet is locked\), so no further USDT was locked/);
+  assert.match(t, /part 3\/4 \(5 USDT\): not started: Not started, nothing was locked\. The maker could not be told about this swap/);
+  assert.match(t, /part 4\/4 \(5 USDT\): locked, maker notified$/, "an untold maker of part 3 no longer stops part 4");
 });
 
 test("a never-locked row has no deadline and no Refund now; a plain failure keeps them", () => {

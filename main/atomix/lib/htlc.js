@@ -507,13 +507,66 @@
             seq.push('txnbasics id:' + id, 'txncheck id:' + id);
             runSeq(seq, function (err) {
                 if (err) { deleteTxn(id); return done(err); }
-                M.cmdR('txnpost id:' + id + ' mine:true txndelete:true', function (pe, resp) {
+                M.cmdR('txnpost id:' + id + ' mine:true txndelete:true', function (pe, resp, raw) {
+                    // 0.1.89: for a sweep part (p.pendingIsUnknown) a post the node only queued for approval is unknown, never success
+                    if (!pe && p.pendingIsUnknown) pe = notAccepted(resp, raw);   // R7: and no valid full txpow id is unknown too
                     if (pe) { deleteTxn(id); return done(new Error('POSTED:' + pe.message)); }   // may have broadcast → NEVER retry
                     done(null, txpowOf(resp));
                 });
             });
         }, cb);
         });
+        });
+    }
+
+    /**
+     * 0.1.89 (sweeps): a plain wallet send from EXACTLY these whole coins — the sell sweep's coin split (one exact coin
+     * per part, to the node's own address) and a buy part's take notice (its own MINIMA coin). Nothing else may spend
+     * them meanwhile because the sweep pins them, and the node picks nothing.
+     * p = { coinids, total, tokenId, outputs: [{ amount, address, storestate }], state: { port: value } | null, change }.
+     * change = an Mx address the caller read from the node for THIS sweep (nodeAddress), required when there is change.
+     * cb(err, txpowid). Outcome classes, as lockFromCoins: err.nothingBuilt = no command of the transaction was sent;
+     * err.step = a build step failed (runSeq already stopped, the half-built transaction is deleted): definitely not
+     * posted; "POSTED:" = the post MAY have gone out. A txnpost answered pending:true (a vault-locked node queued it for
+     * approval) is "POSTED:" too — an unknown outcome, never success (mdsw.cmdR alone would call it accepted).
+     */
+    function sendPinned(p, cb0) {
+        var building = false;
+        function cb(err, res) { if (err && !building) err.nothingBuilt = true; cb0(err, res); }
+        if (!p || !p.coinids || !p.coinids.length) return cb(new Error('no coins to send from'));
+        if (!isHex(p.tokenId)) return cb(new Error('send: invalid token'));
+        for (var ci = 0; ci < p.coinids.length; ci++) if (!isHex(p.coinids[ci])) return cb(new Error('send: non-hex coinid'));
+        if (!isDecimal(p.total) || !p.outputs || !p.outputs.length) return cb(new Error('send: nothing to send'));
+        var out = '0', k;
+        for (k = 0; k < p.outputs.length; k++) {
+            var o = p.outputs[k];
+            if (!isDecimal(o.amount) || !AX.dec.gt0(o.amount)) return cb(new Error('send: non-decimal amount'));
+            // an Mx address (the node's own) or a 0x sentinel (the TAKE channel's address is hex: trading.js takeAddr)
+            if (!MX_ADDRESS.test(String(o.address || '')) && !/^0x[0-9A-Fa-f]{2,128}$/.test(String(o.address || ''))) return cb(new Error('send: the address is not a plain Mx or 0x address'));
+            out = AX.dec.sub(out, AX.dec.sub('0', o.amount));
+        }
+        var change = AX.dec.sub(p.total, out);
+        if (change.charAt(0) === '-') return cb(new Error('send: the coins hold ' + p.total + ', the outputs need ' + out));
+        var hasChange = AX.dec.gt0(change);
+        if (hasChange && !MX_ADDRESS.test(String(p.change || ''))) return cb(new Error('send: the wallet\'s own address for the change is missing, so nothing was built'));
+        for (var port in (p.state || {})) if (!/^[0-9]{1,3}$/.test(port) || !isHex(p.state[port])) return cb(new Error('send: invalid state'));
+        building = true;
+        var id = txnId(), seq = ['txncreate id:' + id];
+        for (k = 0; k < p.coinids.length; k++) seq.push('txninput id:' + id + ' coinid:' + p.coinids[k]);
+        for (port in (p.state || {})) seq.push('txnstate id:' + id + ' port:' + port + ' value:' + p.state[port]);
+        p.outputs.forEach(function (o) {
+            seq.push('txnoutput id:' + id + ' amount:' + o.amount + ' address:' + o.address + ' tokenid:' + p.tokenId + ' storestate:' + (o.storestate ? 'true' : 'false'));
+        });
+        if (hasChange) seq.push('txnoutput id:' + id + ' amount:' + change + ' address:' + p.change + ' tokenid:' + p.tokenId + ' storestate:false');
+        seq.push('txnsign id:' + id + ' publickey:auto');
+        seq.push('txnbasics id:' + id, 'txncheck id:' + id);
+        runSeq(seq, function (err) {
+            if (err) { deleteTxn(id); return cb(err); }
+            M.cmdR('txnpost id:' + id + ' mine:true txndelete:true', function (pe, resp, raw) {
+                if (!pe) pe = notAccepted(resp, raw);   // R7: accepted = status:true, not pending, a valid full txpow id
+                if (pe) { deleteTxn(id); return cb(new Error('POSTED:' + pe.message)); }
+                cb(null, txpowOf(resp));
+            });
         });
     }
 
@@ -633,6 +686,16 @@
         }, cb);
     }
     function txpowOf(resp) { return resp ? (resp.txpowid || '') : ''; }
+    /** R7 (review of 0.1.89): a post or send counts as ACCEPTED only on an explicit status:true that is not pending:true
+     *  and carries a valid full TxPoW id (0x + 64 hex). null = accepted; otherwise the error saying why its outcome is
+     *  UNKNOWN (never "nothing went out": a success-shaped reply may still have broadcast). */
+    var TXPOW_ID = /^0x[0-9A-Fa-f]{64}$/;
+    function notAccepted(resp, raw) {
+        if (raw && raw.pending === true) return new Error('the node queued it for approval (pending) — its outcome is unknown');
+        if (!raw || raw.status !== true) return new Error('the node gave no clear success — its outcome is unknown');
+        if (!TXPOW_ID.test(String(txpowOf(resp)))) return new Error('the node answered without a valid txpow id (' + JSON.stringify(txpowOf(resp)) + ') — its outcome is unknown');
+        return null;
+    }
 
     // ---- settlement scans (coinnotify-add a shared address FIRST, then a bounded state-filtered read) ----
 
@@ -675,10 +738,11 @@
         isHex: isHex, isHexOrMinima: isHexOrMinima, isDecimal: isDecimal,
         generateSecret: generateSecret, verifyPreimage: verifyPreimage, currentBlock: currentBlock, grain: grain, maybeGrain: maybeGrain,
         tokenBalance: tokenBalance, myRelevantCoins: myRelevantCoins, confirmationDepth: confirmationDepth,
-        coinAmount: coinAmount, lock: lock, sendRefusal: sendRefusal, lockFromCoins: lockFromCoins, nodeAddress: nodeAddress, MX_ADDRESS: MX_ADDRESS, myFreeCoins: myFreeCoins, mySpendableCoins: mySpendableCoins,
+        coinAmount: coinAmount, lock: lock, sendRefusal: sendRefusal, lockFromCoins: lockFromCoins, sendPinned: sendPinned, nodeAddress: nodeAddress, MX_ADDRESS: MX_ADDRESS, myFreeCoins: myFreeCoins, mySpendableCoins: mySpendableCoins,
         claim: claim, refund: refund, scanByHash: scanByHash, scanByHashDeep: scanByHashDeep,
         scanByKey: scanByKey, scanNotifySecret: scanNotifySecret,
         scanAllHtlcCoins: scanAllHtlcCoins,
+        notAccepted: notAccepted, TXPOW_ID: TXPOW_ID,
         _txnId: txnId          // exported for the uniqueness test only
     };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

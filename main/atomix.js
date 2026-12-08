@@ -535,24 +535,33 @@ async function quote(sell, amountStr, slipPct) {
  * The book is scanned once per part, and nothing is locked before the answer.
  */
 const MAKER_LIVE_MS = 30000;
-function legHooks(A, signerPk, sellMinima, me) {
+function legHooks(A, signerPk, sellMinima, me, leg) {
   return {
     makerLive: (cb) => {
       let answered = false;
-      const once = (live) => { if (answered) return; answered = true; clearTimeout(t); cb(!!live); };
+      const once = (live, why) => { if (answered) return; answered = true; clearTimeout(t); cb(!!live, why || null); };
       const t = setTimeout(() => { log("maker check: the book scan did not answer within " + MAKER_LIVE_MS / 1000 + " s, so nothing is locked"); once(false); }, MAKER_LIVE_MS);
-      try { A.book.scan((e, book) => once(!e && !!book && A.book.makerLive(book[signerPk], sellMinima))); } catch (e) { once(false); }
+      try { A.book.scan((e, book) => once(...judgeLeg(A, !e && book, signerPk, sellMinima, leg))); } catch (e) { once(false); }
     },
     me, myPublicId: me.publicId(),   // the active identity, read once by the caller (a buy seals its take notice from it)
     onWithdrawn: () => emitter.emit("update"), onNote: (tag) => log("swap note: " + tag)
   };
 }
+/** [live, why] for one part from a book scanned now (donor app.js makeHooks, engine 0.1.89): the maker must be live AND its
+ *  current effective level must still take this part (leg = {minima, usdt}) at its price and size; else nothing is locked
+ *  and the part says why. */
+function judgeLeg(A, book, signerPk, sellMinima, leg) {
+  const cur = book ? book[signerPk] : null;
+  if (!cur || !A.book.makerLive(cur, sellMinima)) return [false, null];
+  const why = leg ? A.book.levelCovers(cur, sellMinima, leg.minima, leg.usdt) : null;
+  return [!why, why ? "Not started, nothing was locked: " + why + "." : null];
+}
 function makerObj(book, signerPk) { return book[signerPk] || null; }
 
-// The engine's own sweep drivers (engine 0.1.79-0.1.82, donor app.js startSweepSell/startSweepBuy): SELL parts lock
-// disjoint pinned coins in parallel, best price first; a part waiting for change never holds the others. BUY parts run one
-// at a time, independent, except that a part whose maker could not be told stops the rest. Each status line names every part
-// in the engine's own words (locked / waiting for change / MAY have locked / did not lock / NOT sent). A sweep runs for
+// The engine's own sweep drivers (engine 0.1.89, donor app.js startSweepSell/startSweepBuy): every part is an independent
+// swap started at once, best price first. SELL parts lock disjoint pinned coins (one split into exact per-part coins first
+// when the coins cannot fund every part); BUY parts each tell their maker first, from their own pinned MINIMA coin, and lock
+// USDT only once that notice was accepted. Each status line names every part in the engine's own words. A sweep runs for
 // minutes, so swapExecute returns once it has started and the lines reach the Swap tab through status().sweeps.
 const SWEEP_LINES_KEPT = 5;
 let sweepLines = [], sweepSeq = 0;
@@ -565,7 +574,7 @@ function runSweep(A, legs, sell, me) {
     log("sweep " + id + ": " + entry.text);
     emitter.emit("update");
   };
-  (sell ? A.engine.sweepSell : A.engine.sweepBuy)(legs, (leg) => legHooks(A, leg.maker.signerPk, sell, me), say);
+  (sell ? A.engine.sweepSell : A.engine.sweepBuy)(legs, (leg) => legHooks(A, leg.maker.signerPk, sell, me, leg), say);
   return entry;
 }
 
@@ -581,7 +590,7 @@ async function swapExecute(quoteId) {
   if (m.mode === "single") {
     const maker = makerObj(stash.book, m.maker);   // the FROZEN maker record (mpk/eth/cid from review time)
     if (!maker) throw new Error("maker vanished from the reviewed book");
-    const hash = await p(cb => A.engine.startLeg(maker, "USDT", true, m.minima, m.usdt, legHooks(A, m.maker, true, me), cb));
+    const hash = await p(cb => A.engine.startLeg(maker, "USDT", true, m.minima, m.usdt, legHooks(A, m.maker, true, me, { minima: m.minima, usdt: m.usdt }), cb));
     emitter.emit("update");
     return { ok: 1, of: 1, hashes: [hash] };
   }
@@ -1108,6 +1117,8 @@ function ethTierGp(effBase, multPct) { return ethCapGas((effBase * BigInt(multPc
 function ethGasScaledRpc(base, multPct) {
   return {
     getTransactionCount: (a, cb) => base.getTransactionCount(a, cb),
+    // engine 0.1.94: an unknown send stays tracked until the MINED count is past its nonce; without this it never clears
+    getMinedCount: (a, cb) => base.getMinedCount(a, cb),
     sendRawTransaction: (h, cb) => base.sendRawTransaction(h, cb),
     // CRITICAL: the engine (AX.ethtx.doSend) re-floors the final gas price to 2×baseFee AFTER our scaling — using
     // THIS value. A hostile RPC could report an astronomical baseFee to force gas = whole balance, bypassing the
