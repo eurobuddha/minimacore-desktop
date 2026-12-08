@@ -206,6 +206,7 @@ function onStatus(s) {
 // ---- first-run wizard: network + wallet presets + the FULL startup-parameter editor ----
 // P is the working copy of every non-managed minima.jar flag; the presets and the advanced editor both write
 // into it, and it is saved verbatim as config.params. MINIMA_PARAMS is the shared manifest (params.js).
+const RESCUE_AUTO_NOTE = "On (default): when the node stops because its chain files do not load, the app copies the node's data folder aside and rebuilds the chain from the MegaMMR node below by itself, then starts the node again. Off: the Node tab offers Rebuild chain from the network instead. The MegaMMR node is also the one Resync uses.";
 function showSetup() {
   el("shell").style.filter = "blur(2px)";
   const box = el("setupBody");
@@ -260,6 +261,12 @@ function showSetup() {
         <input class="field__input" id="rpcPort" value="${esc(CFG.rpcPortManual || "")}" placeholder="(auto: Minima port + 4)" inputmode="numeric" /></div>
     </div>
 
+    <div class="setup-sec"><div class="setup-sec__h">Rescue node</div>
+      <label class="prow"><input type="checkbox" id="pRescueAuto" ${CFG.rescueAuto !== false ? "checked" : ""}/><span class="prow__l">Rebuild a chain that does not load, by itself</span><span class="prow__h">${esc(RESCUE_AUTO_NOTE)}</span></label>
+      <div class="field"><div class="field__label">MegaMMR node (host:port)</div>
+        <input class="field__input" id="pRescueHost" autocomplete="off" spellcheck="false" placeholder="host:port" value="${esc(CFG.megammrHost || "")}" /></div>
+    </div>
+
     <div class="setup-sec"><div class="setup-sec__h">All startup parameters</div>
       <div id="advParams"></div>
       <div class="setup-sec__sub" style="margin-top:10px">Additional raw arguments</div>
@@ -279,7 +286,7 @@ function showSetup() {
   function renderAdvanced() {
     el("advParams").innerHTML = MINIMA_PARAMS.GROUPS.map(g => `
       <div class="adv-group"><div class="adv-group__h">${esc(g.group)}</div>
-      ${g.items.map(it => paramControl(it, P[it.flag])).join("")}</div>`).join("");
+      ${g.items.filter(it => !it.hidden).map(it => paramControl(it, P[it.flag])).join("")}</div>`).join("");
     el("advParams").querySelectorAll("[data-flag]").forEach(inp => {
       const f = inp.dataset.flag;
       if (inp.type === "checkbox") inp.onchange = () => { P[f] = inp.checked; };
@@ -355,7 +362,8 @@ function showSetup() {
     if (net === "custom" && !el("customPeer").value.trim()) { toast("Enter a host:port for the custom peer."); return; }
     const solo = net === "solo";
     const walletMode = solo ? "new" : wmode;
-    let host = CFG.megammrHost;
+    let host = el("pRescueHost").value.trim();   // the MegaMMR node: Rescue node's, Resync's (and a restore's, unless it names its own below)
+    if (!/^[\w.\-]+:\d+$/.test(host)) { toast("The MegaMMR node must be host:port (a name or IP address, a colon, a port number).", "err"); return; }
 
     // A restore holds the seed + key-uses in memory only — applied by megammrsync after the node is up.
     if (walletMode === "restore") {
@@ -389,7 +397,7 @@ function showSetup() {
       contribute: role === "contribute" && !solo,
       dataFolder: el("dataFolder").value || "",
       customConnect: net === "custom" ? el("customPeer").value.trim() : "",
-      megammrHost: host, params: P, extraArgs: el("extraArgs").value.trim()
+      megammrHost: host, rescueAuto: el("pRescueAuto").checked, params: P, extraArgs: el("extraArgs").value.trim()
     };
     if (running) {   // reconfigure = restart to apply: main saves the patch only once its stop guard let the restart go (0.18.223)
       // The form stays on screen until the node really stops (0.18.250): a restart main's stop guard refused kept nothing of the
@@ -1998,8 +2006,10 @@ function renderTerminal() {
 // ---- Settings --------------------------------------------------------------
 async function renderSettings() {
   const host = el("settingsBody");
-  if (!running) { host.innerHTML = `<div class="spin">Waiting for the node…</div>`; return; }
-  const [addr, keys, scripts] = await Promise.all([tryCmd("getaddress"), tryCmd("keys action:list"), tryCmd("scripts")]);
+  // The node is off, crashed or cannot start: every recovery action is still here, never greyed out (0.18.384; 0.18.385, as Pandamonium
+  // Desktop: all of Settings, each action that needs the node starts it first, ensureNodeUp). Resync rebuilds the chain through the
+  // node's own boot rescue, the data folder copied aside first (main.js rebuildChain).
+  const [addr, keys, scripts] = running ? await Promise.all([tryCmd("getaddress"), tryCmd("keys action:list"), tryCmd("scripts")]) : [null, null, null];
   const ku = keysInfo(keys);
   const kuRows = keyUsesRows(keys, scripts);
   const pct = ku.cap ? Math.min(100, Math.round(ku.used / ku.cap * 100)) : 0;
@@ -2007,7 +2017,9 @@ async function renderSettings() {
   const labels = CFG.labels || {}, labelKeys = Object.keys(labels);
   const fullAddr = (addr && (addr.miniaddress || addr.address)) || "—";
   const kind = CFG.nodeKind === "minima" ? "minima" : "parlons";
-  host.innerHTML = `
+  host.innerHTML = (running ? "" : `<div class="card" id="setOff"><div class="card__title">The node is not running</div>
+      <div class="view__desc">Every action below still works. Resync rebuilds the chain from the MegaMMR host even when the node cannot start: the app copies the node's data folder aside first, then starts the node. Restore, backup and the other actions that need the node start it first.</div>
+      <button class="btn btn--outline btn--full" id="setOffStart">Start node</button></div>`) + `
     <div class="card"><div class="card__title">Node</div>
       <div class="view__desc">${kind === "parlons"
         ? "This is the <b>Parlons Node</b>: a full Minima node plus your Parlons account (chat, calls, payments) under this node's seed, and a Maxima relay when you contribute. The Parlons tab is your account."
@@ -2130,8 +2142,9 @@ async function renderSettings() {
     } catch (e) { stat.textContent = ipcMsg(e); toast(ipcMsg(e), "err"); }
     el("setKindApply").disabled = false;
   };
-  el("setReveal").onclick = () => settingsRevealSeed();
-  el("setRestore").onclick = () => showRestoreOverlay();
+  if (el("setOffStart")) el("setOffStart").onclick = () => { toast("Starting…"); api.nodeStart().catch(e => toast(ipcMsg(e), "err")); };
+  el("setReveal").onclick = async () => { try { await ensureNodeUp(); } catch (e) { toast(ipcMsg(e), "err"); return; } settingsRevealSeed(); };
+  el("setRestore").onclick = async () => { try { await ensureNodeUp(); } catch (e) { toast(ipcMsg(e), "err"); return; } showRestoreOverlay(); };
   el("setResyncAdv").onclick = () => { el("setResyncAdvBox").style.display = el("setResyncAdv").checked ? "" : "none"; };
   el("setResync").onclick = async () => {
     const rhost = el("setResyncHost").value.trim();
@@ -2152,6 +2165,11 @@ async function renderSettings() {
       if (file) { if (/[\s"\\;]/.test(file)) { toast("File path can't contain spaces, quotes or ;.", "err"); return; } cmdStr += ` file:${file}`; }
       if (password) { if (/[\s"\\;]/.test(password)) { toast("Password can't contain spaces, quotes or ;.", "err"); return; } cmdStr += ` password:${password}`; }
     }
+    // A plain resync, the node on or off, is the rebuild from the network (0.18.385, review R3): the data folder is copied aside first, a
+    // running node is stopped and rebuilt through its own boot rescue (main.js rebuildChain). One with a seed or a backup file needs the
+    // node running, so it is started first (a chain that does not load is rebuilt first, then try again).
+    if (cmdStr === `megammrsync action:resync host:${rhost}`) { await rebuildChainAsk(rhost); return; }
+    try { await ensureNodeUp(); } catch (e) { toast(ipcMsg(e), "err"); return; }
     const warn = resetsWallet
       ? "⚠ This RESETS your wallet to the entered seed (regenerates keys, sets key-uses). Continue?"
       : "Re-fetches the chain and your coins. Your seed, keys and key-uses are NOT changed. Continue?";
@@ -2174,7 +2192,7 @@ async function renderSettings() {
     if (/["\\;]/.test(pw) || /[\n\r\t]/.test(pw)) {
       toast("Backup password can't contain a \", a \\, a ; or a line break: the node can't carry it safely.", "err"); return;
     }
-    try { await cmd(`backup password:"${pw}"`); toast("Encrypted backup written to the node data folder ✓", "ok"); }
+    try { await ensureNodeUp(); await cmd(`backup password:"${pw}"`); toast("Encrypted backup written to the node data folder ✓", "ok"); }
     catch (e) { toast("Backup failed: " + e.message, "err"); }
   };
   host.querySelectorAll(".lbl-del").forEach(btn => btn.onclick = async () => {
@@ -2464,6 +2482,52 @@ function forwardHowTo(pm) {
   </div>`;
 }
 
+/** A rebuild from the network (node-manager rescueChain), in words: where it is, or how it ended. */
+function rescueWords(r) {
+  if (r.result === "complete") return "Chain rebuilt from " + r.host + ". The node is running.";
+  if (r.result === "notneeded") return "The node loaded its chain: no rebuild was needed.";
+  if (r.result === "failed") return r.error || "The rebuild did not finish.";
+  if (r.stage === "backup") return "Copying the node's data folder aside…";
+  if (r.stage === "starting") return "Starting the node to rebuild its chain…";
+  if (r.stage === "restarting") return "Chain rebuilt from " + r.host + ". Starting the node again…";
+  return "Rebuilding the chain from " + r.host + "…" + (r.connected ? " Connected." : "") + (r.proofs != null ? " " + r.proofs + " coin proofs imported." : "");
+}
+const REBUILD_NOTE = "The app first copies the node's data folder aside, whole (wallet, keys and chain), and keeps the copy. Then the node rebuilds its chain from {host}, and the app starts it again.\n\n• Your wallet, keys and funds are not touched.\n• Any transaction still waiting to be mined is dropped.";
+/**
+ * The node, running, before an action that needs it (0.18.385, as Pandamonium Desktop 0.20.64): started if it is off, waited for (a
+ * rebuild Rescue node begins after a broken boot is waited for too), and the reason said when it does not come up.
+ */
+async function ensureNodeUp() {
+  let s = await api.nodeStatus();
+  if (s.state !== "running") {
+    if (s.state !== "starting") { toast("Starting the node first…"); s = await api.nodeStart(); }
+    const grace = Date.now() + 5000;   // Rescue node on: its rebuild begins a moment after a broken boot has stopped (main.js brokenExit)
+    for (const end = Date.now() + 10 * 60 * 1000; Date.now() < end && s.state !== "running"; await new Promise(r => setTimeout(r, 1000))) {
+      s = await api.nodeStatus();
+      if (s.state === "running" || (s.rescue && s.rescue.active)) continue;
+      if (s.state === "error" && (s.cascadeBroken || s.megammrBroken) && CFG.rescueAuto !== false && Date.now() < grace) continue;
+      if (s.state === "error" || s.state === "stopped") break;
+    }
+    if (s.state !== "running") {
+      if (s.rescue && s.rescue.result === "failed" && s.rescue.error) throw new Error(s.rescue.error);
+      if (s.cascadeBroken || s.megammrBroken) throw new Error("The node cannot load its chain. Rebuild it from the network first (Resync without advanced parameters, or the Node tab's button), then try again.");
+      throw new Error(s.lastError || "The node did not start. Start it from the Node tab, then try again.");
+    }
+  }
+  for (let i = 0; i < 100 && !running; i++) await new Promise(r => setTimeout(r, 50));   // the window has seen it too (renderActive), so nothing it opens next is closed by that
+}
+/** The Node tab's button (and Settings' Resync): rebuild the chain from the MegaMMR node, said in words. */
+async function rebuildChainAsk(host) {
+  host = host || CFG.megammrHost;
+  if (!await showConfirm("Rebuild chain from the network?", REBUILD_NOTE.replace("{host}", host), "Rebuild chain from the network")) return null;
+  toast("Rebuilding the chain from " + host + "…");
+  try {
+    const r = await api.rebuildChain(host); CFG = await api.getConfig();
+    // the node's chain loaded, so it was resynced from host as asked, after the copy (main.js rebuildChain, 0.18.385)
+    toast(r.how === "resync" ? (r.ok ? "Resync complete ✓ (the data folder was copied aside first)" : "Resync failed: " + (r.error || "the node did not run it. Look at the Logs.")) : r.rescue ? rescueWords(r.rescue) : "Done", r.ok ? "ok" : "err");
+    return r;
+  } catch (e) { toast(ipcMsg(e), "err"); return null; }
+}
 function renderNode(s) {
   s = s || { state: "?", health: null };
   const c = el("nodeCard");
@@ -2488,6 +2552,10 @@ function renderNode(s) {
     <div class="kv"><span class="kv__k">Network</span><span class="kv__v">${esc(CFG.network)}</span></div>
     <div class="kv"><span class="kv__k">RPC port</span><span class="kv__v">${esc(s.rpcPort || CFG.basePort + 4)}</span></div>
     ${s.lastError ? `<div class="kv"><span class="kv__k">Error</span><span class="kv__v kv__v--red">${esc(s.lastError)}</span></div>` : ""}
+    ${s.restartRequired ? `<div class="kv"><span class="kv__k">Restart required</span><span class="kv__v kv__v--red">${esc(s.restartRequired)}</span></div>` : ""}
+    ${s.rescue ? `<div class="kv"><span class="kv__k">Rebuild from the network</span><span class="kv__v${s.rescue.result === "failed" ? " kv__v--red" : ""}">${esc(rescueWords(s.rescue))}</span></div>` : ""}
+    ${s.rescue && s.rescue.backup ? `<div class="kv"><span class="kv__k">Copy of the data folder before the rebuild</span><span class="kv__v" style="word-break:break-all">${idHtml(s.rescue.backup)}</span></div>` : ""}
+    ${s.rebuildOffered ? `<button class="btn btn--primary btn--full" id="nRebuild" style="margin-top:8px">Rebuild chain from the network</button>` : ""}
     ${s.portOwner ? `<div class="kv"><span class="kv__k">Port held by</span><span class="kv__v" style="word-break:break-all">pid ${esc(s.portOwner.pid)} · ${esc(s.portOwner.command)}</span></div>` : ""}
     <div class="seg" style="margin-top:10px">
       <button class="btn btn--sm btn--outline" id="nRestart">Restart node</button>
@@ -2509,6 +2577,7 @@ function renderNode(s) {
     catch (e) { toast(ipcMsg(e), "err"); }
   };
   el("nReconfig").onclick = () => showSetup();
+  if (el("nRebuild")) el("nRebuild").onclick = () => rebuildChainAsk();
   el("nRestart").onclick = () => { toast("Restarting node…"); api.nodeRestart().catch(e => toast(ipcMsg(e), "err")); };   // refused by main's stop guard: said (0.18.223)
   const nReclaim = el("nReclaim");
   if (nReclaim) nReclaim.onclick = async () => { nReclaim.disabled = true; nReclaim.textContent = "Stopping…"; try { await api.nodeReclaim(); toast("Node restarting…", "ok"); } catch (e) { toast(e.message || String(e), "err"); } };

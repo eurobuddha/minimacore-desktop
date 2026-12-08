@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("mcd", {
   // node lifecycle
   nodeStatus: () => ipcRenderer.invoke("mcd:nodeStatus"),
   nodeStart: () => ipcRenderer.invoke("mcd:nodeStart"),
+  rebuildChain: (host) => ipcRenderer.invoke("mcd:rebuildChain", host),
   nodeStop: () => ipcRenderer.invoke("mcd:nodeStop"),
   nodeRestart: (patch) => ipcRenderer.invoke("mcd:nodeRestart", patch),   // patch: config saved by main only once the stop guard let the restart go (0.18.223)
   nodeReclaim: () => ipcRenderer.invoke("mcd:nodeReclaim"),

@@ -168,6 +168,8 @@ const stopGuard = stopguard.stopGuard({ running: () => node.state === "running",
     return r.response === 0;
   } });
 async function mayStop() {
+  if (node.copyOwner) throw new Error(node.HOLD_COPY);   // copyFirst owns the node until its command is sent (0.18.385, review N2)
+  if (node.rescueActive()) throw new Error(node.HOLD_RESCUE);   // a rebuild owns it until it has ended (review L1)
   const r = await stopGuard.pass();
   if (r === "busy") throw new Error("The node is already being stopped or restarted, or the question about it is still open. Nothing more was done.");   // one question, one stop (0.18.253)
   if (!r) throw new Error("The node keeps running: nothing was stopped.");
@@ -184,6 +186,34 @@ async function stopping(fn, keepOnThrow) {
   const r0 = await mayStop(), stamp = typeof r0 === "number" ? r0 : 0;
   try { const r = await fn(); if (r && r.status === false && node.state === "running") stopGuard.release(stamp); return r; }
   catch (e) { if (node.state === "running" && !keepOnThrow) stopGuard.release(stamp); throw e; }
+}
+/**
+ * Before a command that rewrites the chain or the wallet (a resync, a restore, an import, vault resetkeys), from any route (Settings'
+ * Resync with a seed or a backup file, Restore from a different seed, the Terminal): the node is stopped, its data folder copied aside
+ * whole (node.copyBeforeResync: links checked, the room checked, renamed only once complete) and the node started again (0.18.385,
+ * review C3: every route into a rebuild copies first). Not copied, or not running again: nothing is run, and the reason is said.
+ */
+// 0.18.385 (review N2, N4, N9): ONE hold from before the stop until `command(hold)` has taken it over (node.beginCopy / adoptHold), so nothing
+// starts, stops, rebuilds or reaches the node in between; the stop is `quit` waited for, never a signal (a node that does not stop runs
+// nothing); every start in it is the process that was stopped, exactly (node.lastSpawn), never settings saved since.
+/** The stop before a copy (copyFirst, and rebuildChain's of a running node): `quit` and a wait, never a signal; still there, nothing more. */
+async function stopForCopy(own) {
+  await node.stop({ noSignal: true, owner: own });
+  if (node.proc) throw new Error(node.COPY_NOT_STOPPED.replace("{min}", String(Math.round(node.copyStopMs / 60000))));
+}
+async function copyFirst(command) {
+  const own = await node.beginCopy(), as = node.lastSpawn;
+  try {
+    await stopForCopy(own);
+    let backup;
+    try { backup = await node.copyBeforeResync(); }
+    catch (e) { await node.start({ owner: own, argv: as }).catch(() => {}); throw new Error("Nothing was run: " + ((e && e.message) || e)); }
+    await node.start({ owner: own, argv: as });
+    const up = await node.until(() => node.state === "running" || (!node.proc && !node.starting), 30 * 60_000);
+    if (!up || node.state !== "running") throw new Error("The node's data folder was copied aside to " + backup + ", but the node did not start again, so nothing was run: " + (node.lastError || "it has not come up yet"));
+  } catch (e) { node.endCopy(own); throw e; }
+  // the command takes the hold over (runStopping adoptHold); one that ends before it does lets it go here
+  try { return await command(own); } finally { node.endCopy(own); }
 }
 /** A config patch from the window, with what Settings' save does after it (login item). */
 function saveConfigPatch(patch) {
@@ -222,7 +252,7 @@ ipcMain.handle("mcd:cmd", async (_e, command) => {
   const ready = await require("./cmdgate").checkCommand(command, { take: cmdGate.take, running: () => { requireRunning(); return true; }, pin: (c) => pinMinimaSend(run, c) });
   // quit, a megammrsync / archive / mysql / reset resync or import, megammr import, restore, vault resetkeys: the node stops at the end (0.18.223)
   const quits = require("./cmdverb").parts(ready).some(p => require("./cmdverb").is(p, "quit"));
-  const reply = require("./stopguard").stopsNode(ready) ? await stopping(() => run(ready), quits) : await run(ready);
+  const reply = require("./stopguard").stopsNode(ready) ? await stopping(() => quits ? node.runStopping(ready) : copyFirst((own) => node.runStopping(ready, own)), quits) : await run(ready);   // a stopping one holds the node until it has stopped or started again (node-manager runStopping, 0.18.384); one that rewrites the chain or the wallet (all but quit) runs only after the data folder is copied aside, under the same one question (copyFirst, 0.18.385, review C3)
   return require("./cmdgate").scrubReply(reply, command);   // no secret of the typed command comes back to the window (0.18.222)
 });
 
@@ -245,11 +275,64 @@ ipcMain.handle("mcd:pickFolder", async () => {
 
 ipcMain.handle("mcd:nodeStatus", () => node.snapshot());
 ipcMain.handle("mcd:nodeStart", async () => { await node.start(); return node.snapshot(); });
+/** Rebuild the chain from the MegaMMR node `host` (config megammrHost by default): the node's own boot rescue (node.rescueChain), the
+ *  data folder copied aside first. The Node tab's button, Settings' Resync, and Rescue node (below). Every route copies first (0.18.385,
+ *  review R3): a running node is stopped (the stop guard asks first) and rebuilt the same way; a node whose chain loaded (notneeded)
+ *  is then resynced from `host` as asked, with the copy already made. */
+const RESYNC_NO_RESTART = "The chain was resynced, but the node did not start again: {why}";
+async function rebuildChain(host) {
+  host = String(host == null || host === "" ? config.load().megammrHost : host).trim();
+  if (!/^[\w.-]+:\d+$/.test(host)) throw new Error("MegaMMR host must be host:port.");
+  // a running node: the hold first, then the stop (`quit` and a wait, never a signal), then the rebuild under that hold, as copyFirst
+  // (0.18.385, review N2, C6, N4)
+  const r = !node.rescueRun && (node.state === "running" || node.state === "starting")
+    ? await stopping(async () => { const own = await node.beginCopy(); try { await stopForCopy(own); return await node.rescueChain(host, own); } finally { node.endCopy(own); } })
+    : await node.rescueChain(host);
+  if (r.result === "notneeded" && node.state === "running") {
+    // review N6: megammrsync saves, then shuts the core down and does not start it again. Success is said only once the node has been
+    // stopped (its save is over: the answer comes after it), started again and is running
+    let error = "";
+    const reply = await stopping(async () => {
+      const j = await node.runStopping("megammrsync action:resync host:" + host);
+      if (!(j && j.status === true)) return j;
+      await node.stop({ noSignal: true });   // never forced: it may still be saving what it synced
+      if (node.proc) { error = RESYNC_NO_RESTART.replace("{why}", "it has not stopped after the resync (it may still be saving), so it was not started again; wait until it has stopped (the Node tab), then start it"); return j; }
+      await node.start();
+      await node.until(() => node.state === "running" || (!node.proc && !node.starting), 30 * 60_000);
+      if (node.state !== "running") error = RESYNC_NO_RESTART.replace("{why}", node.lastError || (node.proc ? "it has not come up yet" : "it stopped"));
+      return j;
+    });
+    const ok = !!(reply && reply.status === true) && !error;
+    if (ok) config.save({ megammrHost: host });
+    return { how: "resync", ok, error: error || (reply && reply.status !== true ? String((reply && reply.error) || "the node did not run it") : ""), rescue: node.snapshot().rescue };
+  }
+  if (r.result === "complete") config.save({ megammrHost: host });
+  return { how: "rescue", ok: r.result === "complete", rescue: node.snapshot().rescue };
+}
+ipcMain.handle("mcd:rebuildChain", (_e, host) => rebuildChain(host));
+// RESCUE NODE (node settings, on unless switched off): a node that stops because its chain does not load is rebuilt from the
+// MegaMMR node by itself, the data folder copied aside first, as the Node tab's button does. Once per such stop: a rebuild that
+// fails leaves the node off with its reason and the button (no retry loop; the next Start tries again).
+node.on("brokenExit", () => {
+  if (config.load().rescueAuto === false) return;
+  node.log("[app] the node's chain does not load and Rescue node is on: rebuilding it from " + config.load().megammrHost);
+  rebuildChain().catch((e) => node.log("[app] Rescue node could not rebuild the chain: " + ((e && e.message) || e)));
+});
 // Stop whatever node holds our port/data folder (an earlier launch's), then start. Same reclaim as every start.
 ipcMain.handle("mcd:nodeReclaim", () => stopping(async () => { await node.stop(); await node.start(); return node.snapshot(); }));
 ipcMain.handle("mcd:nodeStop", () => stopping(async () => { await node.stop(); return node.snapshot(); }));
 // patch: the setup screen's or Contribute's config, saved only once the guard let the restart go, so a refusal changes nothing (0.18.223)
-ipcMain.handle("mcd:nodeRestart", (_e, patch) => stopping(async () => { if (patch) saveConfigPatch(patch); await node.restart(); return node.snapshot(); }));
+// review L3: Apply & restart stops the node with `quit` and a wait, never a signal, under copyFirst's hold (no other stop, start or command
+// meanwhile); still there, nothing is saved or started. A start that would delete megammr.mmr copies the data folder aside first (node-manager)
+ipcMain.handle("mcd:nodeRestart", (_e, patch) => stopping(async () => {
+  const own = await node.beginCopy();
+  try {
+    await stopForCopy(own);
+    if (patch) saveConfigPatch(patch);
+    await node.start({ owner: own });
+    return node.snapshot();
+  } finally { node.endCopy(own); }
+}));
 ipcMain.handle("mcd:nodeLogs", () => node.logs.slice(-800));
 ipcMain.handle("mcd:portmapStatus", () => portmap.status());
 
@@ -759,6 +842,6 @@ app.on("before-quit", async (e) => {
   // Always go through node.stop(), even with no node process: it also releases the router port mapping,
   // which can outlive the node (e.g. the node died on its own). Both halves are bounded, so quit stays fast.
   e.preventDefault(); quitting = true;
-  try { await node.stop(); } catch (err) {}
+  try { await node.stop({ appQuit: true }); } catch (err) {}
   app.quit();
 });

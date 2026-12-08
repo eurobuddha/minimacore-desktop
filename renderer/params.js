@@ -16,7 +16,9 @@
  * as a persisted -seed arg.
  */
 (function (root) {
-  var MANAGED = ["data", "basefolder", "port", "rpc", "rpcenable", "rpcpassword", "daemon", "seed", "anyseed", "keetssidecar", "keetsnode"];
+  // rescuenode (0.18.385, review R1): the app's own, for the one start that rebuilds the chain (node-manager rescueChain); the Rescue node
+  // switch in the node settings is the setting. Never a parameter, an extra argument or a line of a -conf file.
+  var MANAGED = ["data", "basefolder", "port", "rpc", "rpcenable", "rpcpassword", "daemon", "seed", "anyseed", "keetssidecar", "keetsnode", "rescuenode"];
 
   var GROUPS = [
     { group: "Node role & P2P networking", items: [
@@ -47,7 +49,6 @@
       { flag: "sqlcoindb",        type: "bool",  label: "SQL coin DB (-sqlcoindb)",        help: "Use a SQL coindb in the txpowtree (low-RAM systems).", def: false },
       { flag: "txpowdbstore",     type: "int",   label: "TxPoW DB days (-txpowdbstore)",   help: "Days to keep TxPoW in the internal H2 DB (node default 3).", def: "" },
       { flag: "syncibdlogs",      type: "bool",  label: "Verbose sync logs (-syncibdlogs)", help: "Show detailed SYNC_IBD logs.", def: false },
-      { flag: "rescuenode",       type: "value", label: "Rescue node (-rescuenode)",       help: "MegaMMR node to resync from if you meet a heavier chain.", def: "" },
       { flag: "megaprune",        type: "bool",  label: "Prune MegaMMR (-megaprune)",      help: "Prune unspendable addresses from the megammr.", def: false },
       { flag: "megaprunestate",   type: "bool",  label: "Prune state coins (-megaprunestate)", help: "Prune all coins with a state (exchanges).", def: false },
       { flag: "megaprunetokens",  type: "bool",  label: "Prune tokens (-megaprunetokens)", help: "Prune all tokens; keep only Minima coins.", def: false },

@@ -39,9 +39,33 @@ function timeoutFor(command) {   // the verb read as the node reads it, in every
 const notSent = (e) => { e.notSent = true; return e; };
 function neverSent(e) { return !!(e && e.notSent === true); }
 
-/** Run one node command. Resolves with the parsed JSON reply (status may be false — caller inspects). */
-function rpcCall(port, secret, command, timeoutMs = timeoutFor(command)) {
-  return new Promise((resolve, reject) => {
+// A node being rebuilt or stopped by a command (main/node-manager.js holdRpc): from that command until its process has exited,
+// nothing else is sent to it, from any caller (7 Dec 2026: the app's balance / coins / getaddress reopened the databases of a node
+// that a megammrsync was saving and resetting, and its cascade broke for good). Only the holder's own commands pass (opts.throughHold:
+// that hold's key, which only its owner has). 0.18.385 (review R5, R6): a hold is OWNED (a second holder's commands do not pass the first
+// one's hold), and whatever was already sent when it began is waited for (drained) before the holder sends its own command.
+const holds = new Map();      // RPC port -> the hold's key { why }
+const inflight = new Map();   // RPC port -> the commands sent to that node and not yet answered
+/**
+ * Hold the node on `port`: every command but the holder's own (opts.throughHold === release.key) is refused, not sent, with `why`, until
+ * release() runs. release.drained() resolves once every command already sent when the hold began has its answer (or its failure): each
+ * is bounded by its own timeout, so the wait is too.
+ */
+function holdNode(port, why) {
+  const key = { why: String(why || "The node is busy.") }, before = [...(inflight.get(port) || [])]; holds.set(port, key);
+  const release = () => { if (holds.get(port) === key) holds.delete(port); };
+  release.key = key;
+  release.drained = () => Promise.all(before.map((p) => p.then(() => {}, () => {})));
+  return release;
+}
+/** Why the node on `port` takes no commands now ("" = it does). */
+function heldWhy(port) { const h = holds.get(port); return h ? h.why : ""; }
+
+/** Run one node command. Resolves with the parsed JSON reply (status may be false — caller inspects). opts.throughHold: the holder's own command. */
+function rpcCall(port, secret, command, timeoutMs = timeoutFor(command), opts) {
+  const hold = holds.get(port);
+  if (hold && hold !== (opts && opts.throughHold)) return Promise.reject(Object.assign(notSent(new Error(hold.why)), { held: true }));
+  const sent = new Promise((resolve, reject) => {
     { const unsafe = V.refuse("", command); if (unsafe) { reject(notSent(new Error(unsafe))); return; } }   // 0.18.317: one command, under every caller (main/cmdverb.js refuse)
     const auth = "Basic " + Buffer.from("minima:" + secret).toString("base64");
     const ascii = ASCII.test(command), path = "/" + encodeURIComponent(command);
@@ -86,6 +110,11 @@ function rpcCall(port, secret, command, timeoutMs = timeoutFor(command)) {
     if (usePost) req.write(command);
     req.end();
   });
+  // in flight until answered or failed: a hold that begins meanwhile waits for it (holdNode drained)
+  const list = inflight.get(port) || new Set(); list.add(sent); inflight.set(port, list);
+  const done = () => { list.delete(sent); if (!list.size && inflight.get(port) === list) inflight.delete(port); };
+  sent.then(done, done);
+  return sent;
 }
 
 /**
@@ -105,4 +134,4 @@ function oneCommand(command) {
 /** Does this text sign or change something (send, txn…, vault…): the commands that wait the long write timeout. */
 function isWrite(command) { return timeoutFor(command) === WRITE_TIMEOUT_MS; }
 
-module.exports = { rpcCall, oneCommand, isWrite, neverSent, _timeoutFor: timeoutFor };
+module.exports = { rpcCall, holdNode, heldWhy, oneCommand, isWrite, neverSent, _timeoutFor: timeoutFor };
