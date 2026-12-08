@@ -6,6 +6,13 @@
 "use strict";
 const api = window.mcd;   // window.mcd is exposed by preload; alias to avoid re-declaring the global
 const el = (id) => document.getElementById(id);
+const parlonsHelpOpen = {
+  label: "Show Parlons controls",
+  open: () => (el("parlonsSwitch") || el("parlonsReload") || el("parlonsBody").querySelector("webview") || el("parlonsCloudHelpOpen")).focus()
+};
+ParlonsCloudHelp.mount(el("parlonsCloudHelp"), el("parlonsCloudHelpOpen"), {
+  routes: { desktop: parlonsHelpOpen, devices: parlonsHelpOpen, node: parlonsHelpOpen }
+});
 const MINIMA = "0x00";
 
 let CFG = null;
