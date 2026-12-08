@@ -563,6 +563,16 @@ async function okA(name, fn) { try { await fn(); pass++; console.log("  ✓", na
       // a routine status update must NOT force a flush (that would defeat the debounce entirely)
       assert.ok(!re.test("UPDATE `swaps` SET `status`='COMPLETE' WHERE `hash`='0xa'"));
     });
+    // ---- engine 0.1.95 (sixth review, limit a): an Ethereum attempt stored before its broadcast is flushed at once ----
+    ok("an Ethereum attempt row (ethtx_unk_) is in the synchronous-flush class, as mdsw.kvSet really emits it; other ax_kv rows are not", () => {
+      const re = atomix._FUND_DURABLE_WRITE;
+      const lib = (f) => fs.readFileSync(path.join(__dirname, "..", "main/atomix/lib", f), "utf8");
+      assert.ok(lib("mdsw.js").includes(`sql("MERGE INTO ax_kv (k, v) KEY(k) VALUES ('" + esc(key) + "', '" + esc(String(val)) + "')"`), "mdsw.kvSet's statement changed: re-check the regex");
+      assert.ok(lib("ethtx.js").includes("return 'ethtx_unk_' + chainId + '_'"), "ethtx's attempt key changed: re-check the regex");
+      const row = (k) => "MERGE INTO ax_kv (k, v) KEY(k) VALUES ('" + k + "', '{\"nonce\":7}')";
+      assert.ok(re.test(row("ethtx_unk_1_0x19e7e376e7c213b7e7e7e46cc70a5dd086daff2a_7")), "the attempt row is NOT sync-flushed");
+      assert.ok(!re.test(row("ethtx_last_1")) && !re.test(row("peg_state")), "other ax_kv rows must stay debounced");
+    });
     await okA("the shim hands a txncheck verdict to the engine untouched (normReply must not clobber `valid`)", async () => {
       const mds = atomix._buildMds();
       atomix._setRunner(async (cmd) => {

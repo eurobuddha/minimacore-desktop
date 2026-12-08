@@ -47,6 +47,8 @@
             // cross-instance ETH broadcast lock: init the row + a per-instance token, then wire ethtx to use it so
             // the UI + service serialise their sends on the shared wallet (a clash is fund-safe via F1; this trims it).
             function (next) { M.ethLockInit(function () { if (AX.ethtx && AX.ethtx.useLock) AX.ethtx.useLock(M.ethLockAcquire, M.ethLockRelease); next(); }); },
+            // 0.1.95 (sixth review, limit a): Ethereum attempts are recorded before their broadcast, so an unknown one survives a restart
+            function (next) { if (AX.ethtx && AX.ethtx.useStore) AX.ethtx.useStore(M); next(); },
             function (next) { M.kvGet('trading_currency', 'mxusdt', function (v) { TR.loadKey(v); next(); }); },
             // node seed (WRITE command — needs write permission). try/catch: an exception thrown inside an async
             // MDS callback is otherwise uncaught → the boot silently hangs (this is how R1 manifested on-device).

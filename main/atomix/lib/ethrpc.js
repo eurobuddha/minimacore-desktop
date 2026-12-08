@@ -50,11 +50,22 @@
     /** Raw JSON-RPC call with endpoint fallback. cb(err, result). The first endpoint that answers sticks. A total
      *  failure carries err.rejectedByAll = the JSON-RPC error messages when EVERY endpoint answered with an error
      *  object (or a rate-limit page, 0.1.84), else null (some answer was lost: transport, non-JSON — that endpoint may
-     *  have acted on the call). */
-    Rpc.prototype.call = function (method, params, cb) {
+     *  have acted on the call).
+     *  authorize (optional, 0.1.91 re-review R2): asked before EVERY endpoint attempt; a reason (string) stops the call
+     *  there with err.stopped = the reason. err.rejectedByAll then says whether the attempts already made were all
+     *  answered refusals ([] = none was made), i.e. whether anything can have gone out. */
+    Rpc.prototype.call = function (method, params, cb, authorize) {
         var self = this, errs = [], rej = [];
         var i = 0, eps = self.endpoints;
         function tryNext() {
+            var why = null;
+            if (authorize) { try { why = authorize(); } catch (e) { why = 'the call could not be authorized (' + e.message + ')'; } }
+            if (why) {
+                var xe = new Error(String(why) + (errs.length ? ' (attempts before it: ' + errs.join('  |  ') + ')' : ''));
+                xe.stopped = String(why);
+                xe.rejectedByAll = rej.length === errs.length ? rej : null;
+                return cb(xe);
+            }
             if (i >= eps.length) {
                 var fe = new Error(method + ' failed on all RPCs: ' + errs.join('  |  '));
                 fe.rejectedByAll = errs.length && rej.length === errs.length ? rej : null;
@@ -102,8 +113,8 @@
      *  specific, independent node (settle's never-locked check). cb(err, result). */
     Rpc.prototype.callOn = function (url, method, params, cb) { this._callOnce(url, method, params, cb); };
 
-    Rpc.prototype.callStr = function (method, params, cb) {
-        this.call(method, params, function (e, r) { cb(e, e ? null : (r == null ? null : String(r))); });
+    Rpc.prototype.callStr = function (method, params, cb, authorize) {
+        this.call(method, params, function (e, r) { cb(e, e ? null : (r == null ? null : String(r))); }, authorize);
     };
 
     // ---- typed convenience reads (all cb(err, value)) ----
@@ -118,6 +129,8 @@
     Rpc.prototype.getBalance = function (addr, cb) { this.callStr('eth_getBalance', [addr, 'latest'], big(cb)); };
     /** Nonce at the "pending" tag — the count EthTx allocates from (fresh read each send; see F1 self-heal). */
     Rpc.prototype.getTransactionCount = function (addr, cb) { this.callStr('eth_getTransactionCount', [addr, 'pending'], big(cb)); };
+    /** 0.1.94: the MINED count ("latest"): a nonce below it is settled on chain. */
+    Rpc.prototype.getMinedCount = function (addr, cb) { this.callStr('eth_getTransactionCount', [addr, 'latest'], big(cb)); };
     Rpc.prototype.gasPrice = function (cb) { this.callStr('eth_gasPrice', [], big(cb)); };
     Rpc.prototype.blockNumber = function (cb) { this.callStr('eth_blockNumber', [], big(cb)); };
     /** The latest block's unix-second timestamp — the clock the HTLC vault enforces timelocks against. */
@@ -142,8 +155,8 @@
     Rpc.prototype.ethCall = function (to, data, cb) {
         this.callStr('eth_call', [{ to: to, data: data }, 'latest'], cb);
     };
-    Rpc.prototype.sendRawTransaction = function (signedHex, cb) {
-        this.callStr('eth_sendRawTransaction', [signedHex], cb);
+    Rpc.prototype.sendRawTransaction = function (signedHex, cb, authorize) {
+        this.callStr('eth_sendRawTransaction', [signedHex], cb, authorize);
     };
 
     AX.ethrpc = { Rpc: Rpc, hexToBig: hexToBig, FALLBACKS: FALLBACKS };

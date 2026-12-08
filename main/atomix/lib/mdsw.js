@@ -106,7 +106,9 @@
     function ethLockInit(cb) {
         sql("CREATE TABLE IF NOT EXISTS `ax_ethlock` (`id` int NOT NULL PRIMARY KEY, `owner` varchar(80), `ts` bigint)", function () {
             sql("INSERT INTO `ax_ethlock` (`id`,`owner`,`ts`) SELECT 1,'',0 WHERE NOT EXISTS (SELECT 1 FROM `ax_ethlock` WHERE `id`=1)", function () {
+            sql("INSERT INTO `ax_ethlock` (`id`,`owner`,`ts`) SELECT 2,'',0 WHERE NOT EXISTS (SELECT 1 FROM `ax_ethlock` WHERE `id`=2)", function () {
                 g.MDS.cmd('random size:8', function (r) { ethTok = String((r && r.response && r.response.random) || ('e' + Date.now())).replace(/^0x/i, ''); cb && cb(); });
+            });
             });
         });
     }
@@ -126,9 +128,33 @@
         sql("UPDATE `ax_ethlock` SET `owner`='' WHERE `id`=1 AND `owner`='" + esc(ethTok) + "'", function () { cb && cb(); });
     }
 
+    // ---- re-review R4 (0.1.91): row 2 is the wallet-wide USDT check-and-reserve lease. The page's taker and the service's
+    // maker are two contexts on one wallet and one DB; whoever holds row 2 may check the USDT and write its reservation
+    // row, and that write is itself conditional on still holding it (usdtLockHeldSql), so a lease lost while a step hung
+    // can never write a reservation from a stale check. Unlike the broadcast lock this one never degrades to "won": no
+    // row or a DB error = not won (nothing is reserved, the caller tries again).
+    function usdtLockAcquire(ttlMs, cb) {
+        if (!ethTok) return cb(true);   // not wired (tests / pre-boot): this context's own serial queue is the only gate
+        var now = Date.now(), t = esc(ethTok);
+        sql("UPDATE `ax_ethlock` SET `owner`='" + t + "', `ts`=" + now + " WHERE `id`=2 AND (`owner`='' OR `owner` IS NULL OR `ts` < " + (now - ttlMs) + " OR `owner`='" + t + "')", function () {
+            sql("SELECT `owner` FROM `ax_ethlock` WHERE `id`=2", function (r) {
+                var rs = (r && r.rows) || [];
+                cb(rs.length > 0 && rs[0].OWNER === ethTok);
+            });
+        });
+    }
+    function usdtLockRelease(cb) {
+        if (!ethTok) return cb && cb();
+        sql("UPDATE `ax_ethlock` SET `owner`='' WHERE `id`=2 AND `owner`='" + esc(ethTok) + "'", function () { cb && cb(); });
+    }
+    /** SQL condition: this context still holds the USDT lease ('' when unwired). */
+    function usdtLockHeldSql() { return ethTok ? " AND EXISTS (SELECT 1 FROM `ax_ethlock` WHERE `id`=2 AND `owner`='" + esc(ethTok) + "')" : ''; }
+
     AX.mds = {
         cmd: cmd, cmdR: cmdR, unsafe: unsafe, sql: sql, netGet: netGet, netPost: netPost, netText: netText,
         kvInit: kvInit, kvGet: kvGet, kvSet: kvSet, kvDel: kvDel, esc: esc,
-        ethLockInit: ethLockInit, ethLockAcquire: ethLockAcquire, ethLockRelease: ethLockRelease
+        ethLockInit: ethLockInit, ethLockAcquire: ethLockAcquire, ethLockRelease: ethLockRelease,
+        usdtLockAcquire: usdtLockAcquire, usdtLockRelease: usdtLockRelease, usdtLockHeldSql: usdtLockHeldSql,
+        _resetLocks: function () { ethTok = null; }
     };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

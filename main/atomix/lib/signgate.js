@@ -16,9 +16,18 @@
  * runSeq issues its commands *through* cmdR, so gating both would have the sequence hold the gate and then
  * wait on itself for its own txnsign — a deadlock. One level only.
  *
- * Serialising the individual signing commands is sufficient: the bug is two signatures being issued
- * concurrently, not two sequences overlapping. Sequences carry distinct transaction ids, so interleaving
- * their non-signing steps is harmless.
+ * Serialising the individual signing commands is sufficient for the KEY: the bug is two signatures being issued
+ * concurrently, not two sequences overlapping.
+ *
+ * EVERY `txn*` COMMAND IS GATED TOO (0.1.89, proven live 7 Dec 2026). The node keeps every transaction under
+ * construction in ONE unsynchronised ArrayList (TxnDB.mTransactions: createTransaction add()s, deleteTransaction
+ * rebuilds the list and reassigns it, getTransactionRow iterates it) and each RPC / MDS call runs on its own
+ * thread. Six parallel sweep parts on a stock node: one `txncreate` failed with "ArrayIndexOutOfBoundsException:
+ * Index 1 out of bounds for length 0"; a txncreate racing a txndelete can also LOSE the new row silently. So no
+ * two txn commands of this context are in flight at once. Each command is gated on its own (never a sequence and
+ * never a receipt wait): parts still build in parallel, their node calls interleave one at a time. `txnpost
+ * mine:true` holds the gate while the node does its proof-of-work (seconds). Other contexts and apps on the same
+ * node are not covered: that needs TxnDB synchronised in the node.
  *
  * SCOPE, HONESTLY. The MDS page and service.js are SEPARATE JS contexts, so this queue is per-context. It
  * stops the page racing itself and the service racing itself, but not the page racing the service — no
@@ -53,7 +62,7 @@
      *  sign but are serialised anyway (harmless — they are rare and fast), while `multisig action:sign` DOES
      *  sign and would otherwise have slipped past the gate entirely, since it starts with neither 'sign' nor
      *  'send'. AtomiX itself never calls multisig; it is listed so the gate stays honest for any host that does. */
-    var SIGNING = ['send', 'txnsign', 'sign', 'consolidate', 'tokencreate', 'multisig'];
+    var SIGNING = ['send', 'txn', 'sign', 'consolidate', 'tokencreate', 'multisig'];   // 'txn': every txn* (see the header)
 
     function signs(command) {
         if (!command) return false;

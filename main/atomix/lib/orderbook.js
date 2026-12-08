@@ -126,6 +126,43 @@
         return (sell ? O.effectiveBids(cur, SYM) : O.effectiveAsks(cur, SYM)).length > 0;
     }
 
+    /** 0.1.89 (owner, 7 Dec 2026): just before a part locks, does maker order `o` STILL take it at its price and size?
+     *  sell (I sell coins into a bid): some bid pays at least what I asked — usdt <= minima × price — and takes minima
+     *  (size and the maker's balance, levelCap). buy (I buy from an ask): some ask sells minima for at most what I pay —
+     *  usdt >= minima × price. Levels as every taker path reads them (effectiveBids/Asks: enabled, at least $5). The
+     *  price test is exact (AX.dec); a price that is not a plain decimal falls back to the float product, as the
+     *  responder's gate does. null = it does; otherwise why it does not, in the trader's terms.
+     *  R3 (review of 0.1.89): judged on the amount the lock will actually carry (a sell's coin amount: htlc.maybeGrain; a
+     *  buy's requestAmount: grain6) against the responder's own acceptance rules (sellFit/buyFit): the pair's minimum
+     *  trade size (recv/give < min → declined, the same float compare) and the smallest swap (order.meetsTakeMin). */
+    var PLAIN = /^[0-9]+(\.[0-9]+)?$/;
+    function levelCovers(o, sell, minima, usdt) {
+        if (!o) return 'the maker is no longer in the book';
+        var lv, D = AX.dec, label = TR.active().coinLabel, q = String(minima);
+        // total: a hook that throws inside the book scan's callback would never answer and hang the part
+        try { lv = sell ? O.effectiveBids(o, SYM) : O.effectiveAsks(o, SYM); } catch (e) { lv = []; }
+        if (!lv.length) return 'the maker no longer ' + (sell ? 'buys' : 'sells') + ' ' + label;
+        try { q = sell ? (AX.htlc && AX.htlc.maybeGrain ? String(AX.htlc.maybeGrain(q, TR.active().tokenId)) : q) : D.grain6(q); } catch (e) { q = String(minima); }
+        var pr = o.pairs && o.pairs[SYM], min = pr ? Number(pr.min) || 0 : 0;
+        if (isFinite(min) && min > 0 && Number(q) < min) return 'the maker takes at least ' + min + ' ' + label + ' in one swap (this part: ' + q + ' ' + label + ')';
+        try { if (!O.meetsTakeMin(usdt)) return 'this part (' + usdt + ' USDT) is under the smallest swap the maker answers'; } catch (e) { return 'this part\'s USDT amount (' + usdt + ') is not valid'; }
+        minima = q;
+        var m = Number(minima), best = null;
+        for (var i = 0; i < lv.length; i++) {
+            var l = lv[i], p = String(l.p), cap = levelCap(o, l, sell);
+            if (!(m > 0) || m > cap * (1 + 1e-12)) continue;
+            var ok;
+            if (PLAIN.test(p) && PLAIN.test(String(minima)) && PLAIN.test(String(usdt))) {
+                var d = D.sub(D.mulFloor(minima, p, 30), usdt);   // minima × price − usdt, exact (30 dp holds any 18 dp × 12 dp)
+                ok = sell ? d.charAt(0) !== '-' : (d.charAt(0) === '-' || !/[1-9]/.test(d));
+            } else ok = sell ? Number(usdt) <= m * l.p : Number(usdt) >= m * l.p;
+            if (ok) return null;
+            if (!best || (sell ? l.p > best.p : l.p < best.p)) best = l;
+        }
+        return best ? 'the maker\'s price moved: its best ' + (sell ? 'bid' : 'ask') + ' that takes ' + minima + ' is now ' + best.p + ' (this part: ' + usdt + ' USDT for ' + minima + ')'
+            : 'the maker\'s levels no longer take ' + minima + ' ' + TR.active().coinLabel + ' in one swap';
+    }
+
     // ---------- quote (native bestMakers): best non-own bid/ask across the book, deepest-first at equal price ----
     function bestMakers(book, myPublicId) {
         var r = { bidMaker: null, askMaker: null, bidLevel: null, askLevel: null,
@@ -175,7 +212,7 @@
         SCAN_DEPTH: SCAN_DEPTH, sentinel: sentinel,
         publish: publish, publishFresh: publishFresh, scan: scan, buildBook: buildBook, seenText: seenText,
         verifyCoin: verifyCoin, mergeFreshest: mergeFreshest,
-        levelCap: levelCap, pxKey: pxKey, compareForFill: compareForFill, makerLive: makerLive,
+        levelCap: levelCap, levelCovers: levelCovers, pxKey: pxKey, compareForFill: compareForFill, makerLive: makerLive,
         bestMakers: bestMakers, aggSide: aggSide, isMine: isMine, signerFromId: signerFromId
     };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

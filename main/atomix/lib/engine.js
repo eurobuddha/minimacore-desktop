@@ -278,7 +278,7 @@
                     function landed(eLock, txpowid, refusal, nothingBuilt) {
                         // unknown outcome (lost reply, timeout, pending approval, exception, a txnpost that may have
                         // broadcast): the row stays open, as before
-                        if (eLock && !refusal) return cb(eLock);
+                        if (eLock && !refusal) { eLock.hash = sec.hash; return cb(eLock); }   // 0.1.93: which swap MAY have locked
                         if (eLock) {
                             if (pin) pin.sent = false;   // definitely not locked: nothing went out, the coins are free again
                             var said = nothingBuilt ? 'nothing was built: ' + refusal : 'the node refused the lock: ' + refusal;
@@ -292,6 +292,7 @@
                     pin.sent = true;
                     // v1.2, as H.lock; the change goes to the address the sweep read from the node (re-validated there)
                     p.coinids = pin.ids; p.totalSelected = pin.sum; p.nodeChange = pin.change; p.htlc13 = false;
+                    p.pendingIsUnknown = true;   // 0.1.89: a sweep write the node only queued (pending:true) is unknown, never success
                     H.lockFromCoins(p, function (eLock, txpowid) {
                         if (!eLock) return landed(null, txpowid);
                         // definite when nothing of the transaction was sent (err.nothingBuilt: raised before txncreate —
@@ -310,43 +311,114 @@
     }
 
     // ---- BUY: give ERC20 USDT, receive active currency (Minima leg) ----
-    function startBuy(maker, symbol, sellTokenAmount, buyMinima, otc, cb) {
-        if (!ready()) return cb(new Error('Not ready'));
+    // 0.1.89 (owner, 7 Dec 2026, decision 2): the maker notice goes BEFORE the USDT lock. notice = { me, cid, myPub,
+    // pin? } (startLeg, never OTC: an OTC deal announces itself on the OTC channel). The lock goes out only once the node
+    // ACCEPTED the notice (take.send is strict: pending:true or a lost reply is unknown → no lock), and only within
+    // NOTICE_TO_LOCK_MAX_MS of it (agreed with the native app: a maker waits NOTICE_LOCK_WAIT_MS for the lock to appear).
+    // A maker that cannot be told therefore never has USDT locked against it. Errors: err.nothingLocked = definitely
+    // nothing locked; err.lockMaybeSent = the newContract outcome is unknown (the row stays open as before).
+    var NOTICE_TO_LOCK_MAX_MS = 10 * 60 * 1000;
+    function nothingLocked(e) { e.nothingLocked = true; return e; }
+    function startBuy(maker, symbol, sellTokenAmount, buyMinima, otc, cb, notice) {
+        if (!ready()) return cb(nothingLocked(new Error('Not ready')));
         var halt = haltRefusal();
-        if (halt) return cb(new Error(halt));
+        if (halt) return cb(nothingLocked(new Error(halt)));
         var small = takeMinRefusal(sellTokenAmount);
-        if (small) return cb(new Error(small));
+        if (small) return cb(nothingLocked(new Error(small)));
+        // a maker that cannot be told is never sent USDT (0.1.89: before, the USDT locked first and sat 2 h)
+        if (notice && (!notice.me || !notice.cid))
+            return cb(nothingLocked(new Error(NOT_STARTED + 'This maker publishes no contact id, so it could not be told about the swap and no USDT was locked.')));
         var token = usdt();
         var reqMinima = D.grain6(buyMinima);                   // M1: quantize the request to the 6dp fillable grain
         var sellRaw = D.parseUnits(sellTokenAmount, token.decimals);   // USDT at 6dp
         var reqRaw = D.parseUnits(reqMinima, 18);              // requestAmount carried at 18dp (interop constant)
         var actLabel = TR.active().coinLabel;
-        var o = ops();
+        var o = ops(), pin = notice && notice.pin;
         gasForStart(true, function (noGas) {
-        if (noGas) return cb(new Error(noGas));
-        minimaForNotice(function (noMinima) {
-        if (noMinima) return cb(new Error(noMinima));
+        if (noGas) return cb(nothingLocked(new Error(noGas)));
+        // a pinned notice coin was read spendable by the sweep a moment ago: it is the proof, not the wallet total
+        (pin ? function (k) { k(null); } : minimaForNotice)(function (noMinima) {
+        if (noMinima) return cb(nothingLocked(new Error(noMinima)));
         ensureAllowance(o, token.address, sellRaw, function (eAllow, ok) {
-            if (eAllow) return cb(eAllow);
-            if (!ok) return cb(new Error(APPROVING));
+            if (eAllow) return cb(nothingLocked(eAllow));
+            if (!ok) return cb(nothingLocked(new Error(APPROVING)));
             H.generateSecret(function (e, sec) {
-                if (e) return cb(e);
+                if (e) return cb(nothingLocked(e));
+                tellMaker(notice, sec.hash, function (eTell, toldAt) {
+                if (eTell) return cb(eTell);
+                // R2 (review of 0.1.89): the deadline binds the broadcast itself, not just this point. It is asked here, again
+                // after the rows are written, and inside the Ethereum queue right before signing and broadcasting (ethtx).
+                var late = function () {
+                    return notice && _now() - toldAt > NOTICE_TO_LOCK_MAX_MS
+                        ? NOT_STARTED + 'The maker was told about this swap more than ' + (NOTICE_TO_LOCK_MAX_MS / 60000) + ' minutes ago, so no USDT was locked. Hashlock: ' + sec.hash
+                        : null;
+                };
                 ethChainNow(function (now) {
+                    if (late()) return cb(nothingLocked(new Error(late())));
                     var timelock = now + Number(H.TIMELOCK_SECS);
                     var swap = baseSwap(sec.hash, 'INITIATOR', 'ERC20_TO_MINIMA', symbol, sellTokenAmount, actLabel, reqMinima, maker.mpk, timelock, false, EO.contractId(sec.hash));
-                    recordStart(sec.hash, sec.secret, reqMinima, 'minima', swap, function (eRec) {
-                        if (eRec) return cb(eRec);
+                    // the secret first (record-before-broadcast); the swap row is the USDT reservation, written by the
+                    // ONE wallet-wide check-and-reserve every USDT lock takes, the maker's counter-legs too (0.1.91,
+                    // re-review R4): short, busy, or not written as this attempt's = nothing locked
+                    F.waterfall([
+                        function (n) { DB.insertSecret(sec.hash, sec.secret, function (e) { n(e); }); },
+                        function (n) { DB.insertMyHtlc(sec.hash, reqMinima, 'minima', function (e) { n(e); }); }
+                    ], function (eRec) {
+                    if (eRec) return cb(nothingLocked(eRec));
+                    reserveWaiting(o, swap, sellRaw, function (eRes) {
+                        if (eRes) return cb(nothingLocked(new Error(NOT_STARTED + (eRes.short ? 'Your ' + eRes.message + '.'
+                            : eRes.busy ? 'Your USDT is being reserved for another swap at this moment; try again.' : eRes.message))));
                         notifyChanged();
+                        // who was told is recorded before the lock: a maker notice is accepted only from this comms id
+                        (notice ? function (k) { noteTakeSent(sec.hash, notice.cid, k); } : function (k) { k(); })(function () {
+                        if (late()) return closeUnsent(sec.hash, late(), function () { cb(nothingLocked(new Error(late()))); });
                         o.newContract(C.myMinimaPk, maker.eth, sec.hash, BigInt(timelock), token.address, sellRaw, reqRaw, !!otc, function (eNc, txhash) {
-                            if (eNc) return cb(eNc);
+                            if (eNc && eNc.notSent) { eNc.nothingLocked = true; return closeUnsent(sec.hash, eNc.message, function () { cb(eNc); }); }
+                            if (eNc) { eNc.lockMaybeSent = true; eNc.hash = sec.hash; return cb(eNc); }
                             DB.logEvent(sec.hash, DB.EV_STARTED, 'ETH:' + token.address, sellTokenAmount, txhash, function () { cb(null, sec.hash); });
+                        }, notice ? late : null);
                         });
                     });
+                    });
+                });
                 });
             });
         });
         });
         });
+    }
+    /** EO.reserveUsdt, waiting out the service's step: while it holds the wallet's USDT lease (a few RPC reads) the
+     *  page tries again each second, up to RESERVE_BUSY_TRIES, so a sweep part is not refused for contention alone.
+     *  A host with no timers (the MDS service) takes the busy answer as it is. */
+    var RESERVE_BUSY_TRIES = 30;
+    function reserveWaiting(o, swap, sellRaw, cb) {
+        var n = 0;
+        (function go() {
+            EO.reserveUsdt(o, swap, sellRaw, function (e) {
+                if (e && e.busy && ++n < RESERVE_BUSY_TRIES && typeof g.setTimeout === 'function') return g.setTimeout(go, 1000);
+                cb(e);
+            });
+        })();
+    }
+    /** Re-review N2 (0.1.91): a buy whose USDT lock DEFINITELY never went out (its deadline passed, or the send was
+     *  refused before anything left) is closed at once: never-locked evidence, then ERROR, so its row stops reserving
+     *  USDT. An unknown outcome keeps its row open (it may be on chain). cb() always. */
+    function closeUnsent(hash, why, cb) {
+        DB.logEvent(hash, DB.EV_NEVER_LOCKED, 'ETH', '', 'not sent: ' + why, function () {
+            DB.setSwapStatus(hash, DB.ST_ERROR, function () { notifyChanged(); cb(); });
+        });
+    }
+    /** Tell the maker (take.send) before anything is recorded or locked. cb(err, toldAt). No notice (OTC) → cb(null, 0).
+     *  notice.pin.sent = true once the notice MAY have gone out (its coin stays reserved). */
+    function tellMaker(notice, hash, cb) {
+        if (!notice) return cb(null, 0);
+        if (notice.pin) notice.pin.sent = true;
+        AX.take.send(notice.me, notice.cid, notice.myPub, hash, function (te) {
+            if (!te) return cb(null, _now());
+            if (notice.pin && te.notSent) notice.pin.sent = false;
+            cb(nothingLocked(new Error(NOT_STARTED + (te.notSent ? 'The maker could not be told about this swap (' : 'The maker notice got no clear answer from your node (')
+                + te.message + '), so no USDT was locked.')));
+        }, notice.pin);
     }
 
     /** Non-blocking allowance gate (approveIfReady semantics) — the SINGLE shared copy lives in AX.ethops so the
@@ -355,40 +427,32 @@
 
     /**
      * startLeg — the single fund-safety chokepoint for BOTH the single-swap path and every sweep leg (mirrors
-     * native MainActivity.startLeg). Re-checks the maker is still live right before locking (a maker that switched
-     * currency / withdrew publishes a no-liquidity tombstone → makerLive false; locking against it would strand the
-     * leg to the ~2h refund; since 0.1.76 so does a maker whose order aged out: it stopped re-publishing), then
-     * dispatches by direction. For BUYs it seals our hashlock to the maker after the USDT locks.
-     * hooks = { makerLive(cb(live)), me:identity, myPublicId, onWithdrawn(), onNote(tag) }. makerLive answers from a
-     * book scanned NOW (the page's book can be minutes old, and a sweep part can start minutes after its review).
-     * cb(err, hash).
+     * native MainActivity.startLeg). Re-checks the maker right before locking (a maker that switched currency /
+     * withdrew publishes a no-liquidity tombstone; since 0.1.76 a maker whose order aged out; since 0.1.89 a maker whose
+     * current level no longer covers this part's price and size), then dispatches by direction. A BUY tells the maker
+     * FIRST and locks USDT only once that notice was accepted (0.1.89).
+     * hooks = { makerLive(cb(live, why)), me:identity, myPublicId, onWithdrawn(), onNote(tag), coins (a sell part's
+     * pinned coins), noticeCoin (a buy part's pinned MINIMA coin) }. makerLive answers from a book scanned NOW (the
+     * page's book can be minutes old, and a sweep part can start minutes after its review); why = what the trader is
+     * told when it is false (default: withdrawn). cb(err, hash).
      */
     function startLeg(maker, symbol, sellMinima, minima, usdtAmt, hooks, cb) {
         hooks = hooks || {};
         if (!hooks.makerLive) return placeLeg(maker, symbol, sellMinima, minima, usdtAmt, hooks, cb);
-        hooks.makerLive(function (live) {
+        hooks.makerLive(function (live, why) {
             if (live) return placeLeg(maker, symbol, sellMinima, minima, usdtAmt, hooks, cb);
             if (hooks.onWithdrawn) hooks.onWithdrawn();
-            cb(new Error('that market was just withdrawn — refreshing the book, try again in a moment'));
+            cb(nothingLocked(new Error(why || 'that market was just withdrawn — refreshing the book, try again in a moment')));
         });
     }
     function placeLeg(maker, symbol, sellMinima, minima, usdtAmt, hooks, cb) {
-        if (sellMinima) {
-            startSell(maker, minima, symbol, usdtAmt, false, cb, hooks.coins);
-        } else {
-            startBuy(maker, symbol, usdtAmt, minima, false, function (e, hash) {
-                if (e) return cb(e);
-                cb(null, hash);                               // leg placed — report before the (async) handshake
-                if (!hooks.me || !maker.cid) { if (hooks.onNote) hooks.onNote('buy-started-no-contact'); return; }
-                var myPub = hooks.myPublicId || hooks.me.publicId();   // keep the sealed "from" consistent with the sender
-                // Record WHO was told first: a maker notice is accepted only from this comms id (settle.onMakerNotice).
-                noteTakeSent(hash, maker.cid, function () {
-                    AX.take.send(hooks.me, maker.cid, myPub, hash, function (te) {
-                        if (hooks.onNote) hooks.onNote(te ? ('buy-notify-failed:' + te.message) : 'buy-notified');
-                    });
-                });
-            });
-        }
+        if (sellMinima) return startSell(maker, minima, symbol, usdtAmt, false, cb, hooks.coins);
+        var notice = { me: hooks.me, cid: maker.cid, myPub: hooks.myPublicId || (hooks.me && hooks.me.publicId()), pin: hooks.noticeCoin || null };
+        startBuy(maker, symbol, usdtAmt, minima, false, function (e, hash) {
+            if (e) return cb(e);
+            cb(null, hash);
+            if (hooks.onNote) hooks.onNote('buy-notified');
+        }, notice);
     }
 
     /** Taker: remember which maker comms id I told about this lock — the only sender whose notice I accept
@@ -463,28 +527,6 @@
         return { picks: picks, left: left };
     }
 
-    /**
-     * SELL sweep. Each part is its own Minima transaction (one transaction's state is shared by all its outputs, so it
-     * cannot carry several HTLCs), and two node-picked sends in parallel could choose the same coin (native M3). So the
-     * funding is planned up front from the wallet's spendable coins (htlc.mySpendableCoins: 3 deep, not spent in the
-     * mempool), assignCoins gives every part it can a disjoint set of whole coins, and every funded part is locked AT ONCE
-     * with exactly those coins (startSell pin → htlc.lockFromCoins). A part that cannot be funded WAITS — re-planned every
-     * SENDABLE_POLL_MS from the coins then spendable (the change of a locked part becomes spendable 3 blocks after it) — for
-     * at most SENDABLE_WAIT_MS, and only while some part of this sweep has locked or is locking (otherwise nothing it could
-     * wait for is coming); then it is reported NOT sent with have/need. Coins of a part that may have gone out stay
-     * reserved; a part that sent nothing releases its coins at once. Every per-part check (stale maker, $1, gas,
-     * never-locked) runs inside startLeg/startSell for that part alone. say(text) names every part each time.
-     * 0.1.80 (review of 0.1.79):
-     *  • the change of every part goes to ONE fresh `getaddress` read at the start of the sweep (nodeAddress), never to
-     *    the persisted swap identity; a sweep that cannot read it sends no part.
-     *  • the reservation is module-wide (pinned): a second sweep started meanwhile never pins a coin this one holds.
-     *    Coins of a part that went out (or may have) are released when THIS sweep finishes: by then the coins read
-     *    (checkmempool:true) no longer lists a coin a posted lock spent, so only a coin nothing spent becomes usable again.
-     *  • whenever a part locks or may have gone out, every part still waiting gets a fresh SENDABLE_WAIT_MS: each hop of
-     *    change needs 3 blocks plus mining, so a third part on one coin could never lock inside one 5-minute budget.
-     *    Bounded: a part locks once, so the budget restarts at most once per part that locks.
-     *  • a part whose lock MAY have gone out says so, and that its card stays open; it never reads "did not lock".
-     */
     // 0.1.81: a pin carries the time it was taken and is ignored once older than PIN_TTL_MS. A pin is released only when
     // the part's startLeg callback fires (or its sweep finishes), and stock mds.js never calls back on a 4xx/5xx reply
     // (it throws on status 0): one hung command left the coin reserved until the page reloaded, and every later sweep
@@ -498,30 +540,190 @@
         for (var id in pinned) { if (t - pinned[id] < PIN_TTL_MS) live[id] = true; else delete pinned[id]; }
         return live;
     }
-    function sweepSell(legs, hooksFor, say) {
-        var tok = TR.active().tokenId, label = TR.active().coinLabel, n = legs.length, held = [], change = null, polling = false, finished = false;
-        var parts = legs.map(function (leg, i) { return { i: i, leg: leg, need: H.maybeGrain(leg.minima, tok), st: 'pending', note: '', waited: false, since: 0 }; });
+
+    // ---- 0.1.89 (owner, 7 Dec 2026): "every part of a sweep is an independent swap, started at once, best price first.
+    //      No part waits on another part's confirmations, failures or refusals." Worse than serial is partial failure:
+    //      done means every part locks in parallel and settles, or a part that cannot be done is refused BEFORE anything
+    //      of it is locked. ----
+    // Investigation 7 Dec 2026: a node spends only coins 3 blocks deep, so before this a sweep from ONE coin locked part
+    // 1 on it and every later part waited for the change of the one before (about 3 minutes a hop; a 6-part sweep failed
+    // its tail about half the time, each hop on a 5-minute budget that started at POST, not when the change was mined).
+    // Now, when the spendable coins cannot fund every part, ONE self-send (htlc.sendPinned) splits them into one exact
+    // coin per part, to the node's own address read for this sweep (the 0.1.80/0.1.81 rule); its inputs stay pinned. After
+    // that single wait (mined, then 3 deep: SPLIT_SPEND_MS from the block it was MINED in) every part locks at once.
+    var SPLIT_MINE_MS = 10 * 60 * 1000, SPLIT_SPEND_MS = 10 * 60 * 1000;
+
+    /**
+     * Fund needs[k] (best price first) with one DISJOINT set of whole spendable coins each. done(picks, why) exactly once:
+     * picks[k] = {ids, sum} or null, why[k] = the reason for a null. progress(text, why?) while it waits; why (sparse) =
+     * parts refused already (reported at once; done repeats them).
+     *  1. The coins read (3 deep, nothing spent in the mempool, no live pin). Unreadable: read again every
+     *     SENDABLE_POLL_MS for at most SENDABLE_WAIT_MS (one failed read proves nothing).
+     *  2. Every part funded → done at once.
+     *  3. Otherwise the wallet's total is walked best price first: a part it cannot cover after the parts before it is
+     *     refused at once (nothing of it is locked, the rest go on). If the covered parts are still not all funded, one
+     *     split makes one exact coin per covered part; a split that definitely posted nothing refuses them all.
+     *  4. After the split: wait until it is MINED (at most SPLIT_MINE_MS), then at most SPLIT_SPEND_MS for its coins to be
+     *     3 deep; done with whatever is funded then (any part still not funded says why).
+     * held = the sweep's list of pins it releases when it finishes (the split's inputs join it).
+     */
+    function fundParts(tok, label, needs, change, held, progress, done) {
+        var since = _now(), budget = SENDABLE_WAIT_MS, split = null, fin = false;
+        // R1 (review of 0.1.89): set by the first look. A part refused then stays refused for good (refused[k] = why), and
+        // every later read funds ONLY the accepted parts (cand): coins that arrive while the split is awaited must never
+        // fund a part the trader was already told was NOT sent.
+        var cand = null, refused = [];
+        function nulls(why) { return needs.map(function (_, k) { return refused[k] || why; }); }
+        function finish(picks, why) { if (fin) return; fin = true; done(picks, why); }
+        function again(text) { progress(text); _later(read, SENDABLE_POLL_MS); }
+        function poolOf(coins, reserved) {
+            var pool = [];
+            (coins || []).forEach(function (c) {
+                var id = c && c.coinid, amt = c ? H.coinAmount(c) : '';
+                if (id && !reserved[id] && H.isDecimal(amt) && D.gt0(amt) && !pool.some(function (q) { return q.id === id; })) pool.push({ id: id, amt: String(amt) });
+            });
+            return pool;
+        }
+        function read() {
+            H.mySpendableCoins(tok, function (err, coins) {
+                if (err || !Array.isArray(coins)) {
+                    var why = 'your coins could not be read (' + (err ? err.message : 'no answer') + ')';
+                    if (_now() - since >= budget) return finish(needs.map(function () { return null; }), nulls(why.replace('could not be read', 'could not be read for ' + (budget / 60000) + ' minutes')));
+                    return again(why + ' — trying again');
+                }
+                var reserved = livePins();
+                if (cand) {   // after the split: only the accepted parts, each refused one keeps its first answer
+                    var b = assignCoins(coins, cand.map(function (k) { return needs[k]; }), reserved), got = needs.map(function () { return null; });
+                    cand.forEach(function (k, j) { got[k] = b.picks[j]; });
+                    if (b.picks.every(Boolean)) return finish(got, refused.slice());
+                    if (_now() - since < budget) return again(split.minedAt ? 'the split coins are mined; waiting for 3 confirmations' : 'waiting for the split to be mined');
+                    var whyNow = refused.slice();
+                    cand.forEach(function (k, j) {
+                        if (!b.picks[j]) whyNow[k] = 'the split coins had not become spendable ' + (split.minedAt ? 'within ' + (SPLIT_SPEND_MS / 60000) + ' minutes of being mined' : 'in time')
+                            + ': have ' + b.left[j] + ' ' + label + ', need ' + needs[k] + ' ' + label;
+                    });
+                    return finish(got, whyNow);
+                }
+                var a = assignCoins(coins, needs, reserved);
+                if (a.picks.every(Boolean)) return finish(a.picks, []);
+                // the first look: what the wallet can cover, best price first; a part it cannot is refused now
+                var pool = poolOf(coins, reserved), total = pool.reduce(function (t, q) { return decAdd(t, q.amt); }, '0');
+                var cum = '0', ok = [], why = [];
+                needs.forEach(function (need, k) {
+                    if (H.isDecimal(need) && decCmp(total, decAdd(cum, need)) >= 0) { ok.push(k); cum = decAdd(cum, need); }
+                    else why[k] = 'your wallet cannot fund it' + (cum === '0' ? '' : ' after the parts before it (they take ' + cum + ' ' + label + ')')
+                        + ': have ' + D.sub(total, cum) + ' ' + label + ', need ' + need + ' ' + label;
+                });
+                var picks = needs.map(function () { return null; });
+                if (!ok.length) return finish(picks, why);
+                if (why.length) progress('reading your coins', why);   // refused at once: the rest never wait for them
+                var ac = assignCoins(coins, ok.map(function (k) { return needs[k]; }), reserved);
+                if (ac.picks.every(Boolean)) { ok.forEach(function (k, j) { picks[k] = ac.picks[j]; }); return finish(picks, why); }
+                var inputs = pickCoins(pool, cum);
+                if (!inputs) {
+                    ok.forEach(function (k) { why[k] = 'your ' + label + ' is spread over more than ' + MAX_PIN_COINS + ' coins; merge them in your wallet and try again'; });
+                    return finish(picks, why);
+                }
+                cand = ok; refused = why.slice();
+                doSplit(inputs, ok, why, picks);
+            });
+        }
+        function doSplit(inputs, cand, why, picks) {
+            var at = _now();
+            inputs.ids.forEach(function (id) { pinned[id] = at; held.push({ id: id, at: at }); });
+            progress('splitting your ' + label + ' into one coin per part');
+            H.sendPinned({ coinids: inputs.ids, total: inputs.sum, tokenId: tok, change: change,
+                outputs: cand.map(function (k) { return { amount: needs[k], address: change }; }) }, function (err, txpowid) {
+                var msg = err ? String(err.message) : '';
+                if (err && (err.nothingBuilt || (err.step && msg.indexOf('POSTED:') !== 0))) {
+                    inputs.ids.forEach(function (id) { if (pinned[id] === at) delete pinned[id]; });   // nothing went out
+                    cand.forEach(function (k) { why[k] = 'your ' + label + ' could not be split into one coin per part (' + msg + '), so nothing was locked'; });
+                    return finish(picks, why);
+                }
+                // posted (or MAY have been): its coins arrive once it is mined
+                split = { txpowid: /^0x[0-9a-fA-F]{64}$/.test(String(txpowid || '')) ? txpowid : null, at: _now() };
+                if (!split.txpowid) { since = split.at; budget = SPLIT_MINE_MS + SPLIT_SPEND_MS; return again('the split was posted (' + (msg || 'no txpow id') + '); waiting for its coins'); }
+                mined();
+            });
+        }
+        function mined() {
+            H.confirmationDepth(split.txpowid, function (e, d) {
+                if (!e && d >= 0) { split.minedAt = _now(); since = split.minedAt; budget = SPLIT_SPEND_MS; return read(); }   // the budget starts at MINED
+                if (_now() - split.at >= SPLIT_MINE_MS) return finish(needs.map(function () { return null; }),
+                    nulls('the split transaction ' + split.txpowid + ' was not mined within ' + (SPLIT_MINE_MS / 60000) + ' minutes, so nothing was locked (its coins stay in your wallet)'));
+                progress('waiting for the split ' + split.txpowid + ' to be mined');
+                _later(mined, SENDABLE_POLL_MS);
+            });
+        }
+        read();
+    }
+
+    /** cb(k, why): how many parts (best price first) the ETH balance covers — every part's start gas plus a withdraw for
+     *  every swap still open — read ONCE before any part locks (0.1.89; before, each part read the whole balance for
+     *  itself, so all locked and the later withdraws failed). why = what the parts past k are told. Anything unreadable
+     *  never blocks (k = n), as gasForStart: the per-part check stays the safety net. */
+    function sweepGas(takerLocksOnEthereum, n, cb) {
+        guarded(function (k) { C.rpc.getBalance(C.ethAddr, k); }, function (e, bal) {
+            if (e || bal == null) return cb(n, null);
+            guarded(function (k) { C.rpc.gasPrice(k); }, function (e2, gp) {
+                if (e2) return cb(n, null);
+                guarded(function (k) { C.rpc.baseFeePerGasOrZero(k); }, function (e3, bf) {
+                    var price;
+                    try { price = AX.ethtx.priced(gp, e3 ? 0n : bf); } catch (x) { return cb(n, null); }
+                    if (!(price <= AX.ethtx.MAX_GAS_PRICE_WEI)) return cb(n, null);
+                    DB.activeHashes(function (e4, open) {
+                        if (e4 || !Array.isArray(open)) return cb(n, null);
+                        var G = AX.ethhtlc.NET.gas, m = open.length;
+                        var once = BigInt(takerLocksOnEthereum ? G.approve : 0), each = BigInt(takerLocksOnEthereum ? G.newContract : G.withdraw);
+                        var need = function (k) { return price * (once + each * BigInt(k) + BigInt(G.withdraw) * BigInt(m)); };
+                        var k = n;
+                        while (k > 0 && bal < need(k)) k--;
+                        if (k === n) return cb(n, null);
+                        cb(k, NOT_STARTED + 'Ethereum gas: your ETH covers ' + k + ' of the ' + n + ' parts with the withdraws of your ' + m
+                            + ' open swap' + (m === 1 ? '' : 's') + '; all ' + n + ' need about ' + D.formatUnits(need(n) - bal, 18)
+                            + ' more ETH. Send ETH on Ethereum to ' + C.ethAddr);
+                    });
+                });
+            });
+        });
+    }
+
+    /**
+     * SELL sweep. Each part is its own Minima transaction (one transaction's state is shared by all its outputs, so it
+     * cannot carry several HTLCs), and two node-picked sends in parallel could choose the same coin (native M3). So:
+     * one gas check for every part (sweepGas: parts past what the ETH covers are refused now); ONE fresh `getaddress`
+     * read for the change (never the persisted swap identity; no address = no part sent); fundParts gives every part a
+     * disjoint set of whole coins, splitting once when it must; then every funded part locks AT ONCE with exactly its
+     * coins (startSell pin → htlc.lockFromCoins). Every per-part check (the maker's level, $1, gas, never-locked) runs
+     * inside startLeg/startSell for that part alone, just before it locks. say(text) names every part each time.
+     * Pins are module-wide: a second sweep never pins a coin this one holds. Coins of a part that went out (or may
+     * have) and the split's inputs are released when THIS sweep finishes; a part that sent nothing frees its coins at
+     * once. A part whose lock MAY have gone out says so, and that its card stays open; it never reads "did not lock".
+     */
+    function sweepSell(legs, hooksFor, say, ended) {
+        var tok = TR.active().tokenId, label = TR.active().coinLabel, n = legs.length, held = [], finished = false;
+        var parts = legs.map(function (leg, i) { return { i: i, leg: leg, need: H.maybeGrain(leg.minima, tok), st: 'pending', note: '' }; });
         function line(p) {
             var tag = 'part ' + (p.i + 1) + '/' + n + ' (' + p.need + ' ' + label + '): ';
-            if (p.st === 'locked') return tag + 'locked' + (p.waited ? ' after waiting for change' : '');
+            if (p.st === 'locked') return tag + 'locked';
             if (p.st === 'locking') return tag + 'locking…';
-            if (p.st === 'waiting') return tag + 'waiting for change — ' + p.note;
+            if (p.st === 'preparing') return tag + 'getting its own coin ready — ' + p.note;
             if (p.st === 'unknown') return tag + 'MAY have locked (' + p.note + ') — its swap card stays open until the lock is found or refunded';
             if (p.st === 'failed') return tag + 'did not lock — ' + p.note;
             if (p.st === 'notsent') return tag + 'NOT sent — ' + p.note;
             return tag + 'queued';
         }
         function report() {
-            var open = parts.some(function (p) { return p.st === 'pending' || p.st === 'waiting' || p.st === 'locking'; });
+            var open = parts.some(function (p) { return p.st === 'pending' || p.st === 'preparing' || p.st === 'locking'; });
             if (!open) {
                 if (finished) return;
                 finished = true;
                 held.forEach(function (h) { if (pinned[h.id] === h.at) delete pinned[h.id]; });
             }
             say((open ? 'Sweep in progress — ' : 'Sweep finished — ') + parts.map(line).join(' · '));
+            if (!open && ended) ended(results(parts));
         }
-        function haveNeed(have, p) { return 'have ' + (have == null ? 'an unreadable balance' : have + ' ' + label) + ', need ' + p.need + ' ' + label; }
-        function lockPart(p, pick) {
+        function lockPart(p, pick, change) {
             p.st = 'locking';
             // 0.1.82: a pin is released only by the part that took it (its timestamp). A hung part's late callback, after
             // its pin expired and another part re-pinned the coin, must not free the new holder's pin.
@@ -530,113 +732,144 @@
             pick.change = change;
             var hooks = hooksFor(p.leg) || {};
             hooks.coins = pick;
-            AX.engine.startLeg(p.leg.maker, 'USDT', true, p.leg.minima, p.leg.usdt, hooks, function (err) {
-                p.sent = !!pick.sent;
-                if (p.sent) {
-                    held = held.concat(pick.ids.map(function (id) { return { id: id, at: at }; }));   // went out (or may have): held until this sweep finishes
-                    parts.forEach(function (q) { if (q.st === 'waiting') q.since = _now(); });   // its change may come: a fresh budget
-                } else pick.ids.forEach(function (id) { if (pinned[id] === at) delete pinned[id]; });   // nothing went out: free them now
-                if (err) { p.st = p.sent ? 'unknown' : 'failed'; p.note = err.message; } else p.st = 'locked';
+            hooks.onNote = null;   // R8: the sweep's own line is the status; a single-swap message would hide the other parts
+            AX.engine.startLeg(p.leg.maker, 'USDT', true, p.leg.minima, p.leg.usdt, hooks, function (err, hash) {
+                if (pick.sent) held = held.concat(pick.ids.map(function (id) { return { id: id, at: at }; }));   // went out (or may have): held until this sweep finishes
+                else pick.ids.forEach(function (id) { if (pinned[id] === at) delete pinned[id]; });   // nothing went out: free them now
+                p.hash = err ? err.hash || '' : hash || '';
+                if (err) { p.st = pick.sent ? 'unknown' : 'failed'; p.note = err.message; } else p.st = 'locked';
                 report();
-            });
-        }
-        function plan() {
-            var todo = parts.filter(function (p) { return p.st === 'pending' || p.st === 'waiting'; });
-            if (!todo.length) return;
-            H.mySpendableCoins(tok, function (err, coins) {
-                var a = err || !Array.isArray(coins) ? null : assignCoins(coins, todo.map(function (p) { return p.need; }), livePins());
-                var unfunded = [];
-                // every part that can be funded is locked now, in best-price order, in parallel
-                todo.forEach(function (p, k) {
-                    var pick = a && a.picks[k];
-                    if (!pick) return unfunded.push({ p: p, have: a ? a.left[k] : null });
-                    if (p.st === 'waiting') p.waited = true;
-                    lockPart(p, pick);
-                });
-                // the rest wait only while something of this sweep is locked or locking (its change may come)
-                var something = parts.some(function (p) { return p.st === 'locked' || p.st === 'locking' || p.st === 'unknown'; });
-                unfunded.forEach(function (u) {
-                    var p = u.p, why = a ? haveNeed(u.have, p) : 'your coins could not be read (' + (err ? err.message : 'no answer') + ')';
-                    if (p.st === 'pending') p.since = _now();
-                    // readable and short with nothing of this sweep in flight: nothing it could wait for is coming.
-                    // An unreadable wallet is waited out (bounded) instead: one failed read proves nothing.
-                    if (a && !something) { p.st = 'notsent'; p.note = 'your wallet cannot fund it: ' + why; return; }
-                    if (_now() - p.since >= SENDABLE_WAIT_MS) {
-                        p.st = 'notsent';
-                        p.note = (a ? 'the change from the other parts had not become spendable within ' : 'your coins could not be read for ')
-                            + (SENDABLE_WAIT_MS / 60000) + ' minutes: ' + why;
-                        return;
-                    }
-                    p.st = 'waiting'; p.note = why;
-                });
-                report();
-                if (!polling && parts.some(function (p) { return p.st === 'waiting'; })) { polling = true; _later(function () { polling = false; plan(); }, SENDABLE_POLL_MS); }
             });
         }
         if (!n) return;
-        report();   // 0.1.81: a status line before the address read, so a read that never answers still leaves one
-        nodeAddress(function (mx, why) {
-            if (mx) { change = mx; return plan(); }
-            parts.forEach(function (p) { p.st = 'notsent'; p.note = 'the wallet\'s own address for the change could not be read (' + why + '), so nothing was locked'; });
-            report();
+        report();   // 0.1.81: a status line before the first read, so a read that never answers still leaves one
+        sweepGas(false, n, function (k, gasWhy) {
+            parts.slice(k).forEach(function (p) { p.st = 'notsent'; p.note = gasWhy; });
+            var go = parts.slice(0, k);
+            if (!go.length) return report();
+            nodeAddress(function (mx, why) {
+                if (!mx) {
+                    go.forEach(function (p) { p.st = 'notsent'; p.note = 'the wallet\'s own address for the change could not be read (' + why + '), so nothing was locked'; });
+                    return report();
+                }
+                go.forEach(function (p) { p.st = 'preparing'; p.note = 'reading your coins'; });
+                fundParts(tok, label, go.map(function (p) { return p.need; }), mx, held, function (text, refusedNow) {
+                    go.forEach(function (p, j) {
+                        if (refusedNow && refusedNow[j]) { p.st = 'notsent'; p.note = refusedNow[j]; }
+                        else if (p.st === 'preparing') p.note = text;
+                    });
+                    report();
+                }, function (picks, whys) {
+                    // every part that is funded locks now, in best-price order, in parallel
+                    // R1: a part already reported NOT sent stays that way, whatever fundParts answers now
+                    go.forEach(function (p, j) { if (!picks[j] && p.st !== 'notsent') { p.st = 'notsent'; p.note = whys[j]; } });
+                    go.forEach(function (p, j) { if (picks[j] && p.st !== 'notsent') lockPart(p, picks[j], mx); });
+                    report();
+                });
+            });
         });
     }
 
     /**
-     * BUY sweep — best price first and STILL ONE AT A TIME (0.1.74's order kept on purpose). Each part's maker notice is a
-     * node-picked `send` of MINIMA (take.send) issued only after its USDT is locked, and gasForStart reads the whole ETH
-     * balance for each part: started together, two notices can pick the same MINIMA coin (the second is refused after its
-     * USDT is locked: the 0.1.73 bug) and every part passes the gas check against the same balance. Pinning notice coins
-     * and budgeting gas across parts would rebuild the notice and start paths, so they stay sequential (the Ethereum locks
-     * themselves are already safely serialised by nonce in AX.ethtx). What changed: parts are INDEPENDENT — a part that
-     * is refused or fails is recorded with its own words and the next part goes on; a part refused only because its
-     * notice MINIMA is still confirming, or its USDT approval is still pending (nothing locked either way), waits and is
-     * retried every SENDABLE_POLL_MS for at most SENDABLE_WAIT_MS. say(text) names every part each time.
-     * ONE DELIBERATE EXCEPTION to "one part never stops the others" (0.1.80, fund protection): a part that LOCKED but
-     * whose maker could not be told (untold) stops the sweep. The reason a notice fails is almost always common to every
-     * part (a locked node wallet, a `send` the node refuses, a maker with no contact id), and the per-part MINIMA gate
-     * only reads a balance, so each remaining part would lock USDT no maker hears about and sit for the 2-hour refund —
-     * the harm 0.1.73/0.1.74 removed. The remaining parts are reported "not started" with the reason, nothing locked.
-     * A part merely REFUSED before locking anything (gas, MINIMA confirming, $1, stale maker) still never stops the rest.
+     * BUY sweep (0.1.89: in parallel, as the sells). Each part tells its maker FIRST from its own pinned MINIMA notice coin
+     * and locks USDT only once that notice was accepted (startBuy). Before any part starts: one gas check for every part
+     * (sweepGas), the USDT allowance for the whole sweep (an approval in flight is waited for, bounded: parts started
+     * meanwhile would each be refused "approving"), a speck of MINIMA at all (minimaForNotice: confirming / faucet),
+     * ONE fresh `getaddress` for the notice coins' change, then fundParts gives every part its own NOTICE_COIN coin
+     * (splitting once when the wallet holds fewer coins than parts). Then every part starts at once; the Ethereum locks
+     * are serialised by nonce in AX.ethtx (signing and broadcast only, never a receipt wait), the notices by the signing
+     * gate. A part that cannot be told locks nothing, so the 0.1.80 "untold stops the rest" exception is gone: no part
+     * ever stops another. say(text) names every part each time.
      */
-    function sweepBuy(legs, hooksFor, say) {
-        var n = legs.length;
+    /** 0.1.93 (fourth review F4/F6): a finished sweep's parts, for a host that acts on each one (Dexicon's forwards):
+     *  { i, outcome: 'locked' | 'unknown' (MAY have locked) | 'notsent', hash ('' when no swap was started), note }.
+     *  Matched by hash, never by time: another page's sweep can run at the same moment. */
+    function results(parts) {
+        return parts.map(function (p) {
+            return { i: p.i, outcome: p.st === 'locked' ? 'locked' : p.st === 'unknown' ? 'unknown' : 'notsent', hash: p.hash || '', note: p.st === 'locked' ? '' : p.note || '' };
+        });
+    }
+    var NOTICE_COIN = '0.00001';   // MINIMA: each buy part's own notice coin (the notice costs AX.take.AMOUNT; the rest is change)
+    function sweepBuy(legs, hooksFor, say, ended) {
+        var n = legs.length, held = [], finished = false;
         var parts = legs.map(function (leg, i) { return { i: i, leg: leg, st: 'queued', note: '' }; });
         function line(p) {
             var tag = 'part ' + (p.i + 1) + '/' + n + ' (' + p.leg.usdt + ' USDT): ';
-            return tag + ({ queued: 'queued', starting: 'starting…', waiting: 'waiting — ' + p.note, locked: 'locked, maker notified',
-                untold: 'locked, but its maker could not be told (' + p.note + ') — it refunds by itself after its timelock',
-                notstarted: 'not started: ' + p.note,
-                failed: 'did not lock — ' + p.note })[p.st];
+            return tag + ({ queued: 'queued', preparing: 'getting ready — ' + p.note, starting: 'telling the maker, then locking…',
+                locked: 'locked, maker notified', notstarted: 'not started: ' + p.note,
+                unknown: 'MAY have locked (' + p.note + ') — its swap card stays open until the lock is found or refunded' })[p.st];
         }
-        function report(done) { say((done ? 'Buy sweep finished — ' : 'Buy sweep in progress — ') + parts.map(line).join(' · ')); }
-        (function next(i) {
-            if (i >= n) return report(true);
-            var p = parts[i], until = 0;
-            (function attempt() {
-                var moved = false, hooks = hooksFor(p.leg) || {};
-                p.st = 'starting'; report(false);
-                hooks.onNote = function (tag) {
-                    if (moved) return; moved = true;
-                    if (tag === 'buy-notified') { p.st = 'locked'; return next(i + 1); }
-                    p.st = 'untold';
-                    p.note = tag && tag.indexOf('buy-notify-failed:') === 0 ? tag.substring(18)
-                        : tag === 'buy-started-no-contact' ? 'no contact id for that maker' : 'no reason given';
-                    for (var j = i + 1; j < n; j++) {
-                        parts[j].st = 'notstarted';
-                        parts[j].note = 'the maker of part ' + (i + 1) + ' could not be told (' + p.note + '), so no further USDT was locked';
-                    }
-                    report(true);
-                };
-                AX.engine.startLeg(p.leg.maker, 'USDT', false, p.leg.minima, p.leg.usdt, hooks, function (err) {
-                    if (!err || moved) return;
-                    var retry = err.message === noticeWaitMessage() || err.message === APPROVING;
-                    if (retry && !until) until = _now() + SENDABLE_WAIT_MS;
-                    if (retry && _now() < until) { p.st = 'waiting'; p.note = err.message; report(false); return _later(attempt, SENDABLE_POLL_MS); }
-                    moved = true; p.st = 'failed'; p.note = err.message; next(i + 1);
+        function report() {
+            var open = parts.some(function (p) { return p.st === 'queued' || p.st === 'preparing' || p.st === 'starting'; });
+            if (!open) {
+                if (finished) return;
+                finished = true;
+                held.forEach(function (h) { if (pinned[h.id] === h.at) delete pinned[h.id]; });
+            }
+            say((open ? 'Buy sweep in progress — ' : 'Buy sweep finished — ') + parts.map(line).join(' · '));
+            if (!open && ended) ended(results(parts));
+        }
+        function refuse(list, why) { list.forEach(function (p) { p.st = 'notstarted'; p.note = why; }); report(); }
+        function startPart(p, pick, change) {
+            p.st = 'starting';
+            var at = _now();
+            pick.ids.forEach(function (id) { pinned[id] = at; });
+            pick.change = change;
+            var hooks = hooksFor(p.leg) || {};
+            hooks.noticeCoin = pick;
+            hooks.onNote = null;   // R8: the sweep's own line is the status; "✓ Buy started" would hide the other parts
+            AX.engine.startLeg(p.leg.maker, 'USDT', false, p.leg.minima, p.leg.usdt, hooks, function (err, hash) {
+                if (pick.sent) held = held.concat(pick.ids.map(function (id) { return { id: id, at: at }; }));   // its notice went out (or may have)
+                else pick.ids.forEach(function (id) { if (pinned[id] === at) delete pinned[id]; });
+                p.hash = err ? err.hash || '' : hash || '';
+                if (!err) p.st = 'locked';
+                else { p.st = err.lockMaybeSent ? 'unknown' : 'notstarted'; p.note = err.message; }
+                report();
+            });
+        }
+        /** The USDT allowance for the whole sweep, once; an approval in flight is waited for at most SENDABLE_WAIT_MS. */
+        function allowance(go, next) {
+            var total = 0n, until = _now() + SENDABLE_WAIT_MS, token = usdt();
+            try { go.forEach(function (p) { total += D.parseUnits(p.leg.usdt, token.decimals); }); } catch (e) { return refuse(go, NOT_STARTED + 'A part\'s USDT amount is not valid.'); }
+            (function check() {
+                ensureAllowance(ops(), token.address, total, function (e, ok) {
+                    if (e) return refuse(go, NOT_STARTED + 'Your USDT allowance could not be read (' + e.message + ').');
+                    if (ok) return next();
+                    if (_now() >= until) return refuse(go, NOT_STARTED + 'The USDT spend approval did not confirm within ' + (SENDABLE_WAIT_MS / 60000) + ' minutes; start the sweep again.');
+                    go.forEach(function (p) { p.st = 'preparing'; p.note = 'approving the USDT spend for the whole sweep'; });
+                    report();
+                    _later(check, SENDABLE_POLL_MS);
                 });
             })();
-        })(0);
+        }
+        if (!n) return;
+        report();
+        sweepGas(true, n, function (k, gasWhy) {
+            parts.slice(k).forEach(function (p) { p.st = 'notstarted'; p.note = gasWhy; });
+            var go = parts.slice(0, k);
+            if (!go.length) return report();
+            allowance(go, function () {
+                minimaForNotice(function (noMinima) {
+                    if (noMinima) return refuse(go, noMinima);
+                    nodeAddress(function (mx, why) {
+                        if (!mx) return refuse(go, NOT_STARTED + 'The wallet\'s own address for the change of the notice coins could not be read (' + why + ').');
+                        go.forEach(function (p) { p.st = 'preparing'; p.note = 'reading your MINIMA coins'; });
+                        report();
+                        fundParts('0x00', 'MINIMA', go.map(function () { return NOTICE_COIN; }), mx, held, function (text, refusedNow) {
+                            go.forEach(function (p, j) {
+                                if (refusedNow && refusedNow[j]) { p.st = 'notstarted'; p.note = NOT_STARTED + 'No MINIMA coin of its own for the maker notice: ' + refusedNow[j]; }
+                                else if (p.st === 'preparing') p.note = 'a MINIMA coin of its own for the maker notice: ' + text;
+                            });
+                            report();
+                        }, function (picks, whys) {
+                            go.forEach(function (p, j) { if (!picks[j] && p.st !== 'notstarted') { p.st = 'notstarted'; p.note = NOT_STARTED + 'No MINIMA coin of its own for the maker notice: ' + whys[j]; } });
+                            go.forEach(function (p, j) { if (picks[j] && p.st !== 'notstarted') startPart(p, picks[j], mx); });   // R1
+                            report();
+                        });
+                    });
+                });
+            });
+        });
     }
 
     /** Instigator: execute an AGREED OTC deal — lock leg 1 (otc=TRUE) in the direction the deal side implies.
@@ -652,8 +885,9 @@
         configure: configure, ready: ready,
         startSell: startSell, startBuy: startBuy, startLeg: startLeg, executeOtc: executeOtc,
         confirmMyLock: confirmMyLock, ensureAllowance: ensureAllowance, noteTakeSent: noteTakeSent,
-        sweepSell: sweepSell, sweepBuy: sweepBuy, assignCoins: assignCoins, pickCoins: pickCoins, sendableOf: sendableOf, sellFundsRefusal: sellFundsRefusal,
-        SENDABLE_POLL_MS: SENDABLE_POLL_MS, SENDABLE_WAIT_MS: SENDABLE_WAIT_MS,
+        sweepSell: sweepSell, sweepBuy: sweepBuy, fundParts: fundParts, sweepGas: sweepGas, assignCoins: assignCoins, pickCoins: pickCoins, sendableOf: sendableOf, sellFundsRefusal: sellFundsRefusal,
+        SENDABLE_POLL_MS: SENDABLE_POLL_MS, SENDABLE_WAIT_MS: SENDABLE_WAIT_MS, SPLIT_MINE_MS: SPLIT_MINE_MS, SPLIT_SPEND_MS: SPLIT_SPEND_MS,
+        NOTICE_COIN: NOTICE_COIN, NOTICE_TO_LOCK_MAX_MS: NOTICE_TO_LOCK_MAX_MS,
         _setLater: function (fn) { _later = fn || function (f, ms) { g.setTimeout(f, ms); }; },
         startGasLimit: startGasLimit, startGasShortfall: startGasShortfall, takeMinRefusal: takeMinRefusal,
         noticeFunds: noticeFunds, noticeWaitMessage: noticeWaitMessage, noticeFaucetMessage: noticeFaucetMessage,

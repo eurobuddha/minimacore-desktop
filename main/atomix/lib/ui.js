@@ -52,21 +52,24 @@
     // ---- top-level render ----
     function render() {
         document.documentElement.setAttribute('data-ccy', TR.active().key === 'minima' ? 'minima' : 'mxusdt');
+        // A key mismatch is shown on EVERY tab, first, as a banner that covers nothing (0.1.81). It used to be a
+        // full-screen overlay with no way past it, over the very Wallet tab (Export key / Send) its own text says to
+        // open, and over Activity's Refund now / Check. The halt stops STARTING swaps (engine.startSell/startBuy),
+        // publishing orders (maker) and OTC offers; everything that rescues or settles stays usable.
+        var halted = AX.identitywatch && AX.identitywatch.halted();
         var app = el('div', { id: 'app' }, [
-            banner(), el('div', { id: 'scroll' }, [header(), tab()]), tabbar()
+            banner(), el('div', { id: 'scroll' }, [header(), halted ? mismatchCard() : null, tab()]), tabbar()
         ]);
         var root = document.getElementById('root');
         root.innerHTML = ''; root.appendChild(app);
-        // A key mismatch outranks everything: every tab below either commits money or reports balances for a
-        // wallet this node cannot derive. Same halt semantics as native 0.1.19.
-        if (AX.identitywatch && AX.identitywatch.halted()) root.appendChild(mismatchCard());
-        else if (!S.paired && S.bootError) root.appendChild(bootErrorCard());   // boot failed → instructions overlay
+        if (!S.paired && S.bootError) root.appendChild(bootErrorCard());   // boot failed → instructions overlay
         else if (S.modal) root.appendChild(modalEl(S.modal));   // survive poll-driven re-renders while a dialog is open
     }
 
-    /** HALT overlay: this install's keys no longer belong to the node (reseed / restored wallet). Trading is
+    /** HALT banner: this install's keys no longer belong to the node (reseed / restored wallet). Trading is
      *  stopped; in-flight swaps keep settling. Reinstalling the MiniDapp is the clean reset — but it drops the
-     *  swap DB (claim secrets), so the rescue lines come first. Mirrors the native blocker. */
+     *  swap DB (claim secrets), so the rescue lines come first. Mirrors the native blocker's text; since 0.1.81 it
+     *  sits at the top of every tab instead of covering them. */
     function mismatchCard() {
         var v = AX.identitywatch.verdict(), lines = [];
         lines.push(el('div', { class: 'dlgline', text: AX.identitywatch.summary()
@@ -83,10 +86,8 @@
             + 'could rebuild it.' }));
         lines.push(el('div', { class: 'dlgline dim', text: 'Then reinstall AtomiX from MiniHub to pick up this '
             + 'node\'s current keys cleanly.' }));
-        return el('div', { class: 'modal-ov' }, [
-            el('div', { class: 'modal-card' },
-                [el('div', { class: 'modal-title', text: '⛔ Wallet mismatch — AtomiX halted' })].concat(lines))
-        ]);
+        return el('div', { class: 'card haltbar', role: 'alert' },
+            [el('div', { class: 'modal-title', text: '⛔ Wallet mismatch — AtomiX halted' })].concat(lines));
     }
 
     /** Boot-failure overlay. A MiniDapp is a web page talking to the node THROUGH MDS — there is nothing to
@@ -364,6 +365,7 @@
             editRow('Auto-price (peg to ' + pegSrc + ')', toggle(peg, function () { c.pegEnable = !peg; render(); }))
         ]);
         if (peg) box.appendChild(genRow([genField('mk_bias', c.bias != null ? c.bias : '', 'skew ±%'), genField('mk_reprice', c.reprice != null ? c.reprice : '1', 'reprice ≥ %')]));
+        if (peg) box.appendChild(genRow([genField('mk_spread', c.spread != null && Number(c.spread) > 0 ? c.spread : '', 'spread % (best bid to best offer)'), genField('mk_rand', c.rand != null && Number(c.rand) > 0 ? c.rand : '', 'randomise sizes ±%')]));
         box.appendChild(el('div', { class: 'label', style: 'text-transform:none;margin-top:8px', text: 'Auto-fill: mid · step % · levels, then ask/bid size (seeds the rungs)' }));
         box.appendChild(genRow([genField('mk_mid', '', 'mid'), genField('mk_step', c.step != null ? c.step : '', 'step %'), genField('mk_levels', c.levels != null ? c.levels : '1', 'levels')]));
         box.appendChild(genRow([genField('mk_asksize', c.askSize != null ? c.askSize : (c.size != null ? c.size : ''), 'ask size'), genField('mk_bidsize', c.bidSize != null ? c.bidSize : (c.size != null ? c.size : ''), 'bid size')]));
@@ -372,6 +374,7 @@
         box.appendChild(el('div', { style: 'color:var(--in);font-weight:700;font-size:12px;margin-top:10px', text: 'BIDS — you BUY ' + ccy() + ' (lower)' }));
         for (var j = 0; j < 6; j++) { var lb = bids[j] || {}; box.appendChild(levelRow('B' + (j + 1), 'mk_bidP' + j, 'mk_bidA' + j, lb.p, lb.a, 'var(--in)')); }
         box.appendChild(editRow('Min trade (' + ccy() + ')', editInput('mk_min', c.min != null ? c.min : '')));
+        box.appendChild(el('div', { class: 'empty', style: 'margin:6px 0 0', text: 'A level worth under $' + O.MAKE_FLOOR_USD + ' (size × price, as your balance backs it) is not published; you are told how many were left out. The smallest swap anyone can take is $' + O.TAKE_MIN_USD + '.' }));
         box.appendChild(el('button', { class: 'cta', text: 'Save & publish', onclick: function () { saveEditor(peg); } }));
         box.appendChild(el('div', { style: 'display:flex;gap:8px;margin-top:8px' }, [
             el('button', { class: 'pill', style: 'flex:1;justify-content:center', text: 'Withdraw market', onclick: function () { AX.ui.onWithdraw && AX.ui.onWithdraw(); S.editing = false; } }),
@@ -410,7 +413,7 @@
         }
         var askSize = gv('mk_asksize'), bidSize = gv('mk_bidsize'), step = gv('mk_step');
         var cfg = { pegEnable: peg && step > 0 && (askSize > 0 || bidSize > 0), min: gv('mk_min'),
-            step: step, bias: gv('mk_bias'), reprice: gv('mk_reprice') || 1,
+            step: step, bias: gv('mk_bias'), reprice: gv('mk_reprice') || 1, spread: Math.max(0, Math.min(40, gv('mk_spread') || 0)), rand: Math.max(0, Math.min(90, gv('mk_rand') || 0)), randSeed: c.randSeed != null ? c.randSeed : 1,
             levels: Math.max(1, Math.min(O.MAX_LEVELS, Math.floor(gv('mk_levels')) || 1)),
             size: Math.max(askSize, bidSize), askSize: askSize, bidSize: bidSize };
         S.makerCfg = cfg; S.makerManual = manual; S.editing = false;
@@ -429,7 +432,8 @@
                 isBid ? sz : px,
                 document.createTextNode(' '),
                 isBid ? px : sz,
-                el('div', { class: 'tag' + (mine ? ' you' : ''), text: mine ? 'you' : AX.fmt.shorten(row.maker.signerPk) })
+                el('div', { class: 'tag' + (mine ? ' you' : ''), style: 'word-break:break-all',
+                    text: (mine ? 'you' : row.maker.signerPk) + (B.seenText(row.maker) ? ' · ' + B.seenText(row.maker).replace(/^maker /, '') : '') })
             ]);
         }
         return el('div', { class: 'depth' + (best ? ' best' : '') }, [half(bid, true), el('span', { class: 'divider', text: '│' }), half(ask, false)]);
@@ -544,7 +548,7 @@
             walletCard('Minima · available to swap', S.bals.minima + ' ' + ccy(), 'var(--accent)', minimaBreakdown(),
                 function () { AX.ui.onCoinDump && AX.ui.onCoinDump(); }, pulse.minima),
             walletCard('Ethereum · Ethereum', S.bals.eth + ' ETH', 'var(--text)',
-                addr ? AX.wallet.shortAddr(addr) : 'deriving from node seed…', addr ? receiveDialog : null, pulse.eth),
+                addr || 'deriving from node seed…', addr ? receiveDialog : null, pulse.eth),
             walletCard('USDT · Ethereum', S.bals.usdt + ' USDT', 'var(--text)', null, null, pulse.usdt),
             el('div', { style: 'display:flex;gap:8px;margin-top:12px;flex-wrap:wrap' }, [
                 el('button', { class: 'pill', text: '↻  Refresh', onclick: function () { AX.ui.onRefreshBal && AX.ui.onRefreshBal(); } }),
@@ -561,7 +565,7 @@
             el('div', { class: 'label', style: 'text-transform:none;letter-spacing:0', text: title }),
             el('div', { class: 'bigval' + (pulse ? ' pulse' : ''), style: 'color:' + color + ';margin-top:4px', text: val })
         ];
-        if (sub) kids.push(el('div', { class: 'dim mono', style: 'font-size:11.5px;margin-top:4px;color:var(--dim)', text: sub }));
+        if (sub) kids.push(el('div', { class: 'dim mono', style: 'font-size:11.5px;margin-top:4px;color:var(--dim);word-break:break-all', text: sub }));
         var attrs = { class: 'card tight', style: 'border-radius:16px' + (onclick ? ';cursor:pointer' : '') };
         if (onclick) attrs.onclick = onclick;
         return el('div', attrs, kids);
@@ -672,7 +676,7 @@
         dialog({
             title: 'Your ' + ccy() + ' coins',
             lines: rows.length ? rows.map(function (c) {
-                return { node: el('div', { class: 'dlgline mono', style: 'font-size:12px', text: c.amount + '  ·  ' + AX.wallet.shortAddr(c.coinid) }) };
+                return { node: el('div', { class: 'dlgline mono', style: 'font-size:12px;word-break:break-all;user-select:all', text: c.amount + '  ·  ' + c.coinid }) };
             }) : [{ text: 'No sendable coins right now.', cls: 'dim' }],
             cancelText: 'Close'
         });
@@ -696,7 +700,7 @@
                 onclick: function () { AX.ui.onSwapDetail && AX.ui.onSwapDetail(sw.hash); } }, [
                 el('div', { style: 'display:flex;align-items:center;gap:8px' }, [
                     el('div', { class: 'mono', style: 'flex:1;font-size:14px', text: sw.sellamount + ' ' + tok(sw.selltoken) + ' → ' + sw.buyamount + ' ' + tok(sw.buytoken) }),
-                    el('span', { class: 'status ' + sw.status.toLowerCase(), text: statusLabel(sw.status) })
+                    el('span', { class: 'status ' + sw.status.toLowerCase(), text: sw.neverLocked != null ? 'never locked' : statusLabel(sw.status) })
                 ]),
                 el('div', { class: 'statusline', text: AX.inspect.statusDetail(sw) })
             ].concat(visLines(sw), [
@@ -710,7 +714,7 @@
      *  settle.visibility (app.refreshSwaps). Countdowns re-read on each render (the 90s refresh). */
     function visLines(sw) {
         var v = sw.vis, out = [];
-        if (!v) return out;
+        if (!v || sw.neverLocked != null) return out;   // 0.1.78: nothing was locked — no deadline, no refund
         var now = Math.floor(Date.now() / 1000), tip = Number(AX.ui.block) || 0, waiting = sw.status === 'STARTED';
         var cur = v.blocks ? tip : now;
         function when(t) { return v.blocks ? 'block ' + t : new Date(t * 1000).toLocaleString(); }
@@ -784,7 +788,7 @@
         if (lp.buySize > 0) lines.push('buys up to ' + AX.fmt.abbrev(lp.buySize) + ' ' + ccy());
         return el('div', { class: 'card tight' }, [
             el('div', { style: 'display:flex;align-items:center;gap:8px' }, [
-                el('div', { class: 'mono', style: 'flex:1;font-size:13px', text: AX.fmt.shorten(lp.commsPublicId || lp.signerPk) }),
+                el('div', { class: 'mono', style: 'flex:1;font-size:13px;word-break:break-all;user-select:all', text: lp.commsPublicId || lp.signerPk }),
                 el('button', { class: 'pill accent', text: 'Trade', onclick: function () { S.otcProposing = lp; S.otcCountering = null; render(); } })
             ]),
             el('div', { class: 'statusline', text: lines.join('  ·  ') || 'no liquidity' })
@@ -810,7 +814,7 @@
     function proposePanel(lp) {
         var side = S._otcSide || (lp.sellSize > 0 ? 'SELL' : 'BUY');
         return el('div', { class: 'card' }, [
-            el('div', { class: 'label', text: 'PROPOSE TO ' + AX.fmt.shorten(lp.commsPublicId || lp.signerPk) }),
+            el('div', { class: 'label', style: 'word-break:break-all', text: 'PROPOSE TO ' + (lp.commsPublicId || lp.signerPk) }),
             el('div', { class: 'seg' }, [
                 el('button', { class: 'segbtn' + (side === 'SELL' ? ' on' : '') + (lp.sellSize > 0 ? '' : ' off'), text: 'Buy ' + ccy() + ' (LP sells)', onclick: function () { if (lp.sellSize > 0) { S._otcSide = 'SELL'; render(); } } }),
                 el('button', { class: 'segbtn' + (side === 'BUY' ? ' on' : '') + (lp.buySize > 0 ? '' : ' off'), text: 'Sell ' + ccy() + ' (LP buys)', onclick: function () { if (lp.buySize > 0) { S._otcSide = 'BUY'; render(); } } })

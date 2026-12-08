@@ -7,6 +7,18 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.64 · AtomiX: every part of a sweep is an independent swap, started at once (engine 0.1.92)
+
+AtomiX engine files re-vendored from atomix-mds 0.1.92 (commit 34d3d5175ce3ffd510fe3f6634509dcc4df740af); the host's part check follows the donor. Built on 0.20.63 (82335078c5452d9a0a1d49308d1143b14f558d12).
+- Sell sweep: when your coins cannot fund every part, one self-send splits them into one exact coin per part (change to a fresh address of this node), then every part locks at once. The wait for those coins is counted from the block the split was mined in (10 minutes to be mined, then 10 to be spendable). A part your wallet cannot cover is refused at once with the exact figures.
+- Buy sweep: every part starts at once. Each part tells its maker first, from a small MINIMA coin of its own (0.00001), and locks USDT only once that notice was accepted, within 10 minutes of it; a notice the node only queued (pending) counts as not sent, so nothing is locked. A maker that cannot be told no longer stops the other parts.
+- One Ethereum gas check for the whole sweep: the ETH must cover every part's start plus a withdraw for each swap still open; parts past that are refused before anything of them is locked, naming the ETH address in full.
+- Right before each part locks, the maker's current price level must still take that part at its price and size; otherwise that part is not sent and says why (main/atomix.js legHooks).
+- Every lock of your USDT, a buy you start or a maker's counter-leg, goes through one check: your USDT at one Ethereum block, minus every lock not yet in that block, must cover it, and the lock is recorded before it is sent. A lock that cannot be recorded is not sent. A buy whose USDT lock definitely never went out stops holding that USDT back at once.
+- A buy whose 10-minute notice-to-lock deadline passes while the broadcast is trying its Ethereum endpoints stops at the next endpoint instead of trying the rest.
+- A USDT lock whose notice-to-lock deadline has passed is never broadcast again, not even to fill a nonce gap: the next send takes its nonce instead. Each USDT reservation is owned by a unique id, so two windows of one wallet can never share one; a reservation that could not be confirmed removes its own record; a reservation step that hangs is given up after 2 minutes by a timer, so buys queued behind it are answered.
+- Ethereum signatures: r and s are written as minimal RLP integers. About 1 transaction in 128 used to be refused by every node ("rlp: non-canonical integer").
+
 ## 0.20.57 · Atelier and The Salon in miniMall
 
 Atelier and The Salon are now available in miniMall.
