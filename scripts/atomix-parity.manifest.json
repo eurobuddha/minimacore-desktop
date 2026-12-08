@@ -4,9 +4,9 @@
     "root": "mds/atomix-mds",
     "version": "0.1.98",
     "branch": "sweep/0.1.89-parallel",
-    "gitSha": "939b3cda6cb1bae52d65efbfc4488f05d92e7255"
+    "gitSha": "63a0c0b7240cf421b83d4b570af81104ce0e1db4"
   },
-  "digest": "bc796e809cc4e5f94ee443f6dbe90cd2dc92e3301d4420e8a88a759689bbfcf6",
+  "digest": "e0a3f62104111b54b9ebc1ebb694be28e49369b3b1eca127103e503a933c78b3",
   "files": {
     "lib/rhino_shim.js": {
       "sha256": "3c836294a244afb5198002dcdce2c569eb166300553cb1ba60fb5b56209a487b",
@@ -109,8 +109,8 @@
       "bytes": 2675
     },
     "lib/boot.js": {
-      "sha256": "8414f651a0009cf3054701cd48141c9f6ffd29f5cb77c2992b46bf6b6ba4bedc",
-      "bytes": 6562
+      "sha256": "072b16a4d395f46923e284cebffdda9cc28aa0499da6ff7ccdd77721d5b7abc1",
+      "bytes": 7996
     },
     "lib/identitywatch.js": {
       "sha256": "d687c5bf2f349690c22417dd8eeae0a4542abc978789a47b41edbdd1f419bf82",
@@ -157,8 +157,8 @@
       "bytes": 4822
     },
     "service.js": {
-      "sha256": "b971ecf63367d754a20f9aa5ee7b3642911c818232830372209db8ee9a2b780d",
-      "bytes": 12294
+      "sha256": "b4f75b0415fd3af6588f5dbdbd5fb4b3868e31d183a01f55630c543f0a316e9d",
+      "bytes": 12422
     },
     "lib/wallet.js": {
       "sha256": "719fcc149065766caec513b3b05692ed101c4ce91145cc6b952bfb8c83542d46",

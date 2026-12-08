@@ -173,6 +173,7 @@ function tryBoot() {
             return;
         }
         CTX = ctx;
+        AX.ethtx.useReserve('dexicon-on-this-node', AX.boot.dexiconShare);   // 0.1.98: Dexicon on this node shares the ETH key
         RPC = new AX.ethrpc.Rpc(AX.ethops.NET.rpcs[0]);   // one ETH RPC shared by settle + responder + balances
         // Settlement + maker/responder + taker/OTC engines (its own instances vs the UI's are fund-SAFE — F1
         // recovers a cross-instance nonce clash). configureEngines re-runs on a currency switch (reloadShared).
