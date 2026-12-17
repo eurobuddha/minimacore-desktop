@@ -334,9 +334,10 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
   // ---- KeyUses (main/keyuses.js): what the audit's answer is SHOWN as. Pandamonium's KeyUses 0.1.4, MainActivity. ----
   // Wording: apks/base localization bear_strings.xml (l10n_keyuses_*), with the phone-only parts taken out.
   var KU = {
-    reuseTitle: L_("One-time key reuse detected"), riskTitle: L_("Classic counter is behind recorded usage"),
+    reuseTitle: L_("Key re-use detected: move these funds now"), riskTitle: L_("Classic counter is behind recorded usage"),
     riskBody: L_("The archive shows more spend blocks than the stored classic counter. Review these keys before signing again. Block-based leaf positions are not compared with spend counts."),
     causes: L_("Common causes"), causesBody: L_("Independent signers using the same seed, restoring an old counter, or restoring an older wallet snapshot can reuse a one-time key. This audit never changes counters or signs transactions."),
+    multiTitle: L_("Address signed more than once: not proven safe"),
     okTitle: L_("No known key reuse was found in the checked keys."), partial: L_("Audit needs review"),
     incomplete: L_("Some public audit results are missing or inconsistent. Those rows remain unknown. Confirmed reuse findings still apply."),
     explain: L_("Each one-time signing leaf must sign only once. Classic keys use counters; block-based keys use block-derived positions. The audit combines archive spend counts with witnessed reuse reports for both families. USED/UNUSED describes the archive history; it does not verify a local signing counter."),
@@ -385,9 +386,11 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
     },
     /** The status chip of one row (MainActivity.row): → { label, tone: "ok" | "warn" | "risk" }. */
     chip: function (r) {
-      if (r.reused) return { label: I18N.t("REUSED{reuseCount}", { reuseCount: (r.reuseCount > 0 ? " ×" + r.reuseCount : "") }), tone: r.reuseCount > 3 ? "risk" : "warn" };
+      // 0.20.77: any confirmed re-use is red (one is enough to forge); 2+ signatures are never green (not provably fresh leaves)
+      if (r.reused) return { label: I18N.t("REUSED{reuseCount}", { reuseCount: (r.reuseCount > 0 ? " ×" + r.reuseCount : "") }), tone: "risk" };
       if (r.risk) return { label: I18N.t("AT RISK"), tone: "risk" };
       if (!r.checked) return { label: I18N.t("Unknown"), tone: "warn" };
+      if (r.sigs >= 2) return { label: I18N.t("USED ×{sigs}", { sigs: keyuses.num(r.sigs) }), tone: "warn" };
       return { label: r.sigs > 0 ? I18N.t("USED {sigs}", { sigs: keyuses.num(r.sigs) }) : I18N.t("UNUSED"), tone: "ok" };
     },
     /** The verdict card (MainActivity.verdictCard, addRecoBlocks): → { tone, title, body, blocks: [{ label, body } | { label, cmd }] }. */
@@ -397,10 +400,12 @@ if (typeof I18N === "undefined" && typeof require === "function") require("./i18
         if (r.blockKeys > 0) b.push({ label: KU.blockLabel, body: KU.blockNote });
         return b;
       };
-      if (r.verdict === "REUSE_RISK" || r.verdict === "REUSE_WARN")
-        out = { tone: r.verdict === "REUSE_RISK" ? "risk" : "warn", title: KU.reuseTitle, body: I18N.t("The witness index reports repeated use of a one-time key; maximum reported depth: {worstReuse}. Review the affected addresses before further use.", { worstReuse: keyuses.num(r.worstReuse) }),
+      if (r.verdict === "REUSE_RISK")   // any count: one re-use is enough to forge (a FutureCash stake was stolen this way, 16 Dec 2026)
+        out = { tone: "risk", title: KU.reuseTitle, body: I18N.t("Witness-confirmed re-use of a one-time leaf (worst case: {worstReuse} uses). One re-use is enough to forge: the earlier signatures are public in block-explorer archives, and on 16 Dec 2026 a matured FutureCash stake was stolen from an address whose leaf had been re-used just once. Move all funds from the affected addresses to a wallet from a brand-new seed now, and retire the old keys.", { worstReuse: keyuses.num(r.worstReuse) }),
           blocks: [{ label: KU.causes, body: KU.causesBody }] };   // the advice there is to move, so no keyuses estimate is shown (as the original)
       else if (r.verdict === "RISK_HEURISTIC") out = { tone: "risk", title: KU.riskTitle, body: KU.riskBody, blocks: reco([{ label: KU.causes, body: KU.causesBody }, { label: KU.keyAudit, body: KU.riskBody }]) };
+      else if (r.verdict === "MULTI_SIGNED") out = { tone: "warn", title: KU.multiTitle, body: I18N.t("Addresses here that signed in 2 or more blocks: {n}. That is safe only if every signature used a fresh one-time leaf. The witness archive found no leaf signed twice, but it cannot see every past signature (nothing before Aug 2024). If this seed was ever restored with too low a keyuses, run on two devices, or rolled back, treat it as re-used and move the funds to a brand-new seed.", { n: keyuses.num(r.multiSigned) }),
+        blocks: reco([]) };
       else out = { tone: r.complete ? "ok" : "warn", title: r.complete ? KU.okTitle : KU.partial, body: r.complete ? KU.explain : KU.incomplete, blocks: reco([]) };
       out.scope = I18N.t("Checked scope: {classic} classic · {block} block-based keys held by this node.", { classic: keyuses.num(r.classicKeys), block: keyuses.num(r.blockKeys) });
       out.gap = KU.gap;

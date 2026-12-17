@@ -30,7 +30,7 @@ async function inspect(seed, mode, migrate) {
   const minimum = mode === "classic" ? Math.max(audit.recommendedKeyUses,
     ...audit.rows.filter(row => row.family === "classic").map(row => row.coins),
     ...source.map(key => wallet.keyusesInfo(key.address).keyuses)) : 0;
-  return {minimum, reused:audit.rows.filter(row => row.reused).length, classic:audit.classicKeys, block:audit.blockKeys,
+  return {minimum, reused:audit.rows.filter(row => row.reused).length, multi:audit.multiSigned, classic:audit.classicKeys, block:audit.blockKeys,
     addresses:source.map(key => key.address), mainPublicKey:books[migrate ? "block" : mode][0].publickey};
 }
 module.exports = {inspect};

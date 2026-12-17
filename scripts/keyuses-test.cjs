@@ -85,28 +85,53 @@ test("the audit sends one read to the node and the keys and addresses to the one
   assert.ok(!/mcd:keyReuse/.test(mainJs) && !/keyReuse/.test(R("main/preload.js")), "the old address-list endpoint for the renderer is gone");
 });
 
-test("a clean wallet of each mode: OK, every row checked; the classic estimate only for classic keys", async () => {
+test("a wallet of each mode with no witnessed re-use: every row checked; signed 2+ times is amber (0.20.77), never OK; the classic estimate only for classic keys", async () => {
   const c = await K.audit(world([classic(0, 40), classic(1, 3)], answers([usage(0, 38, 90), usage(1, 3, 3)], [clean(0), clean(1)])).io);
-  assert.equal(c.verdict, "OK"); assert.equal(c.complete, true); assert.equal(c.classicKeys, 2); assert.equal(c.blockKeys, 0);
+  assert.equal(c.verdict, "MULTI_SIGNED", "38 and 3 signatures: not provably fresh leaves"); assert.equal(c.multiSigned, 2); assert.equal(c.complete, true); assert.equal(c.classicKeys, 2); assert.equal(c.blockKeys, 0);
   assert.equal(c.recommendedKeyUses, 40 + 256, "the highest of local uses and spend blocks, plus the original's margin");
   assert.deepEqual(c.rows.map(r => [r.local, r.sigs, r.coins, r.risk, r.reused, r.checked]), [[40, 38, 90, false, false, true], [3, 3, 3, false, false, true]]);
   const b = await K.audit(world([block(0, 2428101), block(1, 2428090)], answers([usage(0, 5000000, 9), usage(1, 0, 0)], [clean(0), clean(1)])).io);
-  assert.equal(b.verdict, "OK", "a block key's leaf position is never compared with spend counts, however large they are");
+  assert.equal(b.verdict, "MULTI_SIGNED", "a block key's leaf position is never compared with spend counts (not AT RISK), but 2+ signatures are never green"); assert.equal(b.multiSigned, 1);
   assert.equal(b.recommendedKeyUses, 0); assert.equal(b.blockKeys, 2); assert.ok(b.rows.every(r => !r.risk && r.maxuses === 268435456));
   assert.deepEqual(Act.verdict(b).blocks.map(x => String(x.label)), ["Node seed · block-based"], "no keyuses estimate is offered for block keys");
   assert.deepEqual(JSON.parse(JSON.stringify(Act.verdict(c).blocks)), [{ label: "Classic recovery estimate: review before use", cmd: "keyuses:296" }]);   // a label fixed at load is a String that translates when shown: read as text
 });
 
-test("more spend blocks than a classic counter is AT RISK; witnessed reuse outranks it, amber to 3 and red above", async () => {
+test("more spend blocks than a classic counter is AT RISK; witnessed reuse outranks it and is red at ANY count (0.20.77, R1)", async () => {
   const risk = await K.audit(world([classic(0, 10), block(1, 7)], answers([usage(0, 11, 11), usage(1, 900, 900)], [clean(0), clean(1)])).io);
-  assert.equal(risk.verdict, "RISK_HEURISTIC"); assert.deepEqual(risk.rows.map(r => r.risk), [true, false]);
+  assert.equal(risk.verdict, "RISK_HEURISTIC", "at-risk outranks 2+ signatures (the block key signed 900 times)"); assert.deepEqual(risk.rows.map(r => r.risk), [true, false]);
   assert.deepEqual(Act.chip(risk.rows[0]), { label: "AT RISK", tone: "risk" }); assert.equal(Act.verdict(risk).tone, "risk");
-  for (const [count, verdict, tone] of [[2, "REUSE_WARN", "warn"], [3, "REUSE_WARN", "warn"], [4, "REUSE_RISK", "risk"]]) {
+  // one re-use is enough to forge (a matured FutureCash stake was stolen from a leaf re-used once, 2026-12-16): no amber band
+  for (const count of [0, 1, 2, 3, 4, 50]) {
     const r = await K.audit(world([classic(0, 10), block(1, 7)], answers([usage(0, 11, 11), usage(1, 1, 1)], [clean(0), { address: HEX(1), reused: true, reuse_count: count }])).io);
-    assert.equal(r.verdict, verdict); assert.equal(r.worstReuse, count); assert.equal(r.rows[1].reused, true, "reuse is found for a block key too");
-    assert.deepEqual(Act.chip(r.rows[1]), { label: "REUSED ×" + count, tone });
-    const v = Act.verdict(r); assert.equal(v.tone, tone); assert.ok(!v.blocks.some(x => x.cmd), "with confirmed reuse no keyuses estimate is shown");
+    const shown = Math.max(1, count);   // parseReuse: a "reused" with no count is still one re-use
+    assert.equal(r.verdict, "REUSE_RISK", "count " + count); assert.equal(r.worstReuse, shown); assert.equal(r.rows[1].reused, true, "reuse is found for a block key too");
+    assert.deepEqual(Act.chip(r.rows[1]), { label: "REUSED ×" + shown, tone: "risk" });
+    const v = Act.verdict(r); assert.equal(v.tone, "risk"); assert.equal(v.title, "Key re-use detected: move these funds now");
+    assert.ok(v.body.includes("One re-use is enough to forge") && v.body.includes("public in block-explorer archives") && v.body.includes("brand-new seed"), v.body);
+    assert.ok(!v.blocks.some(x => x.cmd), "with confirmed reuse no keyuses estimate is shown");
   }
+  assert.ok(!/REUSE_WARN|REUSE_RED_ABOVE|reuseCount > 3|worstReuse > 3/.test(R("main/keyuses.js") + R("renderer/apps-act.js") + R("renderer/futurecash.js")), "no re-use threshold is left anywhere");
+});
+
+test("an address signed in 2+ blocks with no witnessed re-use is amber 'USED ×N', never green; exactly 1 stays green (0.20.77, R2, R3)", async () => {
+  const two = await K.audit(world([classic(0, 10), classic(1, 10), classic(2, 10)], answers([usage(0, 2, 2), usage(1, 1, 1), usage(2, 0, 0)], [clean(0), clean(1), clean(2)])).io);
+  assert.equal(two.verdict, "MULTI_SIGNED"); assert.equal(two.multiSigned, 1); assert.equal(two.complete, true);
+  assert.deepEqual(two.rows.map(r => Act.chip(r)), [{ label: "USED ×2", tone: "warn" }, { label: "USED 1", tone: "ok" }, { label: "UNUSED", tone: "ok" }]);
+  const v = Act.verdict(two);
+  assert.equal(v.tone, "warn"); assert.equal(v.title, "Address signed more than once: not proven safe");
+  assert.ok(v.body.startsWith("Addresses here that signed in 2 or more blocks: 1.") && v.body.includes("nothing before Aug 2024") && v.body.includes("treat it as re-used"), v.body);
+  assert.equal(v.gap, Act.verdict(Object.assign({}, two, { verdict: "OK" })).gap, "the not-checked scope is said here too");
+  // precedence: confirmed re-use (red) > counter behind the chain (red) > 2+ signatures (amber) > OK
+  const reused = await K.audit(world([classic(0, 10), classic(1, 10)], answers([usage(0, 5, 5), usage(1, 1, 1)], [clean(0), { address: HEX(1), reused: true, reuse_count: 1 }])).io);
+  assert.equal(reused.verdict, "REUSE_RISK"); assert.equal(Act.verdict(reused).tone, "risk"); assert.deepEqual(Act.chip(reused.rows[0]), { label: "USED ×5", tone: "warn" });
+  const behind = await K.audit(world([classic(0, 1), classic(1, 10)], answers([usage(0, 3, 3), usage(1, 4, 4)], [clean(0), clean(1)])).io);
+  assert.equal(behind.verdict, "RISK_HEURISTIC"); assert.deepEqual(behind.rows.map(r => Act.chip(r).tone), ["risk", "warn"]);
+  const one = await K.audit(world([classic(0, 10)], answers([usage(0, 1, 1)], [clean(0)])).io);
+  assert.equal(one.verdict, "OK"); assert.equal(one.multiSigned, 0); assert.equal(Act.verdict(one).tone, "ok");
+  // the live pair from the spec: 0x7B9DFC1B0196781D0FD96B31E10DA8E52DBE2DE0829151AADBCF2B4DFD5A702F (2 signatures, not re-used) is amber; a re-used row is red
+  assert.deepEqual(Act.chip({ reused: false, risk: false, checked: true, sigs: 2 }), { label: "USED ×2", tone: "warn" });
+  assert.deepEqual(Act.chip({ reused: true, reuseCount: 3, risk: false, checked: true, sigs: 3 }), { label: "REUSED ×3", tone: "risk" });
 });
 
 test("what the server did not answer is never a zero: the row carries null, reads 'Not read' and 'Unknown', and the audit 'needs review'", async () => {
@@ -152,7 +177,7 @@ test("the verdict itself says what was not checked: 'no reuse in the checked key
   assert.equal(v.title, "No known key reuse was found in the checked keys.");
   assert.equal(v.scope, "Checked scope: 2 classic · 0 block-based keys held by this node.");
   assert.ok(v.gap.startsWith("Not checked here: the keys this wallet's seed gives in the other key mode") && v.gap.includes("those keys can have been reused and this result does not show it"));
-  for (const r of [ok, Object.assign({}, ok, { verdict: "RISK_HEURISTIC" }), Object.assign({}, ok, { verdict: "REUSE_WARN", worstReuse: 2 }), Object.assign({}, ok, { complete: false })]) assert.equal(Act.verdict(r).gap, v.gap, "every verdict carries it");
+  for (const r of [ok, Object.assign({}, ok, { verdict: "RISK_HEURISTIC" }), Object.assign({}, ok, { verdict: "REUSE_RISK", worstReuse: 1 }), Object.assign({}, ok, { verdict: "MULTI_SIGNED", multiSigned: 2 }), Object.assign({}, ok, { complete: false })]) assert.equal(Act.verdict(r).gap, v.gap, "every verdict carries it");
   const tools = R("renderer/apps-tools.js");
   assert.ok(/<h2 class="kx-verdict__t">\$\{esc\(v\.title\)\}<\/h2><p class="kx-verdict__b"><b>\$\{esc\(v\.scope\)\}<\/b> \$\{esc\(v\.gap\)\}<\/p><p class="kx-verdict__b">\$\{esc\(v\.body\)\}<\/p>/.test(tools), "drawn inside the verdict card, right under its title, the scope and the gap side by side");
   assert.ok(!/kx-scope/.test(tools), "the scope is said once, in the verdict");

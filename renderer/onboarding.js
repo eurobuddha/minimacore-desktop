@@ -97,10 +97,12 @@ function guideCounter(seed,mode,report) {
   const host=guidePage("counter","Confirm the next key use",guideWords,
     "A signing position can only be used once. Find the highest next use recorded on every device that used these words. The chain can miss signatures. If you cannot check the old record, pause here.");
   const coverage=document.createElement("p");coverage.textContent=t("Checked {classic} classic and {block} block-based addresses for key reuse.",report);
-  if(!report.reused)coverage.textContent+=" "+t("The archive found no repeated signatures.");
+  if(!report.reused&&!report.multi)coverage.textContent+=" "+t("The archive found no repeated signatures.");
   host.append(coverage);
   const info=document.createElement("p");info.textContent=t("Minimum from the archive: {n}.", {n:report.minimum});host.append(info);
-  if(report.reused){const warning=document.createElement("p");warning.className="guide-warning";warning.textContent=t("Repeated signatures found on {n} keys. Keep the old wallet offline. Moving funds cannot undo earlier reuse.",{n:report.reused});host.append(warning);}
+  // 0.20.77: any confirmed re-use is red (one is enough to forge); an address signed 2+ times is amber, never "no repeated signatures"
+  if(report.reused){const warning=document.createElement("p");warning.className="guide-warning guide-warning--risk";warning.textContent=t("Key re-use detected: move these funds now")+" "+t("Re-used one-time keys found on {n} addresses. One re-use is enough to forge: the earlier signatures are public in block-explorer archives, and on 16 Dec 2026 a matured FutureCash stake was stolen this way. Keep the old wallet offline and, once restored, move all funds to a wallet from a brand-new seed.",{n:report.reused});host.append(warning);}
+  else if(report.multi){const warning=document.createElement("p");warning.className="guide-warning";warning.textContent=t("Address signed more than once: not proven safe")+" "+t("Addresses here that signed in 2 or more blocks: {n}. That is safe only if every signature used a fresh one-time leaf. The witness archive found no leaf signed twice, but it cannot see every past signature (nothing before Aug 2024). If this seed was ever restored with too low a keyuses, run on two devices, or rolled back, treat it as re-used and move the funds to a brand-new seed.",{n:report.multi});host.append(warning);}
   const label=document.createElement("label");label.textContent=t("Enter the higher of the old record and the archive minimum");
   const count=document.createElement("input");count.inputMode="numeric";count.autocomplete="off";count.className="field__input ps-field";label.append(count);host.append(label);
   guideAction(host,"Use these recovery words",async()=>{

@@ -7,6 +7,14 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.77 · KeyUses: any key re-use is red; 2+ signatures are never green
+
+Built on the published Pandamonium Desktop 0.20.69 (bc50b64c6b187f59f1e7c53b793f267e33c12f24). On 2026-12-16 a matured FutureCash stake was stolen one block after payout from an address whose one-time leaf had been re-used only once; the earlier signatures are public in block-explorer archives.
+- Any witness-confirmed re-use, whatever its count, is the red verdict "Key re-use detected: move these funds now", in KeyUses, Future Cash Next and the restore guide. The amber band for 2 or 3 re-uses (`REUSE_WARN`, `reuseCount > 3`) is gone.
+- An address that signed in 2 or more blocks with no witnessed re-use is amber "Address signed more than once: not proven safe" with a "USED ×N" chip, never green: the witness archive cannot see every past signature (nothing before Aug 2024). Exactly one signature stays green ("USED 1").
+- Precedence: confirmed re-use (red) > counter behind the chain, AT RISK (red, unchanged) > 2+ signatures (amber) > OK.
+- Every new line is translated into Chinese, Russian and Ukrainian.
+
 ## 0.20.64 · AtomiX: every part of a sweep is an independent swap, started at once (engine 0.1.92)
 
 AtomiX engine files re-vendored from atomix-mds 0.1.92 (commit 34d3d5175ce3ffd510fe3f6634509dcc4df740af); the host's part check follows the donor. Built on 0.20.63 (82335078c5452d9a0a1d49308d1143b14f558d12).

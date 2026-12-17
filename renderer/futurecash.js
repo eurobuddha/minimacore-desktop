@@ -64,11 +64,13 @@ function fcnAudit(st) {
   let msg, tone;
   if (a.running) { msg = t("Auditing your keys…"); tone = "dim"; }
   else if (bad) { msg = t("⚠ Your safe destination is a REUSED address (signed ×{n}). Rescuing there would move your money onto another exposed key: set a fresh destination below.\n\n{address}", { n: bad.count, address: bad.addr }); tone = "red"; }
-  else if (last && last.worstReuse > 0) { msg = t("⚠ Key-reuse risk detected (reused ×{n}). At-risk stakes are collected and swept to your safe address.", { n: last.worstReuse }); tone = last.worstReuse > 3 ? "red" : "warn"; }
+  // 0.20.77: any confirmed re-use is red (one is enough to forge); 2+ signatures are amber, never the green "safe" line
+  else if (last && last.worstReuse > 0) { msg = t("⛔ Key re-use detected (re-used ×{n}): move these funds now. One re-use is enough to forge, because the earlier signatures are public in block-explorer archives. At-risk stakes are collected and swept to your safe address.", { n: last.worstReuse }); tone = "red"; }
   else if ((last && last.verdict === "RISK_HEURISTIC") || (st.atRiskList || []).length) { msg = t("Key-reuse risk is recorded for this wallet. Review the key details and your rescue destination."); tone = "warn"; }
   else if (a.error) { msg = fcnSay(a.error) + " " + (v && v.ok ? t("Using your last good audit ({when}): collecting continues.", { when: since(v.at) }) : t("Auto-collect of safe stakes is paused until an audit succeeds; your funds are untouched and stay locked in the contract.")); tone = v && v.ok ? "warn" : "red"; }
   else if (!a.at) { msg = t("No audit yet. Tap Re-audit to check your keys."); tone = "dim"; }
   else if (!v || !v.ok || (last && !last.complete)) { msg = t("The audit is incomplete or out of date. Re-audit before trusting the result."); tone = "warn"; }
+  else if (last && last.multiSigned > 0) { msg = "⚠ " + t("Address signed more than once: not proven safe") + "\n\n" + t("Addresses here that signed in 2 or more blocks: {n}. That is safe only if every signature used a fresh one-time leaf. The witness archive found no leaf signed twice, but it cannot see every past signature (nothing before Aug 2024). If this seed was ever restored with too low a keyuses, run on two devices, or rolled back, treat it as re-used and move the funds to a brand-new seed.", { n: last.multiSigned }); tone = "warn"; }
   else { msg = t("No known key reuse was found in the checked keys."); tone = "safe"; }
   const meta = !v ? "" : v.mode === "RECONFIRMED" ? t(" · re-checked against your node") : !v.ok ? t(" · needs a fresh audit before safe stakes auto-collect") : "";
   return `<div class="fcn-card"><h3 class="fcn-h">${th("Key audit")}</h3><p class="fcn-ink--${tone} fcn-pre">${esc(msg)}</p>
@@ -134,8 +136,9 @@ function fcnKeys(st) {
   if (!a) return `<div class="fcn-card"><h3 class="fcn-h">${th("Key detail")}</h3><p class="fcn-dim fcn-small2">${th("Run an audit to see every key's on-chain usage.")}</p></div>`;
   const unknown = (a.rows || []).filter(r => r.family !== "classic" && r.family !== "block").length;
   const rows = (a.rows || []).map(r => {
-    const tone = r.reused ? "red" : r.risk || !r.checked ? "warn" : "text";
-    const verdict = r.reused ? t("  RE-USED ×{n}", { n: r.reuseCount }) : r.risk ? t("  AT RISK") : r.checked ? t("  No known reuse") : t("  Not fully checked");
+    const multi = !r.reused && !r.risk && r.checked && r.sigs >= 2;   // 2+ signatures: not provably fresh leaves (0.20.77)
+    const tone = r.reused ? "red" : r.risk || !r.checked || multi ? "warn" : "text";
+    const verdict = r.reused ? t("  RE-USED ×{n}", { n: r.reuseCount }) : r.risk ? t("  AT RISK") : multi ? t("  USED ×{n}", { n: r.sigs }) : r.checked ? t("  No known reuse") : t("  Not fully checked");
     return `<div class="fcn-keyrow"><div class="fcn-small">${esc(r.family === "classic" ? t("Classic · counter {n}", { n: r.local }) : r.family === "block" ? t("Block · leaf position {n}", { n: r.local }) : t("Unknown key type · {n}", { n: r.local }))}</div>
       <div class="fcn-row"><b>#${esc(String(r.index))}</b><b class="fcn-ink--${tone}">${esc(verdict)}</b></div>${fcnCopy(r.address, "fcn-copy--dim")}</div>`;
   }).join("");

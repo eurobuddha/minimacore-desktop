@@ -661,7 +661,7 @@ ipcMain.handle("mcd:setupAudit", async (_e, seed, mode, migrate) => {
   const result = await require("./setup-keys").inspect(seed, mode, migrate === true);
   const ticket = require("node:crypto").randomUUID();
   setupAudit = {...result,ticket,mode};
-  return {ticket,minimum:result.minimum,reused:result.reused,classic:result.classic,block:result.block};
+  return {ticket,minimum:result.minimum,reused:result.reused,multi:result.multi,classic:result.classic,block:result.block};
 });
 ipcMain.handle("mcd:setupFloor", (_e,ticket,number) => {
   if (!setupAudit || setupAudit.ticket !== ticket || config.load().walletDone) throw Error("Check the wallet again.");

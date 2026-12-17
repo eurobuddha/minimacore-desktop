@@ -7887,3 +7887,25 @@
   "The node was told to quit and has not stopped after {min} minutes (it may still be saving), so nothing was copied and nothing was run. It was not forced to stop: wait until it has stopped by itself (the Node tab), then try again.",
   "The record of the last rebuild from the network could not be cleared from the app's settings ({error}), so the node was not started: started now, it would rebuild its chain from {host} again. Free some disk space, or make the app's settings folder writable, then start the node."
 ] });
+
+// 0.20.77: KeyUses severity. Any confirmed key re-use is red (one is enough to forge: a FutureCash stake was stolen this way on
+// 16 Dec 2026); an address signed in 2 or more blocks is amber, never green. Translated for the desktop.
+(typeof I18N !== "undefined" ? I18N : require("../i18n.js")).add("zh", {
+  "Key re-use detected: move these funds now": "检测到密钥重复使用：请立即转移这些资金",
+  "Address signed more than once: not proven safe": "地址签名超过一次：未证明安全",
+  "Witness-confirmed re-use of a one-time leaf (worst case: {worstReuse} uses). One re-use is enough to forge: the earlier signatures are public in block-explorer archives, and on 16 Dec 2026 a matured FutureCash stake was stolen from an address whose leaf had been re-used just once. Move all funds from the affected addresses to a wallet from a brand-new seed now, and retire the old keys.": "见证确认一次性叶密钥被重复使用（最严重：{worstReuse} 次）。重复使用一次就足以伪造签名：早期签名在区块浏览器存档中公开可查，2026 年 12 月 16 日，一笔已到期的 FutureCash 锁定付款就从一个叶密钥仅被重复使用一次的地址被盗。请立即将受影响地址上的所有资金转移到由全新种子创建的钱包，并停用旧密钥。",
+  "Addresses here that signed in 2 or more blocks: {n}. That is safe only if every signature used a fresh one-time leaf. The witness archive found no leaf signed twice, but it cannot see every past signature (nothing before Aug 2024). If this seed was ever restored with too low a keyuses, run on two devices, or rolled back, treat it as re-used and move the funds to a brand-new seed.": "此处在 2 个或更多区块中签过名的地址：{n}。只有每次签名都使用了全新的一次性叶密钥时才安全。见证存档未发现任何叶密钥被签名两次，但它无法看到过去的所有签名（2024 年 8 月之前的均看不到）。如果此种子曾以过低的 keyuses 恢复、在两台设备上运行或被回滚，请将其视为已重复使用，并把资金转移到全新的种子。",
+  "USED ×{sigs}": "已使用 ×{sigs}",
+  "⛔ Key re-use detected (re-used ×{n}): move these funds now. One re-use is enough to forge, because the earlier signatures are public in block-explorer archives. At-risk stakes are collected and swept to your safe address.": "⛔ 检测到密钥重复使用（重复 ×{n}）：请立即转移这些资金。重复使用一次就足以伪造签名，因为早期签名在区块浏览器存档中公开可查。存在风险的锁定付款会被领取并转移至您的安全地址。",
+  "  USED ×{n}": "  已使用 ×{n}",
+  "Re-used one-time keys found on {n} addresses. One re-use is enough to forge: the earlier signatures are public in block-explorer archives, and on 16 Dec 2026 a matured FutureCash stake was stolen this way. Keep the old wallet offline and, once restored, move all funds to a wallet from a brand-new seed.": "在 {n} 个地址上发现重复使用的一次性密钥。重复使用一次就足以伪造签名：早期签名在区块浏览器存档中公开可查，2026 年 12 月 16 日，一笔已到期的 FutureCash 锁定付款就是这样被盗的。请让旧钱包保持离线，恢复后立即将所有资金转移到由全新种子创建的钱包。"
+}, { review: [
+  "Key re-use detected: move these funds now",
+  "Address signed more than once: not proven safe",
+  "Witness-confirmed re-use of a one-time leaf (worst case: {worstReuse} uses). One re-use is enough to forge: the earlier signatures are public in block-explorer archives, and on 16 Dec 2026 a matured FutureCash stake was stolen from an address whose leaf had been re-used just once. Move all funds from the affected addresses to a wallet from a brand-new seed now, and retire the old keys.",
+  "Addresses here that signed in 2 or more blocks: {n}. That is safe only if every signature used a fresh one-time leaf. The witness archive found no leaf signed twice, but it cannot see every past signature (nothing before Aug 2024). If this seed was ever restored with too low a keyuses, run on two devices, or rolled back, treat it as re-used and move the funds to a brand-new seed.",
+  "USED ×{sigs}",
+  "⛔ Key re-use detected (re-used ×{n}): move these funds now. One re-use is enough to forge, because the earlier signatures are public in block-explorer archives. At-risk stakes are collected and swept to your safe address.",
+  "  USED ×{n}",
+  "Re-used one-time keys found on {n} addresses. One re-use is enough to forge: the earlier signatures are public in block-explorer archives, and on 16 Dec 2026 a matured FutureCash stake was stolen this way. Keep the old wallet offline and, once restored, move all funds to a wallet from a brand-new seed."
+] });

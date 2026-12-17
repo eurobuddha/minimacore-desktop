@@ -485,6 +485,7 @@ textarea.ps-field { min-height: 66px; line-height: 21px; }
 .guide-content input.ps-field:focus { border-color: var(--accent); }
 .guide-content summary { cursor: pointer; padding-block: 8px; }
 .guide-warning { color: var(--amber); }
+.guide-warning--risk { color: var(--red); font-weight: 600; }
 
 .fr-body { flex: 1 1 0; min-height: 0; overflow-y: auto; }
 .fr-body.pscreen { padding: 24px 24px 40px; }

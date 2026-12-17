@@ -28,7 +28,7 @@ const CHUNK = 64;                                 // AuditApi.CHUNK: entries per
 // backend/KeyUsesServer.java) answers a /keyaudit row with nine fields and a /reuse row with six, under 450 bytes each
 // even with every count at its longest, so 64 rows are under 29 KB (and the server's own limit of 256 rows under 115 KB).
 const MAX_BODY_BYTES = 512 * 1024;
-const KEYUSES_MARGIN = 256, REUSE_RED_ABOVE = 3, EXHAUSTION_SLACK = 1000;   // KeyAudit's constants
+const KEYUSES_MARGIN = 256, EXHAUSTION_SLACK = 1000;   // KeyAudit's constants (0.20.77: no re-use count is amber: one re-use is enough to forge)
 const SHAPES = { classic: { size: 64, depth: 3, maxuses: 262144 }, block: { size: 128, depth: 4, maxuses: 268435456 } };
 const PK = /^0x[0-9a-fA-F]{64}$/;
 
@@ -117,7 +117,7 @@ function parseReuse(arr) {
 function join(keys, usage, reuse) {
   const up = (s) => String(s).toUpperCase();
   const byPk = new Map(usage.map(u => [up(u.publickey), u])), byAddr = new Map(reuse.map(r => [up(r.address), r]));
-  let anyRisk = false, anyReuse = false, mismatch = false, exhaustion = false, recommended = 0, worstReuse = 0, classicKeys = 0, blockKeys = 0;
+  let anyRisk = false, anyReuse = false, mismatch = false, exhaustion = false, recommended = 0, worstReuse = 0, classicKeys = 0, blockKeys = 0, multiSigned = 0;
   const rows = keys.map((k, i) => {
     const u = byPk.get(up(k.publickey)) || null, d = k.address, r = byAddr.get(up(d.hex)) || null;
     // our derivation against the server's: a silent disagreement would mean /reuse was asked about the wrong address
@@ -129,13 +129,16 @@ function join(keys, usage, reuse) {
     // spend counts estimate a CLASSIC counter; a block key's leaf position is not comparable with them
     const risk = k.family === "classic" && !!u && u.sigs > k.uses;
     if (risk) anyRisk = true;
+    // 2+ on-chain signatures and no witnessed re-use: safe only if each used a fresh leaf, which the archive cannot prove
+    if (!reused && u && u.sigs >= 2) multiSigned++;
     if (k.family === "classic") { classicKeys++; recommended = Math.max(recommended, u ? u.sigs : 0, k.uses); } else blockKeys++;
     return { index: i + 1, publickey: k.publickey, address: d.mx, hex: d.hex, family: k.family, local: k.uses, maxuses: k.maxuses,
       sigs: u ? u.sigs : null, coins: u ? u.coins : null, risk, reused, reuseCount: r ? r.reuseCount : 0, checked: !!u && !!r && same };
   });
   const complete = rows.length > 0 && !mismatch && rows.every(r => r.checked);
-  return { rows, verdict: anyReuse ? (worstReuse > REUSE_RED_ABOVE ? "REUSE_RISK" : "REUSE_WARN") : anyRisk ? "RISK_HEURISTIC" : "OK",
-    worstReuse, recommendedKeyUses: classicKeys ? recommended + KEYUSES_MARGIN : 0, mismatch, exhaustion, complete, classicKeys, blockKeys };
+  // precedence (0.20.77): confirmed re-use (red, any count) > counter behind the chain (red) > signed 2+ times (amber) > OK
+  return { rows, verdict: anyReuse ? "REUSE_RISK" : anyRisk ? "RISK_HEURISTIC" : multiSigned ? "MULTI_SIGNED" : "OK",
+    worstReuse, multiSigned, recommendedKeyUses: classicKeys ? recommended + KEYUSES_MARGIN : 0, mismatch, exhaustion, complete, classicKeys, blockKeys };
 }
 
 /**
