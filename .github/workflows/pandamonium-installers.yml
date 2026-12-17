@@ -1,8 +1,8 @@
-name: Build Pandamonium Desktop 0.20.69 installers
+name: Build Pandamonium Desktop 0.20.77 installers
 on:
   workflow_dispatch:
   push:
-    branches: [release/pandamonium-0.20.69]
+    branches: [release/pandamonium-0.20.77]
 permissions:
   contents: read
 jobs:
@@ -78,7 +78,7 @@ jobs:
           const pkg = require('./package.json')
           const { builderConfig, jarProblem } = require('./scripts/build-flavor.cjs')
           const { J, cfg } = builderConfig(pkg, 'pandamonium')
-          assert.equal(pkg.version, '0.20.69')
+          assert.equal(pkg.version, '0.20.77')
           assert.equal(jarProblem(J.dir, J), '')
           cfg.extraMetadata.version = pkg.version
           for (const target of [cfg.win, cfg.linux]) {
@@ -93,7 +93,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.69-x64.exe'
+          $installer = Resolve-Path 'dist/PandamoniumDesktop-0.20.77-x64.exe'
           $target = Join-Path $env:RUNNER_TEMP 'PandamoniumCheck'
           $setup = Start-Process -FilePath $installer -ArgumentList '/S',"/D=$target" -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
@@ -101,7 +101,7 @@ jobs:
       - name: Extract Linux AppImage
         if: runner.os == 'Linux'
         run: |
-          ./dist/PandamoniumDesktop-0.20.69-x64.AppImage --appimage-extract > /dev/null
+          ./dist/PandamoniumDesktop-0.20.77-x64.AppImage --appimage-extract > /dev/null
           echo "PACKAGED_APP=$PWD/squashfs-root" >> "$GITHUB_ENV"
       - name: Check installed identity, Java, wallets and native Keets
         run: |
@@ -119,6 +119,6 @@ jobs:
           NODE
       - uses: actions/upload-artifact@v4
         with:
-          name: PandamoniumDesktop-0.20.69-${{ matrix.platform }}-x64
-          path: dist/PandamoniumDesktop-0.20.69-x64.${{ matrix.extension }}
+          name: PandamoniumDesktop-0.20.77-${{ matrix.platform }}-x64
+          path: dist/PandamoniumDesktop-0.20.77-x64.${{ matrix.extension }}
           if-no-files-found: error
