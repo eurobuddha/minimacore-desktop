@@ -7,6 +7,14 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## [0.18.390] — KeyUses: any key re-use is red; 2+ signatures are never green
+
+Built on the published 0.18.389 (2709fc42b5d904413cc244cf537065c0017341af). On 2026-12-16 a matured FutureCash stake was stolen one block after payout from an address whose one-time leaf had been re-used only once; the earlier signatures are public in block-explorer archives.
+- Settings › Keys › audit: any witness-confirmed re-use, whatever its count, is red ("RE-USED ×N", and "Key re-use detected — move these funds now"). The amber band for 2 or 3 re-uses (`reuseCount > 3`, `maxReuse > 3`) is gone.
+- A key that signed in 2 or more blocks with no confirmed re-use shows an amber "USED ×N" and the amber "Address signed more than once — not proven safe", never green: the witness archive cannot see every past signature (nothing before Aug 2024).
+- Precedence: confirmed re-use (red) > chain ahead of the node counter, AT RISK (red; the overall line is now red too, it was amber) > 2+ signatures (amber) > OK.
+- `npm run test:keyaudit` (scripts/keyaudit-severity-test.cjs) pins all three.
+
 ## [0.18.383] — AtomiX: every part of a sweep is an independent swap, started at once (engine 0.1.92)
 
 AtomiX engine files re-vendored from atomix-mds 0.1.92 (commit 34d3d5175ce3ffd510fe3f6634509dcc4df740af); the host's part check follows the donor. Built on 0.18.382 (Parlons Node 0.2.166).

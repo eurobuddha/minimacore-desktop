@@ -2285,7 +2285,10 @@ async function runKeyAudit(force) {
   const reuse = await api.keyReuse(addrs).catch(() => null);
   const full = !!(reuse && reuse.results);
   const reuseByAddr = {}; if (full) reuse.results.forEach(r => { if (r && r.address) reuseByAddr[String(r.address).toUpperCase()] = r; });
-  let anyRisk = false, maxReuse = 0, recommended = 0;
+  // 0.18.390: any confirmed re-use is red (one is enough to forge: a matured FutureCash stake was stolen one block after
+  // payout from a leaf re-used once, 2026-12-16); a key signed in 2+ blocks is amber, never green. Precedence per key and
+  // overall: confirmed re-use (red) > chain ahead of the node counter (red) > 2+ signatures (amber) > OK.
+  let anyReuse = false, anyCountRisk = false, multi = 0, maxReuse = 0, recommended = 0;
   document.querySelectorAll("#kuList .ku-row").forEach(node => {
     const pk = String(node.dataset.pk || "").toUpperCase();
     const u = byPk[pk] || {};
@@ -2293,21 +2296,24 @@ async function runKeyAudit(force) {
     const sigs = Number(u.spend_blocks || 0);
     const rinfo = u.address ? reuseByAddr[String(u.address).toUpperCase()] : null;
     const reused = !!(rinfo && rinfo.reused);
-    const reuseCount = rinfo ? (Number(rinfo.reuse_count) || 0) : 0;
+    const reuseCount = reused ? Math.max(1, Number(rinfo.reuse_count) || 0) : 0;   // "reused" with no count is still one re-use
     const countRisk = sigs > local;
-    if (reused || countRisk) anyRisk = true;
+    if (reused) anyReuse = true; else if (countRisk) anyCountRisk = true; else if (sigs >= 2) multi++;
     if (reuseCount > maxReuse) maxReuse = reuseCount;
     recommended = Math.max(recommended, Math.max(sigs, local));
     const v = node.querySelector(".ku-verdict"); if (!v) return;
-    if (reused) { v.className = "ku-verdict ku-v--" + (reuseCount > 3 ? "risk" : "warn"); v.textContent = "RE-USED ×" + reuseCount; }
+    if (reused) { v.className = "ku-verdict ku-v--risk"; v.textContent = "RE-USED ×" + reuseCount; }
     else if (countRisk) { v.className = "ku-verdict ku-v--risk"; v.textContent = "AT RISK · chain " + sigs + " > node " + local; }
+    else if (sigs >= 2) { v.className = "ku-verdict ku-v--warn"; v.textContent = "USED ×" + sigs; }
     else { v.className = "ku-verdict ku-v--ok"; v.textContent = "OK · " + sigs + " on-chain"; }
   });
   const reco = recommended + 256;
-  const cls = anyRisk ? (maxReuse > 3 ? "status--err" : "status--warn") : "status--ok";
+  const cls = anyReuse || anyCountRisk ? "status--err" : multi ? "status--warn" : "status--ok";
   status.className = "status " + cls;
-  status.textContent = (anyRisk
-      ? (maxReuse > 3 ? "⚠ Key reuse detected — move funds off the flagged addresses to fresh ones. " : "⚠ Some keys are at risk (chain shows more signatures than the node counter). ")
+  status.textContent = (anyReuse
+      ? "⛔ Key re-use detected — move these funds now (worst case: " + maxReuse + " uses). One re-use is enough to forge: the earlier signatures are public in block-explorer archives, and on 16 Dec 2026 a matured FutureCash stake was stolen from an address whose leaf had been re-used just once. Move all funds from the flagged addresses to a wallet from a brand-new seed now. "
+      : anyCountRisk ? "⚠ Some keys are at risk (chain shows more signatures than the node counter). "
+      : multi ? "⚠ Address signed more than once — not proven safe. Keys here that signed in 2 or more blocks: " + multi + ". That is safe only if every signature used a fresh one-time leaf. The witness archive found no leaf signed twice, but it cannot see every past signature (nothing before Aug 2024). If this seed was ever restored with too low a keyuses, run on two devices, or rolled back, treat it as re-used and move the funds to a brand-new seed. "
       : "✓ No reuse detected. ")
     + (full ? "" : "(reuse DB partial — treat as unverified.) ")
     + "Recommended key-uses for your next resync: " + reco + ".";
