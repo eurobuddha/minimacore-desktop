@@ -98,6 +98,19 @@ jobs:
           $setup = Start-Process -FilePath $installer -ArgumentList '/S',"/D=$target" -PassThru -Wait
           if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
           "PACKAGED_APP=$target" >> $env:GITHUB_ENV
+      - name: On a failed install, say which module crashed (Windows Error Reporting)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1001} -MaxEvents 6 -ErrorAction SilentlyContinue | Format-List TimeCreated,Id,Message
+          Get-ChildItem dist -Filter *.exe | Format-Table Name,Length
+      - name: On a failed install, keep the installer to examine
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: failed-installer-win
+          path: dist/*.exe
+          retention-days: 3
       - name: Extract Linux AppImage
         if: runner.os == 'Linux'
         run: |
