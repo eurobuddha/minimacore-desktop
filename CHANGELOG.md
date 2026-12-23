@@ -7,6 +7,15 @@ matching [GitHub Release](../../releases).
 
 ---
 
+## 0.20.78 · History: Backfill from block.minima.global
+
+Built on Pandamonium Desktop 0.20.77 (64a21974caeb28d9bca282e8d324c0111d1c50c9). Owner, 23 Dec 2026: "I want the history backfill functionality added to Pandamonium desktop for mac win and linux" — the feature PandaMinima for Android has since 2.2.235. A resync starts the node from today's chain, so its `history` holds nothing older.
+- History → ⋮ → **Backfill from block.minima.global**. A confirm first says that this wallet's N addresses are sent to block.minima.global, that added rows are marked as from the explorer, and that rows already stored are not changed.
+- Each wallet address (the 0x form of every `scripts` simple:true address) is looked up with the explorer's tRPC `search.get`, one checked page per call in the main process (`main/history-explorer.js`): https to block.minima.global only, no redirects, 15 s / 30 s timeouts, 8 MB reply cap, 40 pages × 50 per address, 1,500 requests per run.
+- A hit counts only if the address is exactly one of its input/output addresses and its id is 0x + 64 hex; a transaction with a token coin lacking `tokenamount` is skipped (its amount would be coloured dust); one that touches no wallet address is skipped.
+- Rows are classified by History's own `classify()` over the wallet's own coins and stored through `importRows`: added only, never over a stored row, marked imported, so the node's own row for the same transaction replaces it at the next sync. A new `source` column marks them; the detail says "Source: block.minima.global explorer (not from this node)".
+- Progress and the result ("N added, N already here, N skipped") stay as a line under the status. Every new line is in Chinese, Russian and Ukrainian (listed for review).
+
 ## 0.20.77 · KeyUses: any key re-use is red; 2+ signatures are never green
 
 Built on the published Pandamonium Desktop 0.20.69 (bc50b64c6b187f59f1e7c53b793f267e33c12f24). On 2026-12-16 a matured FutureCash stake was stolen one block after payout from an address whose one-time leaf had been re-used only once; the earlier signatures are public in block-explorer archives.

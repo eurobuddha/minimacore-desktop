@@ -283,7 +283,7 @@ img.tray__ic[src$="minima-mark.svg"] { background: #fff; padding: 6px; }
 .hist-menu [aria-checked]::after { content: ""; flex: 0 0 18px; width: 18px; height: 18px; margin-left: auto; border: 2px solid var(--dim); border-radius: 2px; }
 .hist-menu [aria-checked] { gap: 16px; padding-right: 16px; }
 .hist-menu [aria-checked="true"]::after { border-color: var(--hist-accent); background: var(--hist-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%230A0A0F' d='M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z'/%3E%3C/svg%3E") center / 16px no-repeat; }
-.hist-status { padding-top: 10px; font: 400 13px/18px var(--sans); color: var(--dim); user-select: text; min-height: 28px; }
+.hist-status { padding-top: 10px; font: 400 13px/18px var(--sans); color: var(--dim); user-select: text; min-height: 28px; white-space: pre-line; }
 .hist-search { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--text); font: 400 15px/20px var(--sans); }
 .hist-search::placeholder { color: var(--dim2); }
 .hist-search:focus, .hist-search:focus-visible { outline: none; box-shadow: 0 1px 0 var(--hist-accent); }

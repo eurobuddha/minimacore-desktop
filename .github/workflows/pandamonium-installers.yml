@@ -2,7 +2,7 @@ name: Build Pandamonium Desktop 0.20.77 installers
 on:
   workflow_dispatch:
   push:
-    branches: [release/pandamonium-0.20.77]
+    branches: [release/pandamonium-0.20.78]
 permissions:
   contents: read
 jobs:

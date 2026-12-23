@@ -3206,12 +3206,32 @@
   "WRONG_TOKEN": "НЕВЕРНЫЙ ТОКЕН",
   "BAD_TOTAL": "НЕВЕРНАЯ СУММА",
   "UNCHECKED": "НЕ ПРОВЕРЕН",
-  "ALL": "ВСЕ"
+  "ALL": "ВСЕ",
+  "Backfill from block.minima.global": "Дополнить из block.minima.global",
+  "A resync keeps only today's chain, so older transactions may be missing here. This looks up this wallet's {n} addresses on the block.minima.global explorer and adds the transactions it finds.\n\n• Your addresses are sent to block.minima.global.\n• Added rows say they came from the explorer, not from this node.\n• Rows already here are not changed.": "После ресинхронизации остаётся только текущая цепочка, поэтому старых транзакций здесь может не быть. Будут найдены {n} адресов этого кошелька в обозревателе block.minima.global, и найденные транзакции будут добавлены.\n\n• Ваши адреса отправляются на block.minima.global.\n• Добавленные записи помечены как полученные из обозревателя, а не от этого узла.\n• Уже имеющиеся записи не меняются.",
+  "Backfill": "Дополнить",
+  "This wallet's addresses are not loaded yet. Press Sync, then try again.": "Адреса этого кошелька ещё не загружены. Нажмите «Синхронизировать» и попробуйте снова.",
+  "Backfill: address {at} of {of} · {added} added": "Дополнение: адрес {at} из {of} · добавлено {added}",
+  "Backfill done: {added} added, {known} already here, {skipped} skipped": "Дополнение завершено: добавлено {added}, уже было {known}, пропущено {skipped}",
+  "Stopped early: {error}. Run it again to continue.": "Остановлено досрочно: {error}. Запустите снова, чтобы продолжить.",
+  "the store holds {cap} transactions at most": "хранилище вмещает не более {cap} транзакций",
+  "Source": "Источник",
+  "block.minima.global explorer (not from this node)": "обозреватель block.minima.global (не этот узел)",
 }, {
   // rightly the same as the English (a name, a unit, a technical token)
   same: ["Keets", "MINIMA CORE", "MegaMMR (-megammr)", "RPC (-rpcenable)", "-p2pnodes host:port -txpowdbstore 3 …", "host:port", "Minima Web Wallet", "· NFT", "TCP", "pid {pid} · {command}", "Ethereum", "↗  Etherscan", "ETH · Ethereum", "~{fee} ETH  ·  {gwei} gwei", "https://…", "miniMall Inbox", "miniMall Shop", "· Parlons Node {version}", "Parlons Node {version}", "Minima Explorer", "ENTROPY", "{m} (Minima)", "{e} (Ethereum)", "{side}{amount} {c} @ {price} USDT", "ETHEREUM", "ATOMIX · USDT ⇄ {c}", "USDT {usdt} · ETH {eth}", "ATOMIX", "MINIMA / {name}{tok}", "{reserveM} MINIMA  ·  {reserveT} {name}", "{spot} {name} / MINIMA", "{totalMinima} MINIMA  ·  {totalToken} {name}", "{price} {name} / MINIMA", "{reserveM} MINIMA  +  {reserveT} {name}", "{poolPrice} {name} / MINIMA", "MINIMA  (+", "{action} · {minimaAmt} MINIMA / {tokenAmt} {label}", "K/KMIN {r} · {warn}", "https://archive.example.com", "MINIMA / MxUSD", "{bestBid} · FAST + BOOK + POOL", "{ask} {shown}, {parts} MINIMA{mine}", "{side} · BOOK / POOL", "PandaPools:", "{sell}{rem} MINIMA @ {price}", "{sell}{m} MINIMA @ {price}", "{sell}{minima} MINIMA @ {price}", "{buy}{filled} MINIMA @ {price}", "{buy}{size} MINIMA @ {price}", "{f} MxUSD → {filled} MINIMA", "{filled} MINIMA → {f} MxUSD", "{minima} MINIMA @ {price}", "https://relay.example/dex-relay", "Minima Mail", "minimaCore Desktop", "Mail", "MySQL DSN (-mysqldb)", "JNLP (-jnlp)", "• {item}.", "Dexicon", "{day} {month}", "{day} {month} {year}"],
   // translated for the desktop (the phone has no such text): 1913 keys for native review
   review: [
+    "Backfill from block.minima.global",
+    "A resync keeps only today's chain, so older transactions may be missing here. This looks up this wallet's {n} addresses on the block.minima.global explorer and adds the transactions it finds.\n\n• Your addresses are sent to block.minima.global.\n• Added rows say they came from the explorer, not from this node.\n• Rows already here are not changed.",
+    "Backfill",
+    "This wallet's addresses are not loaded yet. Press Sync, then try again.",
+    "Backfill: address {at} of {of} · {added} added",
+    "Backfill done: {added} added, {known} already here, {skipped} skipped",
+    "Stopped early: {error}. Run it again to continue.",
+    "the store holds {cap} transactions at most",
+    "Source",
+    "block.minima.global explorer (not from this node)",
     "Click to copy the full id",
     "Copy failed: select the text and press ⌘C",
     "{v}\n(click to copy)",

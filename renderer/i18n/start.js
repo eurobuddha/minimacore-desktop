@@ -17,7 +17,7 @@
     [".recv > .eyebrow", "", N_("Scan to receive")], ["#recvCopy", "", N_("Copy")], ["#recvGet", "", N_("Get Address")],
     [".hist-title", "", N_("Minima History")], ["#histSync", "", N_("⟳ Sync")], ["#histMenuBtn", "aria-label", N_("History options")], ["#histMenu", "aria-label", N_("History options")],
     ['[data-hact="json"]', "", N_("Export as JSON (backup)")], ['[data-hact="csv"]', "", N_("Export as CSV (spreadsheet)")], ['[data-hact="import"]', "", N_("Import history (restore / merge)")],
-    ['[data-hact="foreign"]', "", N_("Hide foreign contract activity")], ['[data-hact="filter"]', "", N_("Filter by direction and token")], ['[data-hact="copy"]', "", N_("Copy the listed rows")],
+    ['[data-hact="foreign"]', "", N_("Hide foreign contract activity")], ['[data-hact="filter"]', "", N_("Filter by direction and token")], ['[data-hact="copy"]', "", N_("Copy the listed rows")], ['[data-hact="backfill"]', "", N_("Backfill from block.minima.global")],
     ["#histSearch", "placeholder", N_("Search address, id, token, amount…")], ["#histSearch", "aria-label", N_("Search history")],
     ["#termCopy", "", N_("Copy output")], ["#termClear", "", N_("Clear")], [".term-warn", "", N_("Commands run against your live node immediately. There is no confirmation step.")],
     ["#termIn", "placeholder", N_("Enter command")], ["#termIn", "aria-label", N_("Node command")], ["#termRun", "", N_("Run")],

@@ -3206,12 +3206,32 @@
   "WRONG_TOKEN": "代币不符",
   "BAD_TOTAL": "总额无效",
   "UNCHECKED": "未核对",
-  "ALL": "全部"
+  "ALL": "全部",
+  "Backfill from block.minima.global": "从 block.minima.global 补全",
+  "A resync keeps only today's chain, so older transactions may be missing here. This looks up this wallet's {n} addresses on the block.minima.global explorer and adds the transactions it finds.\n\n• Your addresses are sent to block.minima.global.\n• Added rows say they came from the explorer, not from this node.\n• Rows already here are not changed.": "重新同步后只保留当前链，因此这里可能缺少较早的交易。将在 block.minima.global 浏览器中查找此钱包的 {n} 个地址，并添加找到的交易。\n\n• 您的地址会发送到 block.minima.global。\n• 添加的记录会标明来自浏览器，而非此节点。\n• 已有的记录不会更改。",
+  "Backfill": "补全",
+  "This wallet's addresses are not loaded yet. Press Sync, then try again.": "此钱包的地址尚未加载。请点击“同步”，然后重试。",
+  "Backfill: address {at} of {of} · {added} added": "补全：第 {at} 个地址，共 {of} 个 · 已添加 {added}",
+  "Backfill done: {added} added, {known} already here, {skipped} skipped": "补全完成：添加 {added}，已有 {known}，跳过 {skipped}",
+  "Stopped early: {error}. Run it again to continue.": "提前停止：{error}。再次运行即可继续。",
+  "the store holds {cap} transactions at most": "存储最多保存 {cap} 笔交易",
+  "Source": "来源",
+  "block.minima.global explorer (not from this node)": "block.minima.global 浏览器（非此节点）",
 }, {
   // rightly the same as the English (a name, a unit, a technical token)
   same: ["Keets", "MINIMA CORE", "-p2pnodes host:port -txpowdbstore 3 …", "host:port", "Minima Web Wallet", "· NFT", "TCP", "pid {pid} · {command}", "↗  Etherscan", "~{fee} ETH  ·  {gwei} gwei", "https://…", "miniMall Inbox", "miniMall Shop", "TxPoW ID", "Minima Explorer", "ENTROPY", "{side}{amount} {c} @ {price} USDT", "ATOMIX · USDT ⇄ {c}", "USDT {usdt} · ETH {eth}", "ATOMIX", "MINIMA / {name}{tok}", "{reserveM} MINIMA  ·  {reserveT} {name}", "{spot} {name} / MINIMA", "{totalMinima} MINIMA  ·  {totalToken} {name}", "{price} {name} / MINIMA", "{reserveM} MINIMA  +  {reserveT} {name}", "{poolPrice} {name} / MINIMA", "MINIMA  (+", "{action} · {minimaAmt} MINIMA / {tokenAmt} {label}", "K/KMIN {r} · {warn}", "https://archive.example.com", "MINIMA / MxUSD", "{bestBid} · FAST + BOOK + POOL", "{side} · BOOK / POOL", "{sell}{rem} MINIMA @ {price}", "{sell}{m} MINIMA @ {price}", "{sell}{minima} MINIMA @ {price}", "{buy}{filled} MINIMA @ {price}", "{buy}{size} MINIMA @ {price}", "{f} MxUSD → {filled} MINIMA", "{filled} MINIMA → {f} MxUSD", "{minima} MINIMA @ {price}", "https://relay.example/dex-relay", "Minima Mail", "minimaCore Desktop", "Dexicon"],
   // translated for the desktop (the phone has no such text): 1915 keys for native review
   review: [
+    "Backfill from block.minima.global",
+    "A resync keeps only today's chain, so older transactions may be missing here. This looks up this wallet's {n} addresses on the block.minima.global explorer and adds the transactions it finds.\n\n• Your addresses are sent to block.minima.global.\n• Added rows say they came from the explorer, not from this node.\n• Rows already here are not changed.",
+    "Backfill",
+    "This wallet's addresses are not loaded yet. Press Sync, then try again.",
+    "Backfill: address {at} of {of} · {added} added",
+    "Backfill done: {added} added, {known} already here, {skipped} skipped",
+    "Stopped early: {error}. Run it again to continue.",
+    "the store holds {cap} transactions at most",
+    "Source",
+    "block.minima.global explorer (not from this node)",
     "Click to copy the full id",
     "Copy failed: select the text and press ⌘C",
     "{v}\n(click to copy)",

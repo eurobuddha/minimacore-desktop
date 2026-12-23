@@ -134,6 +134,7 @@ contextBridge.exposeInMainWorld("mcd", {
   histQuery: (filters) => ipcRenderer.invoke("mcd:histQuery", filters),
   histTokens: () => ipcRenderer.invoke("mcd:histTokens"),
   histStats: () => ipcRenderer.invoke("mcd:histStats"),
+  histExplorerPage: (address, page) => ipcRenderer.invoke("mcd:histExplorerPage", address, page),   // 0.20.78: one block.minima.global search page
 
   // save a CSV via a native save dialog → written path or null
   exportCsv: (text, name) => ipcRenderer.invoke("mcd:exportCsv", text, name),

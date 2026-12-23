@@ -2631,6 +2631,7 @@ function histMenuAction(act) {
   else if (act === "foreign") { store("histHideForeign", histHideForeign() ? "0" : "1"); renderHistoryList(); }
   else if (act === "filter") { el("histFilter").hidden = !el("histFilter").hidden; }
   else if (act === "copy") copyHistory();
+  else if (act === "backfill") histBackfill();
 }
 // Sync now, with the phone's signs of it: the button shows "⟳ …" and the status line "Syncing…".
 async function histSync(opts) {
@@ -2648,7 +2649,71 @@ async function paintHistStatus() {
   box.textContent = t("{n} transactions", { n: total })
     + (HIST_TIP > 0 ? (" " + t("· synced to block {histtip}", { histtip: HIST_TIP })) : "")
     + (HIST_LAST_SYNC ? " · " + since(HIST_LAST_SYNC) : "")
-    + (running ? "" : " · " + (nodeState === "stopped" ? "the node is stopped" : "waiting for the node"));
+    + (running ? "" : " · " + (nodeState === "stopped" ? "the node is stopped" : "waiting for the node"))
+    + (HIST_BACKFILL_NOTE ? "\n" + HIST_BACKFILL_NOTE : "");   // 0.20.78: the backfill's progress / result, kept under the status
+}
+// ---- 0.20.78: Backfill from block.minima.global (PandaMinima for Android 2.2.235's; owner, 22-23 Dec 2026: "I should also
+// have the ability to sync from the chain ... I know it's external, but that should be an option as well, so we can backfill
+// history", then "I want the history backfill functionality added to Pandamonium desktop"). A resync starts the node from
+// today's chain, so `history` holds nothing older. Each wallet address (0x form, from `scripts` simple:true) is looked up on
+// the public explorer, ONE checked page per call through main/history-explorer.js; every transaction is classified here by
+// classify() over the wallet's OWN coins (there is no node `difference` for it), one that touches no wallet address is
+// skipped, and rows go in through histImport: added only, never over a stored row, marked imported (the node's own row for
+// the same transaction replaces it at the next sync) and marked source "explorer" (the detail says so).
+const HIST_EXPLORER_PER_PAGE = 50, HIST_EXPLORER_PAGES = 40, HIST_EXPLORER_REQUESTS = 1500;
+let HIST_BACKFILL = false, HIST_BACKFILL_NOTE = "";
+const HIST_BACKFILL_BODY = N_("A resync keeps only today's chain, so older transactions may be missing here. This looks up this wallet's {n} addresses on the block.minima.global explorer and adds the transactions it finds.\n\n• Your addresses are sent to block.minima.global.\n• Added rows say they came from the explorer, not from this node.\n• Rows already here are not changed.");
+/** The wallet's own addresses in their 0x form (the explorer is searched by those). */
+function histWalletHexAddresses() { return HIST_OWN ? [...HIST_OWN].filter(a => /^0x[0-9a-f]{64}$/i.test(a)) : []; }
+/** An explorer transaction (main/history-explorer.js txpow shape) as a History row, or null when it touches no wallet address. */
+function histExplorerRow(tx) {
+  const txn = (tx && tx.body && tx.body.txn) || {};
+  const ins = (txn.inputs || []).map(coinLite), outs = (txn.outputs || []).map(coinLite);
+  const row = normalize(tx, { difference: signedNet(ins.filter(ownAddr), outs.filter(ownAddr)) });
+  if (!row.txpowid || !histInvolvesWallet(row)) return null;
+  row.source = "explorer";
+  return row;
+}
+async function histBackfill() {
+  if (HIST_BACKFILL) return;
+  if (!running) { toast(t("The node is not running."), "err"); return; }
+  if (!HIST_OWN || !HIST_OWN.size) await loadOwnAddresses();
+  const addrs = histWalletHexAddresses();
+  if (!addrs.length) { toast(t("This wallet's addresses are not loaded yet. Press Sync, then try again."), "err"); return; }
+  if (!await showConfirm(t("Backfill from block.minima.global"), t(HIST_BACKFILL_BODY, { n: addrs.length }), t("Backfill"))) return;
+  HIST_BACKFILL = true;
+  const note = (s) => { HIST_BACKFILL_NOTE = s; paintHistStatus(); };
+  let added = 0, known = 0, skipped = 0, requests = 0, error = "";
+  const seen = new Set();
+  try {
+    for (let i = 0; i < addrs.length && !error; i++) {
+      note(t("Backfill: address {at} of {of} · {added} added", { at: i + 1, of: addrs.length, added }));
+      const rows = [];
+      for (let p = 1; p <= HIST_EXPLORER_PAGES; p++) {
+        if (++requests > HIST_EXPLORER_REQUESTS) { error = "request limit reached"; break; }
+        const r = await api.histExplorerPage(addrs[i], p).catch(e => ({ error: String((e && e.message) || e) }));
+        if (!r || r.error) { error = (r && r.error) || "no reply"; break; }
+        skipped += r.tokens || 0;
+        for (const tx of r.txpows || []) {
+          if (seen.has(tx.txpowid)) continue;                 // a transaction between two wallet addresses is found twice
+          seen.add(tx.txpowid);
+          const row = histExplorerRow(tx);
+          if (row) rows.push(row); else skipped++;
+        }
+        if ((r.hits || 0) < HIST_EXPLORER_PER_PAGE) break;
+      }
+      if (rows.length) {
+        const res = (await api.histImport(rows)) || {};
+        if (res.refused) error = t("the store holds {cap} transactions at most", { cap: res.cap });
+        else { added += res.added || 0; known += rows.length - (res.added || 0); }
+      }
+    }
+  } catch (e) { error = error || String((e && e.message) || e); }
+  finally { HIST_BACKFILL = false; }
+  const done = t("Backfill done: {added} added, {known} already here, {skipped} skipped", { added, known, skipped });
+  note(error ? done + "\n" + t("Stopped early: {error}. Run it again to continue.", { error }) : done);
+  await ensureHistFilter();
+  await renderHistoryList();
 }
 // The desktop's own token and direction filter. The phone has no place for it, so it sits behind the
 // options menu ("Filter by direction and token") and shows itself whenever a filter is set.
@@ -2773,6 +2838,7 @@ function showHistoryDetail(r) {
   const txState = (r.state && r.state.length) ? `<div class="view__sub">${th("Transaction state")}</div><div class="kv__v" style="text-align:left">${r.state.map(s => `[${esc(String(s.port))}] ${esc(String(s.data))}`).join("<br>")}</div>` : "";
   // Optional block-explorer link — off unless the user sets CFG.explorerBase; the local DB is the source of truth.
   const explorer = (CFG && CFG.explorerBase && r.txpowid) ? safeLinkRow(I18N.t("Explorer"), String(CFG.explorerBase) + encodeURIComponent(r.txpowid)) : "";
+  const sourceRow = r.source === "explorer" ? `<div class="kv"><span class="kv__k">${th("Source")}</span><span class="kv__v">${th("block.minima.global explorer (not from this node)")}</span></div>` : "";   // 0.20.78
   if (el("histDetail")) return;   // one at a time (0.19.258)
   document.body.insertAdjacentHTML("beforeend", `<div class="overlay" id="histDetail"><div class="modal" role="dialog" aria-modal="true">
     <div class="modal__title">${th("Transaction")}</div>
@@ -2782,6 +2848,7 @@ function showHistoryDetail(r) {
     <div class="kv"><span class="kv__k">${th("Created at height (not confirmation)")}</span><span class="kv__v">${esc(r.block)}</span></div>
     <div class="kv"><span class="kv__k">${th("On chain")}</span><span class="kv__v" id="histChain">${th("Checking chain inclusion…")}</span></div>
     <div class="kv"><span class="kv__k">${th("Time")}</span><span class="kv__v">${esc(timeStr)}</span></div>
+    ${sourceRow}
     ${sizeRow}
     <div class="kv"><span class="kv__k">${th("Txpow id")}</span><span class="kv__v" id="histTxid" style="cursor:pointer" title="copy">${esc(r.txpowid)}</span></div>
     <div class="kv"><span class="kv__k">${r.direction === "in" ? th("From") : th("To")}</span><span class="kv__v">${esc(who)}</span></div>

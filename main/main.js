@@ -1491,6 +1491,12 @@ ipcMain.handle("mcd:histClear", async () => { await histDb.clear(); return true;
 ipcMain.handle("mcd:histQuery", (_e, filters) => histDb.query(filters || {}));
 ipcMain.handle("mcd:histTokens", () => histDb.tokens());
 ipcMain.handle("mcd:histStats", () => histDb.stats());
+// 0.20.78: History "Backfill from block.minima.global": ONE checked read (a wallet address and a page) of the public
+// explorer per call; the URL is built in main/history-explorer.js, never by the screen. Errors come back as { error }.
+ipcMain.handle("mcd:histExplorerPage", async (_e, address, page) => {
+  try { return await require("./history-explorer").page(address, page); }
+  catch (e) { return { error: String((e && e.message) || e).slice(0, 200) }; }
+});
 ipcMain.handle("mcd:exportCsv", async (_e, text, name) => {
   const r = await dialog.showSaveDialog(win, {
     defaultPath: name || "minima-history.csv",

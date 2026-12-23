@@ -85,13 +85,13 @@ test("History follows the app's theme: the shell's tokens in light, the phone's 
   for (const c of ["in", "out", "self"]) assert.ok(new RegExp("\\.hrow--" + c + " \\.hrow__g, \\.hrow--" + c + " \\.hrow__l1 \\{ color: var\\(--hist-" + c + "\\); \\}").test(light), "row colour " + c + " from the theme");
 });
 
-test("the screen: the phone's header, its four options in its order, then the desktop's two", () => {
+test("the screen: the phone's header, its four options in its order, then the desktop's two, then the backfill (0.20.78)", () => {
   const view = html.slice(html.indexOf('id="view-history"'), html.indexOf('id="view-terminal"'));
   assert.ok(view.includes(">Minima History<") && view.includes(">⟳ Sync<") && view.includes('placeholder="Search address, id, token, amount…"'));
   assert.deepEqual([...view.matchAll(/data-hact="([a-z]+)">([^<]+)</g)].map(m => m[1] + "=" + m[2]),
     ["json=Export as JSON (backup)", "csv=Export as CSV (spreadsheet)", "import=Import history (restore / merge)", "foreign=Hide foreign contract activity",
-      "filter=Filter by direction and token", "copy=Copy the listed rows"]);
-  for (const a of ["json", "csv", "import", "foreign", "filter", "copy"]) assert.ok(new RegExp('act === "' + a + '"').test(app), a + " has a handler");
+      "filter=Filter by direction and token", "copy=Copy the listed rows", "backfill=Backfill from block.minima.global"]);
+  for (const a of ["json", "csv", "import", "foreign", "filter", "copy", "backfill"]) assert.ok(new RegExp('act === "' + a + '"').test(app), a + " has a handler");
   assert.ok(!/id="histActions"|histRefresh|histCsv/.test(html + app), "the old button row is gone");
   assert.ok(!view.includes("—"), "no long dash on the screen");
 });

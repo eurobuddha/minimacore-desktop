@@ -52,6 +52,8 @@ async function init() {
   // 0.18.90: a row that came from an import file is marked, so the node's own row for the same transaction replaces it
   const cols = db.exec(`PRAGMA table_info(tx)`)[0].values.map(v => v[1]);
   if (!cols.includes("imported")) db.run(`ALTER TABLE tx ADD COLUMN imported INTEGER`);
+  // 0.20.78: where an imported row came from: "explorer" (History backfill from block.minima.global) or NULL (a file)
+  if (!cols.includes("source")) db.run(`ALTER TABLE tx ADD COLUMN source TEXT`);
   migrateFromJson();
 }
 
@@ -80,8 +82,8 @@ function pJson(s) { if (s == null) return null; try { return JSON.parse(s); } ca
 const INSERT_SQL = `INSERT OR REPLACE INTO tx
   (txpowid, block, time, istransaction, isblock, size, burn, direction, kind,
    primary_tokenid, primary_tokenname, primary_amount, counterparty, in_count, out_count,
-   difference_json, inputs_json, outputs_json, state_json, raw_json, captured_at, imported)
-  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+   difference_json, inputs_json, outputs_json, state_json, raw_json, captured_at, imported, source)
+  VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
 
 function rowParams(r) {
   return [
@@ -96,7 +98,8 @@ function rowParams(r) {
     jOr(r.difference), jOr(r.inputs), jOr(r.outputs), jOr(r.state),
     r.raw != null ? jOr(r.raw) : null,
     Date.now(),
-    bI(r.imported)
+    bI(r.imported),
+    r.imported && r.source === "explorer" ? "explorer" : null   // only an import can carry a source; a node row has none
   ];
 }
 
@@ -143,7 +146,8 @@ function toRow(d) {
     inputs: pJson(d.inputs_json) || [],
     outputs: pJson(d.outputs_json) || [],
     state: pJson(d.state_json) || [],
-    imported: !!d.imported
+    imported: !!d.imported,
+    source: d.source === "explorer" ? "explorer" : ""
   };
 }
 
@@ -191,7 +195,7 @@ async function importRows(rows) {
   has.free();
   const existing = countSync();
   if (existing + fresh.length > MAX_ROWS) return { added: 0, refused: true, existing, fresh: fresh.length, cap: MAX_ROWS };
-  if (fresh.length) { insertBatch(fresh.map(r => Object.assign({}, r, { imported: true, raw: null }))); shim.persist(); }
+  if (fresh.length) { insertBatch(fresh.map(r => Object.assign({}, r, { imported: true, raw: null, source: r.source === "explorer" ? "explorer" : null }))); shim.persist(); }
   return { added: fresh.length, refused: false, existing, fresh: fresh.length, cap: MAX_ROWS };
 }
 
